@@ -240,3 +240,43 @@ test('Matrix uses Screening wildcard choices and keeps full prompts in session d
   assert.ok(sort.includes("if (resultsView === 'grid') sortTestPreviewCards(currentStatus);"));
   assert.ok(sort.includes("else if (resultsView === 'matrix') renderMatrix(currentStatus);"));
 });
+
+test('Evaluation heading uses only frozen fixed wildcard choices in exhaustive sessions', () => {
+  const {JSDOM} = require('jsdom');
+  const vm = require('node:vm');
+  const dom = new JSDOM('<h2 id="test-generations-wildcard-tagline"></h2>');
+  const document = dom.window.document;
+  const tagline = document.getElementById('test-generations-wildcard-tagline');
+  const context = {el: id => document.getElementById(id)};
+  vm.createContext(context);
+  const source = testJS.slice(testJS.indexOf('  function renderSessionMeta(status)'),
+    testJS.indexOf('  function selectSessionStatus(status)'));
+  vm.runInContext(source, context);
+  const ordinary = {
+    session: 'test-one',
+    wildcardValues: ['red', 'ring', 'studio'],
+    wildcardSummary: ['red top', 'ring connectors', 'studio']
+  };
+  context.renderSessionMeta(ordinary);
+  assert.equal(tagline.textContent, 'red top · ring connectors · studio');
+  assert.equal(tagline.title, 'All resolved wildcard choices: red · ring · studio');
+  const exhaustive = {
+    ...ordinary,
+    variationCases: [{label:'ring'}, {label:'chain'}],
+    fixedWildcardValues: ['blue', 'beach'],
+    fixedWildcardSummary: ['blue top', 'beach']
+  };
+  context.renderSessionMeta(exhaustive);
+  assert.equal(tagline.textContent, 'blue top · beach');
+  assert.equal(tagline.title, 'Fixed wildcard choices: blue · beach');
+  assert.equal(tagline.classList.contains('hidden'), false);
+  context.renderSessionMeta({...exhaustive, fixedWildcardSummary: []});
+  assert.equal(tagline.textContent, 'blue · beach');
+  context.renderSessionMeta({...exhaustive, fixedWildcardValues: [], fixedWildcardSummary: []});
+  assert.equal(tagline.textContent, '');
+  assert.equal(tagline.title, '');
+  assert.equal(tagline.classList.contains('hidden'), true);
+  context.renderSessionMeta(ordinary);
+  assert.equal(tagline.textContent, 'red top · ring connectors · studio');
+  assert.equal(tagline.classList.contains('hidden'), false);
+});

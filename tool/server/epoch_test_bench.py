@@ -2200,8 +2200,10 @@ def _wildcard_summary_items(source_prompt, resolved_prompt):
     return items
 
 
-def _resolved_wildcard_summary(source_prompt, resolved_prompt, owner_folder=""):
+def _resolved_wildcard_summary(source_prompt, resolved_prompt, owner_folder="", exclude_group_index=None):
     items = _wildcard_summary_items(source_prompt, resolved_prompt)
+    if exclude_group_index is not None:
+        items = [item for item in items if item["index"] != exclude_group_index]
     if not items:
         return []
 
@@ -2407,6 +2409,27 @@ def _project_wildcard_fields(payload):
     visible["wildcardSummary"] = _resolved_wildcard_summary(
         source, resolved, visible.get("ownerFolder"),
     )
+    variations = visible.get("variationCases") or []
+    if variations:
+        # Exhaustive cases freeze every other top-level group. The separately
+        # resolved session prompt is not the prompt submitted for these cases.
+        case_prompt = variations[0]["prompt"]
+        varied_index = visible["variationGroupIndex"]
+        matched = _match_wildcard_source(
+            str(source or ""), _normalize_wildcard_text(case_prompt),
+            _match_top_level_wildcard_selections,
+        )
+        _, _, fixed_selections = (
+            matched if matched is not None else _recover_wildcard_selections(source, case_prompt)
+        )
+        visible["fixedWildcardValues"] = [
+            selection for index, selection in enumerate(fixed_selections)
+            if index != varied_index and selection
+        ]
+        visible["fixedWildcardSummary"] = _resolved_wildcard_summary(
+            source, case_prompt, visible.get("ownerFolder"),
+            exclude_group_index=varied_index,
+        )
     return visible
 
 

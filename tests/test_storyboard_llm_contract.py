@@ -560,7 +560,11 @@ def test_visual_direction_uses_winning_complete_visual_exhaustiveness_system_pro
     assert request["output"] == "json"
     assert request["response_schema"]["required"] == ["changed", "prompt"]
     assert request["response_schema"]["properties"]["changed"]["type"] == "boolean"
-    assert request["system_prompt"] == (
+    import xml.etree.ElementTree as ET
+
+    root = ET.fromstring(request["system_prompt"])
+    assert root.tag == "visual_direction"
+    assert " ".join("".join(root.itertext()).split()) == (
         "You are refining prompts for a text-to-video model. Your job is to describe the intended moving visuals so the model can render them accurately. "
         "Be exceptionally thorough and specific about the visuals that will actually be rendered. "
         "Explicitly establish relevant visual details that are implied by context or not yet specified. "

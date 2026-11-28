@@ -34,6 +34,18 @@ The existing `generation_model_guidance` remains the empirical playbook in app c
 
 User-configurable instructions are *creative/behavioral prompts*. WebCap still owns operation selection, current task parameters, selected/saved context, target IDs, response schemas, parsing, persistence, model queueing, GPU coordination, first/last-frame alignment, and failure reporting. Dynamic operation task payloads remain assembled in the owning function. No implicit chat Write, changed Scene count policy, new gating, or automatic model review is introduced.
 
+## Specialist guidance XML migration — 2026-11-28
+
+Scope: `task.prompt_assist`, `task.project_deep_qa`, `task.visual_direction`, `task.generate`, `task.storyboard.expand_concept`, `task.storyboard.define_invariants`, and `task.storyboard.develop_story`. These are isolated, editable defaults in `tool/server/llm_guidance.py`; the first three are system prompts, the three First Cut tasks are `[CURRENT TASK]` blocks, and Generate supplies its role in `[DIRECTOR CONTEXT]` for both image and video prompt writing/refining.
+
+Phases:
+
+1. Inventory each existing default, request location, shared guidance and response contract. Keep module IDs, source ownership, overrides, user content, operation wiring and schemas intact.
+2. Add semantic XML tags around the original instructions, in their original order. Preserve exact wording, including scope exclusions and existing response instructions; rewriting or removing requirements is a separate decision. Keep the other guidance modules unchanged.
+3. Parse the defaults and compare their extracted text against the frozen prose. Build each affected real request with the XML default and with the original prose supplied as an override; confirm the only difference is the one guidance block. Run existing specialist, First Cut, Generate and guidance tests in the existing Studio CI workflow.
+
+This is a format-only change, not a claim of identical model responses. [R01 — prompt structure](ai-research/R01-prompt-structure.md) supports making semantic sections identifiable, but records that formatting can affect model results and does not establish a universal best format. Live model behavior remains unverified by the mechanical parity checks. No new runtime XML parsing, validation gate, or model calls are introduced. The H3 toolkit, Storyboard Director, Action Advisor and legacy profiles are outside this pass.
+
 ## Audited remaining hardcoded material
 
 The following are currently **task payloads**, not editable persona/modules: operation-specific `[CURRENT TASK]` segments inside `storyboard_llm_contract.py`, per-target Write instructions built by `director_chat.js`, response schema descriptions, certain text/image captioning assistants in separate workspaces, and specialized LoRA/training guidance. Their scope must be individually checked before extraction because many contain concrete task parameters, selected scope, or output requirements. Do not blindly move every string into global H3 guidance.

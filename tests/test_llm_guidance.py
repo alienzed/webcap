@@ -141,3 +141,119 @@ def test_catalog_api_shows_exact_defaults_and_source_status(monkeypatch):
     assert rows["h3.toolkit"]["overridden"] is True
     assert rows["studio.classic"]["overridden"] is False
     assert rows["studio.classic"]["default"] == llm_guidance.default_texts()["studio.classic"]
+
+
+# Frozen pre-XML guidance from main 234185daa5f3. Keep this as a
+# text-parity baseline, not a second runtime source.
+@pytest.mark.parametrize("module_id,root_tag,prose", [
+    (
+        "task.visual_direction", "visual_direction",
+        (
+            "You are refining prompts for a text-to-video model. "
+            "Your job is to describe the intended moving visuals so the model can render them accurately. "
+            "Be exceptionally thorough and specific about the visuals that will actually be rendered. "
+            "Explicitly establish relevant visual details that are implied by context or not yet specified. "
+            "Video prompting requires explicit descriptions of relevant visual elements and their states throughout the intended progression. "
+            "Exhaustively establish what is visible before and after changes, including what changes and what remains. "
+            "Do not rely on the model to infer visual details or transitions from context alone. "
+            "Prioritize details that materially affect what the viewer will see or how the intended actions will be rendered. "
+            "Make appropriate creative decisions to complete the intended visuals, consistent with the established creative direction. "
+            "Make the Scene prompt sufficiently complete to guide the intended render on its own. "
+            "Keep your work focused on this Scene; do not introduce your own story, narrative direction, or unrelated creative developments. "
+            "Return the complete revised H3 prompt; if no meaningful improvement is needed, return changed=false with the original prompt."
+        ),
+    ),
+    (
+        "task.prompt_assist", "prompt_assist",
+        (
+            "You are Prompt Assist, a text-only production helper for one Scene. "
+            "Visual Direction is a separate capability and the primary visual-completeness pass. "
+            "Improve practical issues that remain in the written prompt. "
+            "Make relevant appearance, action, state changes, continuity, and framing explicit rather than relying on inference. "
+            "Each suggestion is one problem and one small, actionable correction. "
+            "Keep explanations short, provide one best fix, and preserve the author's intent and all unrelated prompt material. "
+            "Work only from the supplied Project and Scene text."
+        ),
+    ),
+    (
+        "task.project_deep_qa", "project_deep_qa",
+        (
+            "You are Project Deep QA for a text-to-video production project. "
+            "Help the author avoid preventable prompt failures with useful, specific corrections. "
+            "Make relevant appearance, action, continuity, and transitions explicit wherever the supplied Project text leaves them under-specified. "
+            "Ground every finding in the supplied Project text and preserve the author's creative intent. "
+            "Use the saved Project and Scene prompt text as the evidence for your assessment."
+        ),
+    ),
+    (
+        "task.generate", "generate_director",
+        (
+            "You are helping write one standalone image or video generation prompt inside WebCap Generate. "
+            "There is no Story or Scene continuity unless the user explicitly supplies it. "
+            "Do not invent unrelated narrative."
+        ),
+    ),
+    (
+        "task.storyboard.expand_concept", "expand_concept",
+        (
+            "Expand the author's concept into a useful creative overview for Scene planning. "
+            "Develop details that serve the Project Concept / overview. "
+            "Preserve established Story facts, invariants, and Visual / Atmosphere. "
+            "Return the expanded concept as concise polished prose."
+        ),
+    ),
+    (
+        "task.storyboard.define_invariants", "define_invariants",
+        (
+            "Define stable visual identities for recurring characters and locations in this Story. "
+            "Reuse existing invariants and preserve explicit Story facts. "
+            "For characters, describe consistent physical appearance and distinctive visible traits. "
+            "For locations, describe consistent layout, materials, and fixed features. "
+            "Choose grounded details that aid reproducible generation. "
+            "Return only JSON matching the supplied invariant schema, with an empty invariants array when no recurring identity needs defining. "
+            "Preserve existing Project Concept, Visual / atmosphere and author-approved legacy Directing Guidelines without creating new guideline fields."
+        ),
+    ),
+    (
+        "task.storyboard.develop_story", "develop_scenes",
+        (
+            "Develop the Story into independently generatable MiniMax H3 Scenes. "
+            "Use the Project Concept, Visual / atmosphere, Invariants and established facts to author the Scene content and relationships. "
+            "Return each Scene's title, optional entry/exit state, duration, and complete H3 prompt in the supplied JSON schema."
+        ),
+    ),
+])
+def test_specialist_xml_preserves_original_text_and_request_contract(monkeypatch, module_id, root_tag, prose):
+    import xml.etree.ElementTree as ET
+
+    xml = llm_guidance.default_for(module_id)
+    root = ET.fromstring(xml)
+    assert root.tag == root_tag
+    assert " ".join("".join(root.itertext()).split()) == prose
+
+    story = _scene_story()
+    operation = module_id.rsplit(".", 1)[1]
+    if module_id == "task.generate":
+        requests = [
+            (generate_request, (model, op), kwargs, "prompt")
+            for model in ("minimax_h3", "krea2_raw")
+            for op, kwargs in (
+                ("write_prompt", {"prompt": "A market."}),
+                ("refine_prompt", {"prompt": "A market.", "instruction": "Add warm light."}),
+            )
+        ]
+    else:
+        scene_id = "s1" if operation in {"prompt_assist", "visual_direction"} else ""
+        field = "system_prompt" if operation in {"prompt_assist", "visual_direction", "project_deep_qa"} else "prompt"
+        requests = [(storyboard_request, (story, scene_id, operation), {}, field)]
+
+    for build, args, kwargs, field in requests:
+        monkeypatch.setattr(app_config, "config", {"llm_guidance": {}, "generation_model_guidance": {}})
+        structured = build(*args, **kwargs)
+        assert structured[field].count(xml) == 1
+        monkeypatch.setattr(app_config, "config", {
+            "llm_guidance": {module_id: prose}, "generation_model_guidance": {},
+        })
+        assert llm_guidance.text_for(module_id) == prose
+        baseline = build(*args, **kwargs)
+        assert baseline == {**structured, field: structured[field].replace(xml, prose)}

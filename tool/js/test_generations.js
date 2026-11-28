@@ -5420,17 +5420,20 @@
     var details = el('test-generations-session-details');
     var hasSession = !!(status && status.session);
     if (!wildcardTagline) throw new Error('Test wildcard tagline is missing.');
-    var wildcardValues = hasSession && Array.isArray(status.wildcardValues)
-      ? status.wildcardValues.map(function (value) { return String(value || '').trim(); }).filter(Boolean)
+    var exhaustive = hasSession && Array.isArray(status.variationCases) && status.variationCases.length > 0;
+    var values = hasSession ? (exhaustive ? status.fixedWildcardValues : status.wildcardValues) : [];
+    var summary = hasSession ? (exhaustive ? status.fixedWildcardSummary : status.wildcardSummary) : [];
+    var wildcardValues = Array.isArray(values)
+      ? values.map(function (value) { return String(value || '').trim(); }).filter(Boolean)
       : [];
-    var wildcardSummary = hasSession && Array.isArray(status.wildcardSummary)
-      ? status.wildcardSummary.map(function (value) { return String(value || '').trim(); }).filter(Boolean)
+    var wildcardSummary = Array.isArray(summary)
+      ? summary.map(function (value) { return String(value || '').trim(); }).filter(Boolean)
       : [];
     var wildcardHeader = wildcardSummary.length ? wildcardSummary : wildcardValues;
     wildcardTagline.textContent = wildcardHeader.join(' · ');
     wildcardTagline.classList.toggle('hidden', !wildcardHeader.length);
     wildcardTagline.title = wildcardValues.length
-      ? 'All resolved wildcard choices: ' + wildcardValues.join(' · ')
+      ? (exhaustive ? 'Fixed wildcard choices: ' : 'All resolved wildcard choices: ') + wildcardValues.join(' · ')
       : '';
     if (infoBtn) infoBtn.classList.toggle('hidden', !hasSession);
     if (!details) return;

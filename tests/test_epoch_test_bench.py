@@ -342,6 +342,60 @@ def test_session_status_recovers_good_choices_from_imperfect_resolved_prompt(tmp
     assert "wildcardSummaryUnmatched" not in response
 
 
+def test_exhaustive_session_header_uses_saved_fixed_choices(tmp_path):
+    session = tmp_path / "session"
+    session.mkdir()
+    source = "wearing a {red|blue} top with {ring|chain} connectors in {studio|beach}"
+    cases = [
+        {"label": "ring", "prompt": "wearing a blue top with ring connectors in beach"},
+        {"label": "chain", "prompt": "wearing a blue top with chain connectors in beach"},
+    ]
+    (session / "test.json").write_text(json.dumps({
+        "status": "complete",
+        "sourcePrompt": source,
+        "resolvedPrompt": "wearing a red top with ring connectors in studio",
+        "variationGroupIndex": 1,
+        "variationCases": cases,
+        "results": [{"prompt": case["prompt"]} for case in cases],
+    }), encoding="utf-8")
+
+    status = bench._session_status(session)
+    assert status["fixedWildcardValues"] == ["blue", "beach"]
+    assert set(status["fixedWildcardSummary"]) == {"blue top", "beach"}
+    assert status["variationCases"] == cases
+    assert [item["wildcardValues"] for item in status["results"]] == [
+        ["blue", "ring", "beach"], ["blue", "chain", "beach"],
+    ]
+
+
+def test_exhaustive_session_header_excludes_group_not_matching_text():
+    status = bench._project_wildcard_fields({
+        "sourcePrompt": "in {red|blue} lighting, wearing a {red|blue} jacket{ with buttons|}.",
+        "resolvedPrompt": "in blue lighting, wearing a blue jacket with buttons.",
+        "variationGroupIndex": 0,
+        "variationCases": [
+            {"label": "red", "prompt": "in red lighting, wearing a red jacket."},
+            {"label": "blue", "prompt": "in blue lighting, wearing a red jacket."},
+        ],
+    })
+    assert status["fixedWildcardValues"] == ["red"]
+    assert status["fixedWildcardSummary"] == ["red jacket"]
+
+
+def test_exhaustive_session_header_is_empty_when_only_group_varies():
+    status = bench._project_wildcard_fields({
+        "sourcePrompt": "{red|blue} jacket",
+        "resolvedPrompt": "red jacket",
+        "variationGroupIndex": 0,
+        "variationCases": [
+            {"label": "red", "prompt": "red jacket"},
+            {"label": "blue", "prompt": "blue jacket"},
+        ],
+    })
+    assert status["fixedWildcardValues"] == []
+    assert status["fixedWildcardSummary"] == []
+
+
 def test_partial_wildcard_summary_does_not_take_choice_from_wrong_clause():
     source = "wearing a {red|blue} top and {thong|micro} bottom in {studio|beach}"
     resolved = "wearing a yellow top and micro bottom in a blue top studio"

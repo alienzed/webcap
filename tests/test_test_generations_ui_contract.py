@@ -1012,8 +1012,10 @@ def test_test_results_header_surfaces_resolved_wildcard_choices():
     script = (ROOT / "tool" / "js" / "test_generations.js").read_text(encoding="utf-8")
 
     assert 'id="test-generations-wildcard-tagline"' in html
-    assert "Array.isArray(status.wildcardValues)" in script
-    assert "Array.isArray(status.wildcardSummary)" in script
+    assert "exhaustive ? status.fixedWildcardValues : status.wildcardValues" in script
+    assert "exhaustive ? status.fixedWildcardSummary : status.wildcardSummary" in script
+    assert "Array.isArray(values)" in script
+    assert "Array.isArray(summary)" in script
     assert "var wildcardHeader = wildcardSummary.length ? wildcardSummary : wildcardValues;" in script
     assert "wildcardHeader.join(' · ')" in script
     assert "<strong>Results</strong>" not in html
@@ -1207,8 +1209,10 @@ def test_results_header_renders_persisted_wildcard_values():
     script = (ROOT / "tool" / "js" / "test_generations.js").read_text(encoding="utf-8")
 
     meta_block = script.split("function renderSessionMeta(status)", 1)[1].split("function renderStatus(status)", 1)[0]
-    assert "Array.isArray(status.wildcardValues)" in meta_block
-    assert "Array.isArray(status.wildcardSummary)" in meta_block
+    assert "exhaustive ? status.fixedWildcardValues : status.wildcardValues" in meta_block
+    assert "exhaustive ? status.fixedWildcardSummary : status.wildcardSummary" in meta_block
+    assert "Array.isArray(values)" in meta_block
+    assert "Array.isArray(summary)" in meta_block
     assert "wildcardTagline.textContent = wildcardHeader.join(' · ');" in meta_block
 
 

@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync('tool/js/caption_enrichment.js','utf8');
 function fixture() {
   let resolveJob, resolveStart, syncRenderer=false;
-  const candidate = {mediaKey:'item-a',text:'A woman posing in a swimsuit, front view.'};
+  const candidate = {mediaKey:'item-a',text:'A woman posing in a raincoat, front view.'};
   const logs=[], calls=[], nodes={}, listeners={};
   function node() {
     const classes=new Set();
@@ -28,7 +28,7 @@ function fixture() {
   };
   const ctx={document,Promise,JSON,console,
     state:{folder:'set-a',currentItem:{key:'item-a',fileName:'a.jpg',
-      metadata:{vision_sight:{description:'A swimsuit with ring connectors.'}}}},
+      metadata:{vision_sight:{description:'A raincoat with ring connectors.'}}}},
     captionAssistCandidate:candidate,
     isFocusedQaReviewMode(){return false;},isCaptionAssistRunning(){return false;},
     isFocusedCaptionOpen(){return false;},
@@ -36,7 +36,7 @@ function fixture() {
     getMetadataForMedia(){return {};},
     captionAssistSightFingerprint(sight){return sight && sight.description || '';},
     buildCaptionAssistRequest(){return {model:'director-a',assignments:[],tags:[],
-      openSight:{description:'A swimsuit with ring connectors.'}};},
+      openSight:{description:'A raincoat with ring connectors.'}};},
     getCaptionAssistOmittedAssignments(){return [];},
     getCaptionAssistOmittedCorrections(){return [];},
     resetFocusedCaptionUseArm(){},syncCaptionAssistCandidateUi(){
@@ -58,16 +58,16 @@ function fixture() {
 
 test('enrichment accepts verbatim unique anchor insertions, rejects malformed and duplicates',()=>{
   const f=fixture(),p=f.ctx.parseCaptionAssistEnrichment;
-  let v=p('{"suggestions":[{"anchor":"swimsuit","addition":" with metal rings"}]}',
-    'A swimsuit on a model.');
+  let v=p('{"suggestions":[{"anchor":"raincoat","addition":" with metal rings"}]}',
+    'A raincoat on a model.');
   assert.equal(v.suggestions.length,1);
-  assert.equal(f.ctx.captionAssistEnrichmentInsert('A swimsuit on a model.',v.suggestions[0]),
-    'A swimsuit with metal rings on a model.');
-  v=p('{"suggestions":[{"anchor":"swimsuit","addition":" with rings"},{"anchor":"not present","addition":" extra"}]}','A swimsuit.');
+  assert.equal(f.ctx.captionAssistEnrichmentInsert('A raincoat on a model.',v.suggestions[0]),
+    'A raincoat with metal rings on a model.');
+  v=p('{"suggestions":[{"anchor":"raincoat","addition":" with rings"},{"anchor":"not present","addition":" extra"}]}','A raincoat.');
   assert.equal(v.suggestions.length,1);
   assert.equal(v.rejected.length,1);
   assert.throws(()=>p('{"suggestions":[{"anchor":"a","addition":" extra"}]}','a cat and a dog'),/unique/);
-  assert.throws(()=>p('not json','A swimsuit.'),SyntaxError);
+  assert.throws(()=>p('not json','A raincoat.'),SyntaxError);
 });
 
 test('enrichment repairs missing spaces only at word boundaries',()=>{
@@ -105,76 +105,76 @@ test('proposals remain separate until accepted; final decision returns to editab
   c.captionAssistEnrichment={candidate,mediaKey:candidate.mediaKey,phase:'review',
     originalText:candidate.text,jobId:'',
     suggestions:[
-      {anchor:'swimsuit',addition:' with metal rings',pending:true},
+      {anchor:'raincoat',addition:' with metal rings',pending:true},
       {anchor:'front view',addition:' and soft side lighting',pending:true}]};
   c.syncCaptionAssistEnrichmentUi(candidate);
   const preview=f.nodes['editor-caption-enrichment-preview'];
   assert.equal(preview.children.filter(x=>x.className==='caption-enrichment-proposal').length,2);
-  assert.equal(candidate.text,'A woman posing in a swimsuit, front view.');
+  assert.equal(candidate.text,'A woman posing in a raincoat, front view.');
   c.resolveCaptionAssistEnrichment(c.captionAssistEnrichment.suggestions[0],false);
-  assert.equal(candidate.text,'A woman posing in a swimsuit, front view.');
+  assert.equal(candidate.text,'A woman posing in a raincoat, front view.');
   c.resolveCaptionAssistEnrichment(c.captionAssistEnrichment.suggestions[1],true);
-  assert.equal(candidate.text,'A woman posing in a swimsuit, front view and soft side lighting.');
+  assert.equal(candidate.text,'A woman posing in a raincoat, front view and soft side lighting.');
   assert.equal(c.captionAssistEnrichment,null,'last decision returns to editable draft');
   assert.equal(c.finishCaptionAssistEnrichment('restore'),false,'review is already complete');
-  assert.equal(candidate.text,'A woman posing in a swimsuit, front view and soft side lighting.');
+  assert.equal(candidate.text,'A woman posing in a raincoat, front view and soft side lighting.');
 });
 
 test('restore is available before the last enrichment suggestion is resolved',()=>{
   const f=fixture(),c=f.ctx,candidate=f.candidate;
   c.captionAssistEnrichment={candidate,mediaKey:candidate.mediaKey,phase:'review',
     originalText:candidate.text,jobId:'',suggestions:[
-      {anchor:'swimsuit',addition:' with metal rings',pending:true},
+      {anchor:'raincoat',addition:' with metal rings',pending:true},
       {anchor:'front view',addition:' and soft side lighting',pending:true}]};
   c.resolveCaptionAssistEnrichment(c.captionAssistEnrichment.suggestions[0],true);
-  assert.equal(candidate.text,'A woman posing in a swimsuit with metal rings, front view.');
+  assert.equal(candidate.text,'A woman posing in a raincoat with metal rings, front view.');
   assert.equal(c.finishCaptionAssistEnrichment('restore'),true);
-  assert.equal(candidate.text,'A woman posing in a swimsuit, front view.');
+  assert.equal(candidate.text,'A woman posing in a raincoat, front view.');
   assert.equal(c.captionAssistEnrichment,null);
 });
 
 test('overlapping Sight suggestions cannot blank the preview or overwrite the draft',()=>{
   const f=fixture(),c=f.ctx,candidate=f.candidate;
-  candidate.text='A swimsuit, front view against a wall.';
+  candidate.text='A raincoat, front view against a wall.';
   c.captionAssistEnrichment={candidate,mediaKey:candidate.mediaKey,phase:'review',
     originalText:candidate.text,jobId:'',suggestions:[
-      {anchor:'swimsuit',addition:' with metal rings',pending:true},
-      {anchor:'swimsuit, front view',addition:' in soft light',pending:true},
+      {anchor:'raincoat',addition:' with metal rings',pending:true},
+      {anchor:'raincoat, front view',addition:' in soft light',pending:true},
       {anchor:'wall',addition:' with blue paint',pending:true}]};
   f.enableUiSync();
   c.syncCaptionAssistEnrichmentUi(candidate);
   const preview=f.nodes['editor-caption-enrichment-preview'];
   assert.equal(preview.children.filter(x=>x.className==='caption-enrichment-proposal').length,3);
   c.resolveCaptionAssistEnrichment(c.captionAssistEnrichment.suggestions[0],true);
-  assert.equal(candidate.text,'A swimsuit with metal rings, front view against a wall.');
+  assert.equal(candidate.text,'A raincoat with metal rings, front view against a wall.');
   assert.equal(c.captionAssistEnrichment.suggestions[1].pending,false,
     'conflicting anchor must be skipped after the accepted edit');
   assert.equal(preview.children.filter(x=>x.className==='caption-enrichment-proposal').length,1);
-  assert.match(preview.children.map(x=>x.textContent || '').join(''),/A swimsuit with metal rings, front view against a wall/);
+  assert.match(preview.children.map(x=>x.textContent || '').join(''),/A raincoat with metal rings, front view against a wall/);
   assert.match(f.nodes['editor-caption-enrichment-status'].textContent,/1 conflicting skipped/);
   assert.equal(preview.focusCount,1,'focus stays inside the review after a suggestion button is replaced');
   assert.ok(f.logs.some(entry=>entry[0]==='warn' && /conflicting suggestion/.test(entry[1])),
     'discarding a stale suggestion must be visible in diagnostics');
   c.resolveCaptionAssistEnrichment(c.captionAssistEnrichment.suggestions[2],true);
   assert.equal(c.captionAssistEnrichment,null);
-  assert.equal(candidate.text,'A swimsuit with metal rings, front view against a wall with blue paint.');
+  assert.equal(candidate.text,'A raincoat with metal rings, front view against a wall with blue paint.');
   assert.equal(f.nodes['editor-caption-candidate-text'].focusCount,1,
     'last review action restores focus to the real draft');
 });
 
 test('accept all skips anchors invalidated by earlier suggestions and leaves a focused draft',()=>{
   const f=fixture(),c=f.ctx,candidate=f.candidate;
-  candidate.text='A swimsuit, front view against a wall.';
+  candidate.text='A raincoat, front view against a wall.';
   c.captionAssistEnrichment={candidate,mediaKey:candidate.mediaKey,phase:'review',
     originalText:candidate.text,jobId:'',suggestions:[
-      {anchor:'swimsuit',addition:' with rings',pending:true},
-      {anchor:'swimsuit, front view',addition:' with details',pending:true},
+      {anchor:'raincoat',addition:' with rings',pending:true},
+      {anchor:'raincoat, front view',addition:' with details',pending:true},
       {anchor:'wall',addition:' with paint',pending:true}]};
   f.enableUiSync();
   c.syncCaptionAssistEnrichmentUi(candidate);
   assert.equal(c.finishCaptionAssistEnrichment('accept'),true);
   assert.equal(c.captionAssistEnrichment,null);
-  assert.equal(candidate.text,'A swimsuit with rings, front view against a wall with paint.');
+  assert.equal(candidate.text,'A raincoat with rings, front view against a wall with paint.');
   assert.equal(f.nodes['editor-caption-candidate-text'].focusCount,1);
 });
 
@@ -182,12 +182,12 @@ test('Edit caption exits review and focuses the existing contenteditable draft w
   const f=fixture(),c=f.ctx,candidate=f.candidate;
   c.captionAssistEnrichment={candidate,mediaKey:candidate.mediaKey,phase:'review',
     originalText:candidate.text,jobId:'',suggestions:[
-      {anchor:'swimsuit',addition:' with rings',pending:true}]};
+      {anchor:'raincoat',addition:' with rings',pending:true}]};
   f.enableUiSync();
   c.syncCaptionAssistEnrichmentUi(candidate);
   assert.match(f.nodes['editor-caption-enrichment-status'].textContent,/Review mode .*Accept\/reject or Edit caption/);
   assert.equal(c.finishCaptionAssistEnrichment('done'),true);
-  assert.equal(candidate.text,'A woman posing in a swimsuit, front view.');
+  assert.equal(candidate.text,'A woman posing in a raincoat, front view.');
   assert.equal(c.captionAssistEnrichment,null);
   assert.equal(f.nodes['editor-caption-candidate-text'].focusCount,1);
 });
@@ -195,15 +195,15 @@ test('Edit caption exits review and focuses the existing contenteditable draft w
 test('enrichment is opt-in, keeps draft during generation and discards cancelled result',async()=>{
   const f=fixture(),c=f.ctx,candidate=f.candidate;
   const task=c.runCaptionAssistEnrichment();
-  assert.equal(candidate.text,'A woman posing in a swimsuit, front view.');
+  assert.equal(candidate.text,'A woman posing in a raincoat, front view.');
   assert.equal(f.calls.filter(x=>Array.isArray(x)&&x[0]==='request').length,1);
   assert.equal(f.calls.find(x=>Array.isArray(x)&&x[0]==='request')[2].mode,'enrich');
   f.resolveStart()({job:{jobId:'task-1'}});
   await Promise.resolve();await Promise.resolve();
   c.cancelCaptionAssistEnrichment();
-  f.resolveJob()({result:{text:'{"suggestions":[{"anchor":"swimsuit","addition":" with rings"}]}' }});
+  f.resolveJob()({result:{text:'{"suggestions":[{"anchor":"raincoat","addition":" with rings"}]}' }});
   await task;
-  assert.equal(candidate.text,'A woman posing in a swimsuit, front view.');
+  assert.equal(candidate.text,'A woman posing in a raincoat, front view.');
   assert.equal(c.captionAssistEnrichment,null);
 });
 
@@ -214,7 +214,7 @@ test('out-of-date candidates cannot receive old model proposals',async()=>{
   await Promise.resolve();await Promise.resolve();
   c.captionAssistCandidate={mediaKey:'item-b',text:'New item.'};
   c.cancelCaptionAssistEnrichment();
-  f.resolveJob()({result:{text:'{"suggestions":[{"anchor":"swimsuit","addition":" with rings"}]}' }});
+  f.resolveJob()({result:{text:'{"suggestions":[{"anchor":"raincoat","addition":" with rings"}]}' }});
   await task;
   assert.equal(c.captionAssistCandidate.text,'New item.');
 });
@@ -224,9 +224,9 @@ function automaticFixture() {
   const requests=[], waiters={}, cancelled=[], statuses=[];
   let model='director-a';
   const current={key:'item-a',fileName:'a.jpg',caption:'',metadata:{
-    vision_sight:{description:'A swimsuit with ring connectors.'}
+    vision_sight:{description:'A raincoat with ring connectors.'}
   }};
-  const candidate={mediaKey:current.key,text:'A woman in a swimsuit.',model};
+  const candidate={mediaKey:current.key,text:'A woman in a raincoat.',model};
   const ctx={
     Promise,JSON,Map,console,
     document:{getElementById(){return {focus(){}};}},
@@ -270,12 +270,12 @@ test('automatic enrichment proposes without changing a ready draft and reuses re
   const first=c.maybeRunCaptionAssistEnrichment();
   assert.equal(f.requests.length,1);
   assert.equal(f.requests[0].request.mode,'enrich');
-  assert.equal(f.candidate.text,'A woman in a swimsuit.');
+  assert.equal(f.candidate.text,'A woman in a raincoat.');
   await Promise.resolve();
-  f.complete(0,[{anchor:'swimsuit',addition:' with metal rings'}]);
+  f.complete(0,[{anchor:'raincoat',addition:' with metal rings'}]);
   await first;
   assert.equal(c.captionAssistEnrichment.phase,'review');
-  assert.equal(f.candidate.text,'A woman in a swimsuit.','suggestions must not auto-apply');
+  assert.equal(f.candidate.text,'A woman in a raincoat.','suggestions must not auto-apply');
   c.cancelCaptionAssistEnrichment();
   await c.maybeRunCaptionAssistEnrichment();
   assert.equal(f.requests.length,1,'reopen should use cached parsed suggestions');
@@ -290,7 +290,7 @@ test('lookahead shares an in-flight enrichment with its next visible item',async
   const next={key:'item-b',fileName:'b.jpg',caption:'',metadata:{
     vision_sight:{description:'Bright side lighting and metal rings.'}
   }};
-  const candidate={mediaKey:'item-b',text:'A person in a swimsuit.',model:'director-a'};
+  const candidate={mediaKey:'item-b',text:'A person in a raincoat.',model:'director-a'};
   const warming=c.warmCaptionAssistEnrichment(next,candidate);
   assert.equal(f.requests.length,1);
   await Promise.resolve();
@@ -299,11 +299,11 @@ test('lookahead shares an in-flight enrichment with its next visible item',async
   const adopted=c.maybeRunCaptionAssistEnrichment();
   assert.equal(f.requests.length,1,'adopting lookahead must not enqueue another Director job');
   assert.equal(c.captionAssistEnrichmentLookahead,null);
-  f.complete(0,[{anchor:'swimsuit',addition:' with metal rings'}]);
+  f.complete(0,[{anchor:'raincoat',addition:' with metal rings'}]);
   await Promise.all([warming,adopted]);
   assert.equal(c.captionAssistEnrichment.phase,'review');
   assert.equal(c.captionAssistEnrichment.candidate,candidate);
-  assert.equal(candidate.text,'A person in a swimsuit.');
+  assert.equal(candidate.text,'A person in a raincoat.');
 });
 
 test('cancelling lookahead stops its job and drops stale proposals',async()=>{
@@ -330,7 +330,7 @@ test('enrichment cache is keyed by model, exact caption, and Sight',async()=>{
   assert.equal(f.requests.length,1);
   await c.maybeRunCaptionAssistEnrichment();
   assert.equal(f.requests.length,1,'empty enrichment is still a reusable result');
-  f.current.metadata.vision_sight={description:'Detailed view of the swimsuit ring fasteners.'};
+  f.current.metadata.vision_sight={description:'Detailed view of the raincoat ring fasteners.'};
   f.candidate.sightFingerprint=c.captionAssistSightFingerprint(f.current.metadata.vision_sight);
   const changedSight=c.maybeRunCaptionAssistEnrichment();
   await Promise.resolve();
@@ -344,7 +344,7 @@ test('enrichment cache is keyed by model, exact caption, and Sight',async()=>{
   assert.equal(f.requests.length,3);
   f.complete(2,[]);
   await changedModel;
-  f.candidate.text='A person standing in a swimsuit.';
+  f.candidate.text='A person standing in a raincoat.';
   const changedDraft=c.maybeRunCaptionAssistEnrichment();
   await Promise.resolve();
   assert.equal(f.requests.length,4);
@@ -381,7 +381,7 @@ test('running enrichment discards output when the Sight evidence changes mid-req
   const current=c.maybeRunCaptionAssistEnrichment();
   await Promise.resolve();
   f.current.metadata.vision_sight={description:'Revised Sight shows a different outfit.'};
-  f.complete(0,[{anchor:'swimsuit',addition:' with metal rings'}]);
+  f.complete(0,[{anchor:'raincoat',addition:' with metal rings'}]);
   assert.equal(await current,false);
   assert.equal(c.captionAssistEnrichment,null);
   assert.equal(c.captionAssistEnrichmentCache.size,0);
@@ -457,14 +457,14 @@ test('a successful empty Enrich result shows quiet feedback beside the button, n
   assert.equal(f.nodes['editor-caption-enrichment-preview'].classList.contains('hidden'),true);
   assert.equal(f.nodes['editor-caption-enrichment-actions'].classList.contains('hidden'),true);
   assert.equal(f.nodes['editor-caption-enrich'].disabled,false,'the user may request a fresh review');
-  assert.equal(f.candidate.text,'A woman posing in a swimsuit, front view.');
+  assert.equal(f.candidate.text,'A woman posing in a raincoat, front view.');
 
   f.candidate.text+=' A new phrase.';
   c.syncCaptionAssistEnrichmentUi(f.candidate);
   assert.equal(note.classList.contains('hidden'),true,'changing the draft clears the stale confirmation');
 
   c.cancelCaptionAssistEnrichment();
-  f.candidate.text='A woman posing in a swimsuit, front view.';
+  f.candidate.text='A woman posing in a raincoat, front view.';
   c.syncCaptionAssistEnrichmentUi(f.candidate);
   assert.equal(note.classList.contains('hidden'),true,'the confirmation does not leak after exit');
 });
@@ -485,7 +485,7 @@ test('an explicit Enrich retry clears empty feedback while running and can show 
   assert.equal(f.nodes['editor-caption-enrich'].textContent,'✦ Director reviewing…');
   f.resolveStart()({job:{jobId:'enrich-refreshed'}});
   await Promise.resolve();await Promise.resolve();
-  f.resolveJob()({result:{text:'{"suggestions":[{"anchor":"swimsuit","addition":" with metal rings"}]}' }});
+  f.resolveJob()({result:{text:'{"suggestions":[{"anchor":"raincoat","addition":" with metal rings"}]}' }});
   assert.equal(await refreshed,true);
   c.syncCaptionAssistEnrichmentUi(f.candidate);
   assert.equal(c.captionAssistEnrichment.phase,'review');

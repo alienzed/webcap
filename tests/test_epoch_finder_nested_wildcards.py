@@ -8,10 +8,10 @@ from tool.server.epoch_test_bench import _wildcard_evaluation_groups
 class EpochFinderNestedWildcardsTests(unittest.TestCase):
     def test_nested_options_match_session_vocabulary(self):
         cases = [
-            ("a {red|blue} bikini", "a red bikini"),
-            ("a {small {red|blue}|large} bikini", "a small blue bikini"),
-            ("a {red|{blue|green}} bikini", "a green bikini"),
-            ("a {red|} bikini", "a  bikini"),
+            ("a {red|blue} jacket", "a red jacket"),
+            ("a {small {red|blue}|large} jacket", "a small blue jacket"),
+            ("a {red|{blue|green}} jacket", "a green jacket"),
+            ("a {red|} jacket", "a  jacket"),
             ("a {red|blue} {top|bottom}", "a blue bottom"),
         ]
         for source, resolved in cases:
@@ -22,7 +22,7 @@ class EpochFinderNestedWildcardsTests(unittest.TestCase):
                 self.assertEqual(len(planned), len(actual))
 
     def test_dimensions_preserve_order_and_roles(self):
-        prompt = "a {small {red|blue}|large} bikini"
+        prompt = "a {small {red|blue}|large} jacket"
         values = prompt_options(prompt)[0]
         result = normalize_dimensions(prompt, [
             {"label": "Variant", "role": "primary", "options": values},

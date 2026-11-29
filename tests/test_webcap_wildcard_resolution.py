@@ -3,7 +3,7 @@ from tool.server import epoch_test_bench as bench
 
 
 def test_webcap_resolves_nested_and_optional_wildcards_reproducibly():
-    prompt = "person {standing|sitting} wearing {small {red|blue}|large} bikini {ruched|}"
+    prompt = "person {standing|sitting} wearing {small {red|blue}|large} jacket {ruched|}"
     for seed in (1, 22, 55555):
         resolved, selected = bench.resolve_test_wildcards(prompt, seed)
         again, repeated = bench.resolve_test_wildcards(prompt, seed)

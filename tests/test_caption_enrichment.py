@@ -8,22 +8,22 @@ from tool.server.caption_ops import build_caption_assist_messages, build_caption
 
 def test_enrichment_request_is_grounded_in_saved_sight_and_exact_current_caption():
     messages = build_caption_enrichment_messages(
-        draft="A woman in a black swimsuit, front view.",
+        draft="A woman in a black raincoat, front view.",
         open_sight={"description": "Several thin straps and a small metal connector."},
-        assignments=[{"group": "Clothing", "term": "black swimsuit"}],
+        assignments=[{"group": "Clothing", "term": "black raincoat"}],
         tags=["front view"],
-        rendered_primer="A woman posing in a black swimsuit, front view.",
+        rendered_primer="A woman posing in a black raincoat, front view.",
     )
     assert "visual caption enrichment editor" in messages[0]["content"]
     assert "style and broad sequence" in messages[0]["content"]
     assert "exactly one occurrence" in messages[0]["content"]
     body = messages[1]["content"]
     payload = json.loads(body[body.find('{"currentCaption"'):])
-    assert payload["currentCaption"] == "A woman in a black swimsuit, front view."
+    assert payload["currentCaption"] == "A woman in a black raincoat, front view."
     assert "Several thin straps" in payload["openSight"]["description"]
-    assert payload["selectedAnnotations"] == [{"group": "Clothing", "term": "black swimsuit"}]
+    assert payload["selectedAnnotations"] == [{"group": "Clothing", "term": "black raincoat"}]
     assert payload["otherTags"] == ["front view"]
-    assert payload["renderedPrimer"] == "A woman posing in a black swimsuit, front view."
+    assert payload["renderedPrimer"] == "A woman posing in a black raincoat, front view."
     assert "preferredCaptionSequence" not in payload
 
 
@@ -58,12 +58,12 @@ def test_caption_assist_route_reuses_existing_director_lane(monkeypatch):
     with module.app.test_client() as client:
         response = client.post("/caption/assist", json={
             "mode": "enrich", "model": "local-director",
-            "draft": "A woman in a swimsuit.",
+            "draft": "A woman in a raincoat.",
             "openSight": {"description": "Metal ring connectors on the straps."},
         })
         no_sight = client.post("/caption/assist", json={
             "mode": "enrich", "model": "local-director",
-            "draft": "A woman in a swimsuit.",
+            "draft": "A woman in a raincoat.",
         })
         strict = client.post("/caption/assist", json={
             "model": "local-director", "assignments": [{"group":"Position", "term":"posing"}],

@@ -49,16 +49,16 @@ def test_caption_wildcard_result_is_normalized_before_ui():
 def test_caption_wildcard_contract_prioritizes_primary_concept_without_dropping_secondary_dimensions():
     request = build_request(
         [
-            "A woman poses wearing a black micro bikini with yellow trim, studio lighting, front view.",
-            "A woman poses wearing a white ruched micro bikini with red trim, natural lighting, rear view.",
+            "A woman poses wearing a black field jacket with yellow trim, studio lighting, front view.",
+            "A woman poses wearing a white ruched field jacket with red trim, natural lighting, rear view.",
         ],
-        set_name="micro_bikini_set",
-        focus="bikini",
+        set_name="field_jacket_set",
+        focus="jacket",
     )
 
     prompt = request["prompt"]
-    assert "Set name: micro_bikini_set" in prompt
-    assert "Explicit focus: bikini" in prompt
+    assert "Set name: field_jacket_set" in prompt
+    assert "Explicit focus: jacket" in prompt
     assert "Prioritize the trained subject\'s construction" in prompt
     assert "Pose, hair, setting, lighting and camera are context" in prompt
     assert "separate color, pattern, trim, top shape, and bottom shape" in prompt
@@ -69,19 +69,19 @@ def test_caption_wildcard_result_remains_editable_for_generic_placeholder_option
     import pytest
 
     draft = normalize_result({
-        "wildcard": "wearing a {micro bikini|various bikini styles}",
+        "wildcard": "wearing a {field jacket|various jacket styles}",
         "stableTerms": ["wearing"],
         "variationGroups": [
-            {"label": "style", "options": ["micro bikini", "various bikini styles"]},
+            {"label": "style", "options": ["field jacket", "various jacket styles"]},
         ],
     })
-    assert "various bikini styles" in draft["wildcard"]
+    assert "various jacket styles" in draft["wildcard"]
 
 
 def test_caption_wildcard_result_allows_optional_empty_alternative():
     result = normalize_result({
-        "wildcard": "wearing a {black|white} {ruched|} micro bikini",
-        "stableTerms": ["micro bikini"],
+        "wildcard": "wearing a {black|white} {ruched|} field jacket",
+        "stableTerms": ["field jacket"],
         "variationGroups": [
             {"label": "color", "options": ["black", "white"]},
             {"label": "texture", "options": ["ruched", ""]},
@@ -93,11 +93,11 @@ def test_caption_wildcard_result_allows_optional_empty_alternative():
 
 def test_wildcard_vocabulary_supplies_independent_dimensions_without_closing_options():
     request = build_request(
-        ["A person with brown wavy hair in a red bikini.",
-         "A person with dark hair in a teardrop bikini."],
+        ["A person with brown wavy hair in a red jacket.",
+         "A person with dark hair in a teardrop jacket."],
         vocabulary=[
             {"group": "Hair", "alias": "Hair colour and style", "terms": ["brown", "wavy"]},
-            {"group": "BT Shape", "alias": "Bikini top shape", "terms": ["triangle", "teardrop"]},
+            {"group": "BT Shape", "alias": "Jacket panel shape", "terms": ["triangle", "teardrop"]},
         ],
         annotations=[
             {"Hair": ["brown", "wavy"], "BT Shape": ["triangle"]},
@@ -108,7 +108,7 @@ def test_wildcard_vocabulary_supplies_independent_dimensions_without_closing_opt
     evidence = json.loads(prompt.split(
         "Observed concept tags (selected run; counts are annotated media): ", 1
     )[1].split("\nCaption sampling:", 1)[0])
-    assert evidence == [{"group": "BT Shape", "alias": "Bikini top shape",
+    assert evidence == [{"group": "BT Shape", "alias": "Jacket panel shape",
                          "terms": [{"term": "teardrop", "count": 1},
                                    {"term": "triangle", "count": 1}]}]
     assert '"group":"Hair"' not in prompt
@@ -141,9 +141,9 @@ def test_verbose_wildcard_corpus_uses_character_budget():
 
 def test_concept_tags_distinguish_top_and_bottom_with_same_term():
     captions = [
-        "A black micro bikini with a micro triangle top and simple string straps.",
-        "A blue micro bikini with a ring top and simple string straps bottom.",
-        "A red micro bikini with a ring top and simple string straps bottom.",
+        "A black field jacket with a micro triangle top and simple string straps.",
+        "A blue field jacket with a ring top and simple string straps bottom.",
+        "A red field jacket with a ring top and simple string straps bottom.",
     ]
     request = build_request(captions, annotations=[
         {"BT Back": ["simple string straps"], "BB Back": ["simple string straps"],
@@ -151,19 +151,19 @@ def test_concept_tags_distinguish_top_and_bottom_with_same_term():
         {"BT Back": ["ring connectors"], "BB Back": ["simple string straps"],
          "Position": ["walking"]},
         {"BT Back": ["ring connectors"], "BB Back": ["simple string straps"],
-         "Clothing": ["bikini"]},
+         "Clothing": ["jacket"]},
     ], vocabulary=[
-        {"group": "BT Back", "alias": "Bikini top straps"},
-        {"group": "BB Back", "alias": "Bikini bottom straps"},
+        {"group": "BT Back", "alias": "Jacket straps"},
+        {"group": "BB Back", "alias": "Trouser straps"},
         {"group": "Position", "alias": "Pose"},
     ])
     summary = json.loads(request["prompt"].split(
         "Observed concept tags (selected run; counts are annotated media): ", 1
     )[1].split("\nCaption sampling:", 1)[0])
     assert summary == [
-        {"group": "BB Back", "alias": "Bikini bottom straps",
+        {"group": "BB Back", "alias": "Trouser straps",
          "terms": [{"term": "simple string straps", "count": 3}]},
-        {"group": "BT Back", "alias": "Bikini top straps",
+        {"group": "BT Back", "alias": "Jacket straps",
          "terms": [{"term": "ring connectors", "count": 2},
                    {"term": "simple string straps", "count": 1}]},
     ]
@@ -174,7 +174,7 @@ def test_concept_tags_distinguish_top_and_bottom_with_same_term():
 
 def test_rare_construction_is_represented_not_lost_to_scene_variation():
     captions = [
-        "A woman wearing a bikini, studio pose " + str(index) + "."
+        "A woman wearing a jacket, studio pose " + str(index) + "."
         for index in range(90)
     ]
     annotations = [
@@ -205,8 +205,8 @@ def test_generated_phrases_keep_optional_group_identity_without_gates():
 
 def test_core_group_defaults_are_guidance_and_explicit_focus_can_promote_them():
     request = build_request(
-        ["A woman with blonde hair wearing a triangle bikini.",
-         "A woman with brown hair wearing a teardrop bikini."],
+        ["A woman with blonde hair wearing a triangle jacket.",
+         "A woman with brown hair wearing a teardrop jacket."],
         focus="Hair",
         annotations=[
             {"Hair": ["blonde"], "BT Shape": ["triangle"]},
@@ -224,7 +224,7 @@ def test_core_group_defaults_are_guidance_and_explicit_focus_can_promote_them():
 
 
 def test_wildcard_schema_does_not_require_every_phrase_to_be_a_set_tag():
-    schema = build_request(["A woman wearing a black bikini in a studio."])["response_schema"]
+    schema = build_request(["A woman wearing a black jacket in a studio."])["response_schema"]
     fields = schema["properties"]["variationGroups"]["items"]
     assert "annotationGroup" in fields["properties"]
     assert "annotationGroup" not in fields["required"]

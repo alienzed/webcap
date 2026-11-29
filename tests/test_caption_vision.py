@@ -6,12 +6,12 @@ from tool.server import caption_vision
 
 
 def test_standalone_vision_caption_prompt_uses_image_only_without_annotation_ontology():
-    messages = caption_vision.build_vision_image_caption_messages("bikini/item.jpg")
+    messages = caption_vision.build_vision_image_caption_messages("jacket/item.jpg")
 
     assert "visual evidence alone" in caption_vision.VISION_IMAGE_CAPTION_SYSTEM_PROMPT
     assert "annotation" not in caption_vision.VISION_IMAGE_CAPTION_SYSTEM_PROMPT.lower()
     assert "tag" not in caption_vision.VISION_IMAGE_CAPTION_SYSTEM_PROMPT.lower()
-    assert messages[1]["content"][1]["image_url"]["url"] == "file://bikini/item.jpg"
+    assert messages[1]["content"][1]["image_url"]["url"] == "file://jacket/item.jpg"
     assert "groups" not in messages[1]["content"][0]["text"].lower()
 
 
@@ -53,20 +53,20 @@ def test_resolve_caption_vision_media_uses_first_video_frame(tmp_path, monkeypat
 
 def test_caption_vision_prompt_preserves_known_group_options_and_uses_local_media_url():
     messages, groups = caption_vision.build_caption_vision_messages(
-        "snow leopard bikini",
+        "snow leopard jacket",
         [{
             "group": "Connector",
             "options": ["metal ring", "keychain loop"],
             "selected": [],
         }],
-        "bikini/item.jpg",
+        "jacket/item.jpg",
     )
 
     assert groups[0]["group"] == "Connector"
     assert groups[0]["options"] == ["metal ring", "keychain loop"]
-    assert messages[1]["content"][1]["image_url"]["url"] == "file://bikini/item.jpg"
+    assert messages[1]["content"][1]["image_url"]["url"] == "file://jacket/item.jpg"
     payload = json.loads(messages[1]["content"][0]["text"].split("\n\n", 1)[1])
-    assert payload["caption"] == "snow leopard bikini"
+    assert payload["caption"] == "snow leopard jacket"
     assert payload["groups"][0]["options"][1] == "keychain loop"
 
 
@@ -95,7 +95,7 @@ def test_caption_vision_result_only_makes_exact_known_tags_actionable():
                 "knownTag": {"group": "Connector", "term": "invented chain"},
             },
         ]
-    }), groups, caption_text="a bikini")
+    }), groups, caption_text="a jacket")
 
     assert result["findings"][0]["knownTag"] == {
         "group": "Connector",
@@ -149,7 +149,7 @@ def test_caption_vision_route_queues_normalized_multimodal_caption_job(monkeypat
     monkeypatch.setattr(
         app_module,
         "resolve_caption_vision_media",
-        lambda folder, media: "bikini/" + media,
+        lambda folder, media: "jacket/" + media,
     )
 
     def enqueue(client, model, contract, context=None, label=""):
@@ -167,9 +167,9 @@ def test_caption_vision_route_queues_normalized_multimodal_caption_job(monkeypat
     with app_module.app.test_client() as client:
         response = client.post("/caption/vision-check", json={
             "model": "local::vision",
-            "folder": "bikini",
+            "folder": "jacket",
             "media": "item.jpg",
-            "caption": "a bikini",
+            "caption": "a jacket",
             "groups": [{
                 "group": "Connector",
                 "options": ["metal ring"],
@@ -181,10 +181,10 @@ def test_caption_vision_route_queues_normalized_multimodal_caption_job(monkeypat
     assert captured["client"] == "caption"
     assert captured["model"] == "local::vision"
     assert captured["contract"]["operation"] == "caption_vision_validate"
-    assert captured["contract"]["messages"][1]["content"][1]["image_url"]["url"] == "file://bikini/item.jpg"
+    assert captured["contract"]["messages"][1]["content"][1]["image_url"]["url"] == "file://jacket/item.jpg"
     assert "runtimeOverrides" not in captured["context"]
     assert captured["context"]["visionGroups"][0]["group"] == "Connector"
-    assert captured["context"]["visionCaption"] == "a bikini"
+    assert captured["context"]["visionCaption"] == "a jacket"
 
 
 def test_standalone_vision_caption_route_queues_plain_multimodal_caption_job(monkeypatch):
@@ -199,7 +199,7 @@ def test_standalone_vision_caption_route_queues_plain_multimodal_caption_job(mon
     monkeypatch.setattr(
         app_module,
         "resolve_caption_vision_media",
-        lambda folder, media: "bikini/" + media,
+        lambda folder, media: "jacket/" + media,
     )
 
     def enqueue(client, model, contract, context=None, label=""):
@@ -217,7 +217,7 @@ def test_standalone_vision_caption_route_queues_plain_multimodal_caption_job(mon
     with app_module.app.test_client() as client:
         response = client.post("/caption/vision-caption", json={
             "model": "local::vision",
-            "folder": "bikini",
+            "folder": "jacket",
             "media": "item.jpg",
         })
 
@@ -225,7 +225,7 @@ def test_standalone_vision_caption_route_queues_plain_multimodal_caption_job(mon
     assert captured["client"] == "caption"
     assert captured["model"] == "local::vision"
     assert captured["contract"]["operation"] == "vision_image_caption"
-    assert captured["contract"]["messages"][1]["content"][1]["image_url"]["url"] == "file://bikini/item.jpg"
+    assert captured["contract"]["messages"][1]["content"][1]["image_url"]["url"] == "file://jacket/item.jpg"
     assert captured["context"] == {}
     assert captured["label"] == "Vision Caption"
 
@@ -244,7 +244,7 @@ def test_caption_vision_route_accepts_remote_ollama_vision_model(monkeypatch):
     monkeypatch.setattr(
         app_module,
         "resolve_caption_vision_media",
-        lambda folder, media: "bikini/" + media,
+        lambda folder, media: "jacket/" + media,
     )
 
     def enqueue(client, model, contract, context=None, label=""):
@@ -256,15 +256,15 @@ def test_caption_vision_route_accepts_remote_ollama_vision_model(monkeypatch):
     with app_module.app.test_client() as client:
         response = client.post("/caption/vision-check", json={
             "model": "workstation::huihui_ai/qwen3-vl-abliterated:8b",
-            "folder": "bikini",
+            "folder": "jacket",
             "media": "item.jpg",
-            "caption": "a bikini",
+            "caption": "a jacket",
             "groups": [],
         })
 
     assert response.status_code == 202
     assert captured["model"] == "workstation::huihui_ai/qwen3-vl-abliterated:8b"
-    assert captured["contract"]["messages"][1]["content"][1]["image_url"]["url"] == "file://bikini/item.jpg"
+    assert captured["contract"]["messages"][1]["content"][1]["image_url"]["url"] == "file://jacket/item.jpg"
 
 
 
@@ -336,7 +336,7 @@ def test_caption_vision_prompt_verifies_before_reporting_and_accepts_empty_succe
     assert "An empty findings list is correct" in CAPTION_VISION_SYSTEM_PROMPT
 
     messages, _ = build_caption_vision_messages(
-        "a blue floral bikini with crossover-straps and a v-front bottom",
+        "a blue floral jacket with crossover-straps and a zip-fly trousers",
         [{"group": "BT Shape", "options": ["crossover-straps"], "selected": ["crossover-straps"]}],
         "set/item.jpg",
     )
@@ -353,7 +353,7 @@ def test_caption_assist_prompt_targets_natural_semantic_prose():
 
     messages = build_caption_assist_messages(
         assignments=[{"group": "BT Shape", "term": "crossover-straps"}],
-        draft="a blue floral bikini",
+        draft="a blue floral jacket",
     )
     assert "Use annotation group names as semantic context" in messages[1]["content"]
 

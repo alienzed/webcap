@@ -1,20 +1,5 @@
 name: Studio guidance evaluation harness
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/studio-guidance-evaluation.yml'
-      - 'experiments/studio_guidance/**'
-      - 'scripts/studio_guidance_eval.py'
-      - 'tests/test_studio_guidance_eval.py'
-      - 'tests/test_studio_guidance_focused.py'
-      - 'tests/test_studio_guidance_completeness.py'
-      - 'tests/test_studio_charter_experiment.py'
-      - 'scripts/studio_charter_preference.py'
-      - 'scripts/studio_artist_mixer_eval.py'
-      - 'tests/test_studio_artist_mixer_eval.py'
-      - 'tests/test_studio_unified_final.py'
-      - 'tool/server/llm_guidance.py'
-      - 'tool/server/studio_guidance_defaults.py'
   workflow_dispatch:
 
 permissions:

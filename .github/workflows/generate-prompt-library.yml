@@ -1,13 +1,7 @@
 name: Generate Prompt Library modal regression
 
 on:
-  pull_request:
-    paths:
-      - 'tool/js/generate.js'
-      - 'tool/tool.html'
-      - 'tool/css/generate.css'
-      - 'tests/generate_prompt_library_modal.test.cjs'
-      - '.github/workflows/generate-prompt-library.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read

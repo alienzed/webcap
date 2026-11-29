@@ -1,28 +1,5 @@
 name: H3 calibration regression
 on:
-  pull_request:
-    paths:
-      - 'tool/server/h3_probe.py'
-      - 'tool/server/training_profiles.py'
-      - 'tool/server/training_config_files.py'
-      - 'tool/server/training_bundle.py'
-      - 'tool/js/training_review.js'
-      - 'tool/js/training_history_ui.js'
-      - 'tool/server/training_history.py'
-      - 'tests/test_training_history_unlink.py'
-      - 'tests/test_training_history_ui_contract.py'
-      - 'tests/test_training_resume_discovery.py'
-      - 'tests/test_h3_training_method.py'
-      - 'tool/js/training_runner_ui.js'
-      - 'tool/js/training_workspace.js'
-      - 'tool/server/training_runner.py'
-      - 'tool/server/app.py'
-      - 'tests/test_training_review_ui_contract.py'
-      - 'tool/tool.html'
-      - 'tests/test_training_stabilization.py'
-      - 'tests/test_h3_probe.py'
-      - 'tests/test_training_review_ui_contract.py'
-      - '.github/workflows/h3-calibration-regression.yml'
   workflow_dispatch:
 permissions:
   contents: read

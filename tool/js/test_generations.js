@@ -6651,7 +6651,6 @@
       var remove = event.target.closest('[data-session-delete]');
       if (remove) {
         var sessionName = String(remove.dataset.sessionDelete || '');
-        if (!window.confirm('Permanently delete Test session ' + sessionLabel(sessionName) + ' and its generated results?')) return;
         remove.disabled = true;
         deleteSession(sessionName).catch(function (err) {
           remove.disabled = false;

@@ -2490,6 +2490,7 @@
         state.studioWorkingDraft.draftOrigins.newProject = null;
       scheduleSessionSave();
       el('studio-project-review').close();
+      window.studioDirectorWorkbench.dismissWriteActions();
       var name = payload.story.title || 'Untitled Project';
       if (continueWithProject) {
         // The author explicitly approved this read grant in the Create review.
@@ -2905,6 +2906,7 @@
         scheduleSessionSave();
       }
       el('studio-brief-review').close();
+      window.studioDirectorWorkbench.dismissWriteActions();
       recordStudioOperation('brief.apply', 'Updated ' + Object.keys(changes).join(', '),
         proposal.storyId, []);
       studioActionStatus('Project brief saved.', false);
@@ -3108,6 +3110,7 @@
         if (Number.isInteger(proposal.sourceMessageIndex))
           delete state.studioScenesReviewsByResponse[proposal.sourceMessageIndex];
         el('studio-scenes-review').close();
+        window.studioDirectorWorkbench.dismissWriteActions();
       }
       var durationNotice = defaulted ? ' · ' + defaulted + ' duration' +
         (defaulted === 1 ? '' : 's') + ' defaulted to 6s' : '';
@@ -3206,6 +3209,7 @@
       created = payload.scene;
       state.studioSceneProposal = null;
       el('studio-scene-draft-review').close();
+      window.studioDirectorWorkbench.dismissWriteActions();
       var index = payload.story.sceneOrder.indexOf(created.id) + 1;
       var receipt = 'Created Scene ' + index + (title ? ' · ' + title : '') +
         ' in ' + (proposal.storyTitle || proposal.storyId) +

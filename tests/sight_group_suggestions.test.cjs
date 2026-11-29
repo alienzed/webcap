@@ -7,7 +7,7 @@ const vm = require('node:vm');
 function fixture() {
   const vocab = {
     Background: ['plain background'],
-    Clothing: ['bikini', 'jacket'],
+    Clothing: ['shirt', 'jacket'],
     Position: ['standing', 'kneeling'],
     Jewelry: ['ring', 'necklace'],
     'BT Shape': ['triangle', 'teardrop'],
@@ -57,22 +57,22 @@ test('Sight uses explicit category for broad Groups without vocabulary contamina
 
 test('novel phrases can map to custom groups via distinct vocabulary anchors', () => {
   const f=fixture();
-  const item=media('A triangle bikini top, thin straps', {
-    things:[{name:'triangle bikini top',qualities:['yellow']}],
-    details:['triangle bikini top'],background:['white wall']});
+  const item=media('A triangle shirt panel, thin straps', {
+    things:[{name:'triangle shirt panel',qualities:['yellow']}],
+    details:['triangle shirt panel'],background:['white wall']});
   const shape=f.get(item,'BT Shape');
-  assert.ok(shape.some(row=>row.term==='triangle bikini top'&&row.kind==='phrase'));
-  assert.ok(!f.get(item,'BT Back').some(row=>row.term==='triangle bikini top'));
-  assert.ok(!f.get(item,'Background').some(row=>row.term==='triangle bikini top'));
+  assert.ok(shape.some(row=>row.term==='triangle shirt panel'&&row.kind==='phrase'));
+  assert.ok(!f.get(item,'BT Back').some(row=>row.term==='triangle shirt panel'));
+  assert.ok(!f.get(item,'Background').some(row=>row.term==='triangle shirt panel'));
 });
 
 test('cross-category body and color evidence can support strongly anchored groups',()=>{
   const f=fixture();
-  const item=media('A yellow bikini top with triangle cups, arms raised', {
-    position:['triangle'], colors:[{thing:'bikini',color:'yellow'}],
-    things:[{name:'bikini top',qualities:[]}]});
+  const item=media('A yellow shirt panel with triangle panels, arms raised', {
+    position:['triangle'], colors:[{thing:'shirt',color:'yellow'}],
+    things:[{name:'shirt panel',qualities:[]}]});
   assert.ok(f.get(item,'BT Shape').some(x=>x.term==='triangle'&&x.kind==='tag'));
-  assert.ok(f.get(item,'Clothing').some(x=>x.term==='yellow bikini'&&x.kind==='phrase'));
+  assert.ok(f.get(item,'Clothing').some(x=>x.term==='yellow shirt'&&x.kind==='phrase'));
 });
 
 test('common and ambiguous words are not enough to classify unrelated objects', () => {
@@ -137,7 +137,7 @@ test('Focus Annotate insertion updates only the editor through existing autosave
 
 test('Sight anchor ownership is checked once per vocabulary term, not per observation',()=>{
   var ownershipCalls = 0;
-  var vocabulary = ['triangle cups', 'teardrop cups', 'simple string straps', 'ring connectors'];
+  var vocabulary = ['triangle panels', 'teardrop panels', 'simple string straps', 'ring connectors'];
   var context = {
     window:{},
     getMetadataForMedia:()=>({}),
@@ -150,9 +150,9 @@ test('Sight anchor ownership is checked once per vocabulary term, not per observ
   };
   vm.createContext(context);
   vm.runInContext(fs.readFileSync('tool/js/sight_group_suggestions.js','utf8'),context);
-  var descriptions=Array.from({length:80},(_,i)=>'distinct scene '+i+' with triangle cups');
+  var descriptions=Array.from({length:80},(_,i)=>'distinct scene '+i+' with triangle panels');
   var item={fileName:'a.jpg',metadata:{vision_sight:{
-    description:'A bikini top with triangle cups',
+    description:'A shirt panel with triangle panels',
     inventory:{details:descriptions}
   }}};
   var rows=context.window.getSightGroupSuggestionRows(item,'BT Shape');

@@ -70,7 +70,7 @@ function entries() {
     const common = i < 80;
     output.push({
       fileName: 'image-' + String(i).padStart(3, '0') + '.png',
-      caption: common ? 'front, common bikini construction' : 'rear, uncommon construction',
+      caption: common ? 'front, common jacket construction' : 'rear, uncommon construction',
       groupedTags: [
         {group: 'Shape', term: common ? 'common' : 'rare'},
         {group: 'View', term: common ? 'front' : 'rear'},

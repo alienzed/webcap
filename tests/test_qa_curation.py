@@ -6,7 +6,7 @@ from tool.server.llm_runner import _client_result
 
 def concepts():
     return [
-        {"id": "c001", "group": "BB Shape", "term": "v-front", "count": 80},
+        {"id": "c001", "group": "BB Shape", "term": "zip-fly", "count": 80},
         {"id": "c002", "group": "BB Shape", "term": "micro", "count": 15},
         {"id": "c003", "group": "Viewpoint", "term": "rear", "count": 8},
         {"id": "c004", "group": "Construction", "term": "connector", "count": 4},
@@ -14,10 +14,10 @@ def concepts():
 
 
 def test_curation_contract_uses_compact_inventory_and_not_per_image_captions():
-    contract = build_curation_request(concepts(), "Bikini construction", item_count=150)
+    contract = build_curation_request(concepts(), "Jacket construction", item_count=150)
     assert contract["operation"] == "qa_curate_set"
     assert contract["max_tokens"] == 2048
-    assert "Bikini construction" in contract["prompt"]
+    assert "Jacket construction" in contract["prompt"]
     assert "c003" in contract["prompt"]
     assert "rear" in contract["prompt"]
     assert "equal quotas" in contract["prompt"]

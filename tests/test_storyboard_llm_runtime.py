@@ -2368,13 +2368,13 @@ def test_prepare_caption_vision_messages_keeps_local_file_reference(monkeypatch)
         "role": "user",
         "content": [
             {"type": "text", "text": "inspect"},
-            {"type": "image_url", "image_url": {"url": "file://bikini/item.jpg"}},
+            {"type": "image_url", "image_url": {"url": "file://jacket/item.jpg"}},
         ],
     }]
 
     prepared = storyboard_llm_runtime.prepare_caption_vision_messages("local::vision", messages)
 
-    assert prepared[0]["content"][1]["image_url"]["url"] == "file://bikini/item.jpg"
+    assert prepared[0]["content"][1]["image_url"]["url"] == "file://jacket/item.jpg"
     assert prepared is not messages
 
 
@@ -2383,7 +2383,7 @@ def test_prepare_caption_vision_messages_materializes_remote_ollama_image(monkey
         "role": "user",
         "content": [
             {"type": "text", "text": "inspect"},
-            {"type": "image_url", "image_url": {"url": "file://bikini/item.jpg"}},
+            {"type": "image_url", "image_url": {"url": "file://jacket/item.jpg"}},
         ],
     }]
     monkeypatch.setattr(
@@ -2407,7 +2407,7 @@ def test_prepare_caption_vision_messages_materializes_remote_ollama_image(monkey
     monkeypatch.setattr(
         storyboard_llm_runtime,
         "encode_media_data_url",
-        lambda relative: "data:image/jpeg;base64,AAAA" if relative == "bikini/item.jpg" else "",
+        lambda relative: "data:image/jpeg;base64,AAAA" if relative == "jacket/item.jpg" else "",
     )
 
     prepared = storyboard_llm_runtime.prepare_caption_vision_messages("workstation::vision:8b", messages)

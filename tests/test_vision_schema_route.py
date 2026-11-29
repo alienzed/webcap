@@ -34,8 +34,8 @@ def test_vision_schema_synthesis_queues_frozen_schema_contract(tmp_path, monkeyp
         "vl",
         _sight(
             "Red triangle top with ring connector.",
-            things=[{"name": "bikini top", "qualities": ["triangle"]}],
-            colors=[{"thing": "bikini top", "color": "red"}],
+            things=[{"name": "jacket panel", "qualities": ["triangle"]}],
+            colors=[{"thing": "jacket panel", "color": "red"}],
             details=["ring connector"],
         ),
     )
@@ -45,8 +45,8 @@ def test_vision_schema_synthesis_queues_frozen_schema_contract(tmp_path, monkeyp
         "vl",
         _sight(
             "Black triangle top with ring connector.",
-            things=[{"name": "bikini top", "qualities": ["triangle"]}],
-            colors=[{"thing": "bikini top", "color": "black"}],
+            things=[{"name": "jacket panel", "qualities": ["triangle"]}],
+            colors=[{"thing": "jacket panel", "color": "black"}],
             details=["ring connector"],
         ),
     )
@@ -114,17 +114,17 @@ def test_vision_tag_suggestions_use_unified_sight(tmp_path, monkeypatch):
     from tool.server import vision_schema_assist
     groups = [
         {"group": "Viewpoint", "terms": ["front", "side"]},
-        {"group": "BT Shape", "terms": ["triangle", "bandeau"]},
+        {"group": "BT Shape", "terms": ["triangle", "pleated"]},
     ]
     vision_schema_assist.save_vision_sight(
         "set",
         "b.jpg",
         "vl",
         _sight(
-            "Side view of a black bandeau top.",
+            "Side view of a black pleated top.",
             viewpoint=["side"],
-            things=[{"name": "bikini top", "qualities": ["bandeau"]}],
-            colors=[{"thing": "bikini top", "color": "black"}],
+            things=[{"name": "jacket panel", "qualities": ["pleated"]}],
+            colors=[{"thing": "jacket panel", "color": "black"}],
         ),
     )
     vision_schema_assist.save_vision_vocabulary_sight(
@@ -133,10 +133,10 @@ def test_vision_tag_suggestions_use_unified_sight(tmp_path, monkeypatch):
         "vl",
         groups,
         {
-            "caption": "Black bandeau top from the side.",
+            "caption": "Black pleated top from the side.",
             "matches": [
                 {"group": "Viewpoint", "terms": ["side"]},
-                {"group": "BT Shape", "terms": ["bandeau"]},
+                {"group": "BT Shape", "terms": ["pleated"]},
             ],
         },
         caption_template="{bt_shape}, {viewpoint}.",
@@ -170,7 +170,7 @@ def test_vision_tag_suggestions_use_unified_sight(tmp_path, monkeypatch):
     assert seen["contract"]["source_files"] == ["b.jpg"]
     assert '"openSight"' in seen["contract"]["prompt"]
     assert '"contextSight"' not in seen["contract"]["prompt"]
-    assert "Black bandeau top from the side." not in seen["contract"]["prompt"]
+    assert "Black pleated top from the side." not in seen["contract"]["prompt"]
 
 
 def test_vision_tag_suggestions_accept_partial_structured_sight(tmp_path, monkeypatch):
@@ -188,7 +188,7 @@ def test_vision_tag_suggestions_accept_partial_structured_sight(tmp_path, monkey
         _sight(
             "Front view of a red triangle top.",
             viewpoint=["front"],
-            things=[{"name": "bikini top", "qualities": ["triangle"]}],
+            things=[{"name": "jacket panel", "qualities": ["triangle"]}],
         ),
     )
 
@@ -298,7 +298,7 @@ def test_vocabulary_synthesis_accepts_partial_visual_coverage(tmp_path, monkeypa
             "vl",
             _sight(
                 "Triangle top.",
-                things=[{"name": "bikini top", "qualities": ["triangle"]}],
+                things=[{"name": "jacket panel", "qualities": ["triangle"]}],
             ),
         )
     vision_schema_assist.save_vision_vocabulary_sight(
@@ -350,7 +350,7 @@ def test_vocabulary_challenge_queues_schema_contract_from_unified_sight(tmp_path
             "vl",
             _sight(
                 "Triangle top.",
-                things=[{"name": "bikini top", "qualities": ["triangle"]}],
+                things=[{"name": "jacket panel", "qualities": ["triangle"]}],
             ),
         )
         vision_schema_assist.save_vision_vocabulary_sight(

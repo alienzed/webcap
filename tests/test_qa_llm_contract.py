@@ -7,7 +7,7 @@ def _items():
     return [
         {
             "fileName": "one.jpg",
-            "caption": "subject wearing a red triangle bikini top",
+            "caption": "subject wearing a red triangle jacket panel",
             "groupedTags": [
                 {"group": "BT Shape", "term": "triangle"},
                 {"group": "Color", "term": "red"},
@@ -39,7 +39,7 @@ def _items():
 def test_qa_deep_scan_contract_is_structured_semantic_and_scope_grounded():
     contract = build_request(
         _items(),
-        training_focus="Teach bikini design details consistently.",
+        training_focus="Teach jacket design details consistently.",
         deterministic_findings=[{
             "category": "consistency",
             "title": "triangle almost always appears with red",
@@ -54,7 +54,7 @@ def test_qa_deep_scan_contract_is_structured_semantic_and_scope_grounded():
     assert contract["response_schema"]["properties"]["findings"]["maxItems"] == 8
     assert "Silence is better than weak advice" in contract["prompt"]
     assert "You cannot see the media" in contract["prompt"]
-    assert "Teach bikini design details consistently." in contract["prompt"]
+    assert "Teach jacket design details consistently." in contract["prompt"]
     assert "BT Shape: triangle" in contract["prompt"]
     assert "NORMALIZED VISUAL ANALYSIS" in contract["prompt"]
     assert "Face Focus" in contract["prompt"]
@@ -116,7 +116,7 @@ def test_qa_deep_scan_normalizer_validates_exact_caption_patches():
             }],
         },
         allowed_files=["one.jpg"],
-        captions_by_file={"one.jpg": "subject wearing a red triangle bikini top"},
+        captions_by_file={"one.jpg": "subject wearing a red triangle jacket panel"},
     )
 
     assert result["findings"][0]["patches"][0]["sourceText"] == "red"
@@ -141,15 +141,15 @@ def test_qa_deep_scan_allows_clean_set_with_zero_findings():
 
 def test_qa_prompt_explains_group_alias_but_preserves_label():
     items = _items()
-    items[0]["groupedTags"][0]["alias"] = "Bikini Top Shape"
+    items[0]["groupedTags"][0]["alias"] = "Jacket Panel Shape"
     contract = build_request(items)
-    assert "BT Shape (Bikini Top Shape): triangle" in contract["prompt"]
+    assert "BT Shape (Jacket Panel Shape): triangle" in contract["prompt"]
 
 
 def test_qa_caption_quality_compares_real_alternative_and_scores_clean_items():
     items = _items()[:1]
-    items[0]["candidateCaption"] = "Subject in a red triangle bikini top with metal ring connectors."
-    contract = build_request(items, training_focus="Bikini construction details")
+    items[0]["candidateCaption"] = "Subject in a red triangle jacket panel with metal ring connectors."
+    contract = build_request(items, training_focus="Jacket construction details")
     assert "ALTERNATIVE CAPTION: Subject in a red triangle" in contract["prompt"]
     assert "captionQuality" in contract["response_schema"]["required"]
     result = normalize_result(

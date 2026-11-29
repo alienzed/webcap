@@ -120,61 +120,61 @@ def test_resolved_wildcard_values_ignores_plain_or_unmatched_prompts():
 
 
 def test_single_option_wildcards_do_not_hide_other_resolved_choices():
-    source = "wearing a {black} {triangle|bandeau} top and {v-front} {thong|micro} bottom"
-    resolved = "wearing a black triangle top and v-front thong bottom"
+    source = "wearing a {black} {triangle|pleated} top and {zip-fly} {cargo|slim} bottom"
+    resolved = "wearing a black triangle top and zip-fly cargo bottom"
 
     assert bench._resolved_wildcard_values(source, resolved) == [
-        "black", "triangle", "v-front", "thong",
+        "black", "triangle", "zip-fly", "cargo",
     ]
-    summary = bench._resolved_wildcard_summary(source, resolved, "sets/bikini")
+    summary = bench._resolved_wildcard_summary(source, resolved, "sets/jacket")
     assert any("triangle top" in value for value in summary)
-    assert any("thong bottom" in value for value in summary)
+    assert any("cargo bottom" in value for value in summary)
     assert any("black" in value for value in summary)
 
 
 def test_single_option_only_wildcard_resolves_in_session_summary():
-    source = "wearing a {black} bikini"
-    resolved = "wearing a black bikini"
+    source = "wearing a {black} jacket"
+    resolved = "wearing a black jacket"
     assert bench._resolved_wildcard_values(source, resolved) == ["black"]
-    assert "black bikini" in bench._resolved_wildcard_summary(
-        source, resolved, "sets/bikini",
+    assert "black jacket" in bench._resolved_wildcard_summary(
+        source, resolved, "sets/jacket",
     )
 
 
 def test_wildcard_summary_ignores_commented_choices_even_if_echoed():
-    source = "wearing {black|red} bikini # {small|large} notes. She has {blue|green} eyes"
-    resolved = "wearing red bikini # {small|large} notes. She has green eyes"
+    source = "wearing {black|red} jacket # {small|large} notes. She has {blue|green} eyes"
+    resolved = "wearing red jacket # {small|large} notes. She has green eyes"
     assert bench._resolved_wildcard_values(source, resolved) == ["red", "green"]
     assert all("small" not in item for item in bench._resolved_wildcard_summary(source, resolved))
 
 
 def test_wildcard_summary_survives_preserved_single_value_braces():
-    source = "wearing {black} {triangle|bandeau} top and {thong|micro} bottom"
-    resolved = "wearing {black} triangle top and micro bottom"
-    assert bench._resolved_wildcard_values(source, resolved) == ["triangle", "micro"]
-    summary = bench._resolved_wildcard_summary(source, resolved, "sets/bikini")
+    source = "wearing {black} {triangle|pleated} top and {cargo|slim} bottom"
+    resolved = "wearing {black} triangle top and slim bottom"
+    assert bench._resolved_wildcard_values(source, resolved) == ["triangle", "slim"]
+    summary = bench._resolved_wildcard_summary(source, resolved, "sets/jacket")
     assert any("triangle top" in item for item in summary)
-    assert any("micro bottom" in item for item in summary)
+    assert any("slim bottom" in item for item in summary)
 
 
 def test_wildcard_summary_recovers_after_stray_closing_brace():
-    source = "wearing {black|red} top } and {thong|micro} bottom"
-    resolved = "wearing red top } and micro bottom"
-    assert bench._resolved_wildcard_values(source, resolved) == ["red", "micro"]
-    assert any("micro bottom" in item for item in bench._resolved_wildcard_summary(source, resolved))
+    source = "wearing {black|red} top } and {cargo|slim} bottom"
+    resolved = "wearing red top } and slim bottom"
+    assert bench._resolved_wildcard_values(source, resolved) == ["red", "slim"]
+    assert any("slim bottom" in item for item in bench._resolved_wildcard_summary(source, resolved))
 
 
 def test_wildcard_summary_recovers_after_unclosed_brace_without_duplicate_literal():
-    source = "wearing {black|red} top {unfinished note {thong|micro} bottom"
-    resolved = "wearing red top {unfinished note micro bottom"
-    assert bench._resolved_wildcard_values(source, resolved) == ["red", "micro"]
-    assert any("micro bottom" in phrase for phrase in bench._resolved_wildcard_summary(source, resolved))
+    source = "wearing {black|red} top {unfinished note {cargo|slim} bottom"
+    resolved = "wearing red top {unfinished note slim bottom"
+    assert bench._resolved_wildcard_values(source, resolved) == ["red", "slim"]
+    assert any("slim bottom" in phrase for phrase in bench._resolved_wildcard_summary(source, resolved))
 
 
 def test_resolved_wildcard_values_supports_optional_empty_choice():
     assert bench._resolved_wildcard_values(
-        "person wearing a {black|white} {ruched|} bikini",
-        "person wearing a white bikini",
+        "person wearing a {black|white} {ruched|} jacket",
+        "person wearing a white jacket",
     ) == ["white"]
 
 
@@ -187,20 +187,20 @@ def test_resolved_wildcard_values_preserves_duplicate_choices_in_source_order():
 
 def test_resolved_wildcard_values_handles_shared_prefix_options():
     assert bench._resolved_wildcard_values(
-        "wearing a {micro|micro triangle} top",
-        "wearing a micro triangle top",
-    ) == ["micro triangle"]
+        "wearing a {slim|slim triangle} top",
+        "wearing a slim triangle top",
+    ) == ["slim triangle"]
 
 
 def test_resolved_wildcard_values_supports_nested_groups_from_real_test_prompts():
     source = (
-        "A {Canadian|Australian} woman wearing a {black|white} {striped|floral|} micro bikini "
+        "A {Canadian|Australian} woman wearing a {black|white} {striped|floral|} field jacket "
         "{with {mauve|blue} trim|}. She has long {brown|black} hair"
-        "{ in {braids| swept bangs}|} {with glistening skin|}."
+        "{ in {braids| swept bangs}|} {with tinted glasses|}."
     )
     resolved = (
-        "A Australian woman wearing a white striped micro bikini with mauve trim. "
-        "She has long black hair in swept bangs with glistening skin."
+        "A Australian woman wearing a white striped field jacket with mauve trim. "
+        "She has long black hair in swept bangs with tinted glasses."
     )
 
     assert bench._resolved_wildcard_values(source, resolved) == [
@@ -210,70 +210,70 @@ def test_resolved_wildcard_values_supports_nested_groups_from_real_test_prompts(
         "mauve",
         "black",
         "swept bangs",
-        "with glistening skin",
+        "with tinted glasses",
     ]
 
 
 def test_resolved_wildcards_skip_inline_comment_without_losing_other_selections():
     source = (
-        "A {Canadian|Australian} girl wears a {black|white} bikini "
+        "A {Canadian|Australian} woman wears a {black|white} jacket "
         "{with {red|blue} trim|} and has {brown|blonde} hair"
-        "{ in {braids|a bob cut}|} {with glistening skin|} "
-        "# and seems to have {medium-sized|small} breasts. "
+        "{ in {braids|a bob cut}|} {with tinted glasses|} "
+        "# and seems to hold a {medium-sized|small} camera. "
         "She is {looking away|rotating}, initial {front|side} view."
     )
     resolved = (
-        "A Australian girl wears a black bikini and has blonde hair in a bob cut "
+        "A Australian woman wears a black jacket and has blonde hair in a bob cut "
         "She is looking away, initial front view."
     )
 
     assert bench._resolved_wildcard_values(source, resolved) == [
         "Australian", "black", "blonde", "a bob cut", "looking away", "front",
     ]
-    summary = bench._resolved_wildcard_summary(source, resolved, "sets/bikini")
-    assert any("black bikini" in phrase for phrase in summary)
-    assert all("breast" not in phrase for phrase in summary)
+    summary = bench._resolved_wildcard_summary(source, resolved, "sets/jacket")
+    assert any("black jacket" in phrase for phrase in summary)
+    assert all("camera" not in phrase for phrase in summary)
 
 
 def test_resolved_wildcards_skip_full_line_comments():
     source = (
-        "wearing a {black|white} bikini\n"
+        "wearing a {black|white} jacket\n"
         "# omitted {small|medium} detail. Other commentary.\n"
         "standing in {sun|shade}"
     )
     assert bench._resolved_wildcard_values(
-        source, "wearing a white bikini standing in shade",
+        source, "wearing a white jacket standing in shade",
     ) == ["white", "shade"]
 
 
 def test_resolved_wildcard_summary_prioritizes_set_specific_groups_with_context():
     source = (
-        "A beautiful {Swedish|Australian} woman is standing wearing a "
-        "{purple|white} {striped|floral|} micro bikini "
-        "{with {pink|blue} trim|}, featuring a {bandeau|teardrop} top and a micro "
-        "{ruched|teardrop} {v-front|} bottom "
+        "A cheerful {Swedish|Australian} woman is standing wearing a "
+        "{purple|white} {striped|floral|} field jacket "
+        "{with {pink|blue} trim|}, featuring a {pleated|teardrop} top and a slim "
+        "{ruched|teardrop} {zip-fly|} bottom "
         "{on a breathtaking tropical beach|in her bedroom}. "
         "She has long {dirty blonde|black} hair{ in {a high ponytail|braids}|} "
-        "{with glistening skin|} and seems to have {small|large} breasts. "
+        "{with tinted glasses|} and seems to hold a {small|large} camera. "
         "She is {slowly rotating to show all sides|stretching her arms upwards}, "
         "initial {front|three-quarter} cowboy shot view, "
         "non_diegetic_music: An {k-pop music|dance music} beat."
     )
     resolved = (
-        "A beautiful Swedish woman is standing wearing a purple striped micro bikini "
-        "with pink trim, featuring a bandeau top and a micro ruched v-front bottom "
+        "A cheerful Swedish woman is standing wearing a purple striped field jacket "
+        "with pink trim, featuring a pleated top and a slim ruched zip-fly bottom "
         "on a breathtaking tropical beach. She has long dirty blonde hair in a high ponytail "
-        "with glistening skin and seems to have small breasts. "
+        "with tinted glasses and seems to hold a small camera. "
         "She is slowly rotating to show all sides, initial three-quarter cowboy shot view, "
         "non_diegetic_music: An k-pop music beat."
     )
 
-    summary = bench._resolved_wildcard_summary(source, resolved, "sets/micro_bikini")
+    summary = bench._resolved_wildcard_summary(source, resolved, "sets/field_jacket")
     assert summary[:4] == [
-        "purple striped micro bikini",
+        "purple striped field jacket",
         "pink trim",
-        "bandeau top",
-        "ruched v-front bottom",
+        "pleated top",
+        "ruched zip-fly bottom",
     ]
     assert "Swedish" in summary
     assert any("beach" in phrase for phrase in summary)
@@ -282,19 +282,19 @@ def test_resolved_wildcard_summary_prioritizes_set_specific_groups_with_context(
 
 def test_resolved_wildcard_summary_keeps_all_dimensions_beyond_five():
     source = (
-        "A {Canadian|Ukrainian} girl wearing a {black|snow-leopard print} micro bikini "
+        "A {Canadian|Ukrainian} woman wearing a {black|snow-leopard print} field jacket "
         "{with {red|purple} trim|}, featuring a "
         "{triangle simple string straps|teardrop} top and a "
-        "{tie-sides|ruched} {v-front|} {micro|thong} "
+        "{side-tabs|ruched} {zip-fly|} {slim|cargo} "
         "{simple string strap|chain-link connectors} bottom "
         "{on a beach|in a bedroom}."
     )
     resolved = (
-        "A Ukrainian girl wearing a snow-leopard print micro bikini "
+        "A Ukrainian woman wearing a snow-leopard print field jacket "
         "with purple trim, featuring a triangle simple string straps top and a "
-        "tie-sides v-front thong chain-link connectors bottom on a beach."
+        "side-tabs zip-fly cargo chain-link connectors bottom on a beach."
     )
-    summary = bench._resolved_wildcard_summary(source, resolved, "sets/bikini")
+    summary = bench._resolved_wildcard_summary(source, resolved, "sets/jacket")
     assert len(summary) > 5
     assert "triangle simple string straps top" in summary
     assert any("bottom" in phrase for phrase in summary)
@@ -332,13 +332,13 @@ def test_session_status_recovers_good_choices_from_imperfect_resolved_prompt(tmp
     session.mkdir()
     (session / "test.json").write_text(json.dumps({
         "status": "complete",
-        "sourcePrompt": "wearing a {red|blue} top and {thong|micro} bottom in {studio|beach}",
-        "resolvedPrompt": "wearing a blue top and micro bottom somewhere unexpected",
+        "sourcePrompt": "wearing a {red|blue} top and {cargo|slim} bottom in {studio|beach}",
+        "resolvedPrompt": "wearing a blue top and slim bottom somewhere unexpected",
     }), encoding="utf-8")
     response = bench._session_status(session)
-    assert response["wildcardValues"] == ["blue", "micro"]
+    assert response["wildcardValues"] == ["blue", "slim"]
     assert any("blue top" in phrase for phrase in response["wildcardSummary"])
-    assert any("micro bottom" in phrase for phrase in response["wildcardSummary"])
+    assert any("slim bottom" in phrase for phrase in response["wildcardSummary"])
     assert "wildcardSummaryUnmatched" not in response
 
 
@@ -397,9 +397,9 @@ def test_exhaustive_session_header_is_empty_when_only_group_varies():
 
 
 def test_partial_wildcard_summary_does_not_take_choice_from_wrong_clause():
-    source = "wearing a {red|blue} top and {thong|micro} bottom in {studio|beach}"
-    resolved = "wearing a yellow top and micro bottom in a blue top studio"
-    assert bench._resolved_wildcard_values(source, resolved) == ["micro"]
+    source = "wearing a {red|blue} top and {cargo|slim} bottom in {studio|beach}"
+    resolved = "wearing a yellow top and slim bottom in a blue top studio"
+    assert bench._resolved_wildcard_values(source, resolved) == ["slim"]
     assert not any("blue top" in phrase for phrase in bench._resolved_wildcard_summary(source, resolved))
 
 
@@ -2441,18 +2441,18 @@ def test_recent_test_sets_are_derived_from_central_session_owner_metadata(tmp_pa
         "status": "complete",
         "modelId": "minimax_h3",
         "source": "archive/selected-run",
-        "ownerFolder": "sets/swimwear",
+        "ownerFolder": "sets/outerwear",
         "results": [],
     })
 
     recent = bench.recent_test_sets()
-    assert recent[0]["folder"] == "sets/swimwear"
+    assert recent[0]["folder"] == "sets/outerwear"
     assert recent[0]["modelId"] == "minimax_h3"
     assert recent[0]["sessionCount"] == 1
     assert "source" not in recent[0]
     assert recent[0]["ownerAvailable"] is False
 
-    owner = tmp_path / "sets" / "swimwear"
+    owner = tmp_path / "sets" / "outerwear"
     owner.mkdir(parents=True)
     assert bench.recent_test_sets()[0]["ownerAvailable"] is True
 
@@ -2825,10 +2825,10 @@ def test_sweep_ratings_do_not_pollute_normal_candidate_average(tmp_path, monkeyp
 
 
 def test_vl_wildcard_groups_preserve_choices_without_exposing_expected_in_question():
-    source = "wearing {black|red} top, {thong|micro} bottom, {front|rear} view"
-    groups = bench._wildcard_evaluation_groups(source, "wearing red top, micro bottom, rear view")
+    source = "wearing {black|red} top, {cargo|slim} bottom, {front|rear} view"
+    groups = bench._wildcard_evaluation_groups(source, "wearing red top, slim bottom, rear view")
     assert [g["options"] for g in groups] == [
-        ["black", "red"], ["thong", "micro"], ["front", "rear"]
+        ["black", "red"], ["cargo", "slim"], ["front", "rear"]
     ]
     assert [g["expected"] for g in groups] == [2, 2, 2]
 

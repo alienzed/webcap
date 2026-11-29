@@ -179,43 +179,43 @@ def test_wizard_rejects_misaligned_prompt_or_unscored_only():
 def test_wizard_proposal_contract_reuses_captions_with_role_schema():
     from tool.server.epoch_finder_plan import build_proposal
     contract = build_proposal(
-        ["person wearing a blue triangle bikini"],
-        set_name="Bikini",
-        focus="bikini construction",
-        vocabulary=[{"group": "Bikini top", "terms": ["triangle", "micro triangle"]}],
+        ["person wearing a blue triangle jacket"],
+        set_name="Jacket",
+        focus="jacket construction",
+        vocabulary=[{"group": "Jacket panel", "terms": ["triangle", "small triangle"]}],
     )
     assert contract["operation"] == "propose_epoch_finder_plan"
     assert contract["response_schema"]["properties"]["variationGroups"]["items"]["properties"]["role"]["enum"] == ["primary", "leakage", "vary"]
-    assert "micro triangle" in contract["prompt"]
+    assert "small triangle" in contract["prompt"]
 
 
 def test_wizard_proposal_normalization_enforces_alignment():
     from tool.server.epoch_finder_plan import normalize_proposal
     result = normalize_proposal({
-        "concept": "Swimwear construction",
-        "wildcard": "a {triangle|micro triangle} top",
+        "concept": "Outerwear construction",
+        "wildcard": "a {triangle|small triangle} top",
         "stableTerms": ["top"],
         "variationGroups": [{"label": "Top shape",
-                             "options": ["triangle", "micro triangle"], "role": "primary",
-                             "referenceTags": [{"group": "BT Shape", "tag": "triangle"}, {"group": "BT Shape", "tag": "micro triangle"}]}],
+                             "options": ["triangle", "small triangle"], "role": "primary",
+                             "referenceTags": [{"group": "BT Shape", "tag": "triangle"}, {"group": "BT Shape", "tag": "small triangle"}]}],
     })
     assert result["variationGroups"][0]["role"] == "primary"
     with pytest.raises(ValueError, match="match"):
         normalize_proposal({
-            "concept": "Swimwear",
-            "wildcard": "a {triangle|micro triangle} top",
+            "concept": "Outerwear",
+            "wildcard": "a {triangle|small triangle} top",
             "stableTerms": [],
-            "variationGroups": [{"label": "Shape", "options": ["micro triangle", "triangle"], "role": "primary"}],
+            "variationGroups": [{"label": "Shape", "options": ["small triangle", "triangle"], "role": "primary"}],
         })
 
 
 def test_campaign_director_keeps_exact_tag_group_when_text_occurs_twice():
     from tool.server.epoch_finder_plan import normalize_proposal
     result = normalize_proposal({
-        "concept": "Micro bikini construction",
+        "concept": "Field jacket construction",
         "wildcard": "A {simple string straps|ring connectors} top and "
                     "{simple string straps|ring connectors} bottom.",
-        "stableTerms": ["bikini"],
+        "stableTerms": ["jacket"],
         "variationGroups": [
             {"label": "Top straps", "annotationGroup": "BT Back",
              "role": "primary", "options": ["simple string straps", "ring connectors"]},
@@ -291,13 +291,13 @@ def test_campaign_one_image_question_prefers_exact_source_group():
 def test_campaign_director_uses_compiled_tags_and_default_roles():
     from tool.server.epoch_finder_plan import build_proposal
     contract = build_proposal(
-        ["A woman in a black bikini with simple string straps and blonde hair."],
+        ["A woman in a black jacket with simple string straps and blonde hair."],
         annotations=[{"BT Back": ["simple string straps"],
                       "BB Back": ["simple string straps"],
                       "Hair": ["blonde"], "Background": ["studio"]}],
-        vocabulary=[{"group": "BT Back", "alias": "Bikini top straps"},
-                    {"group": "BB Back", "alias": "Bikini bottom straps"}],
-        focus="micro bikini",
+        vocabulary=[{"group": "BT Back", "alias": "Jacket straps"},
+                    {"group": "BB Back", "alias": "Trouser straps"}],
+        focus="field jacket",
     )
     prompt = contract["prompt"]
     assert "Observed concept tags" in prompt
@@ -450,20 +450,20 @@ def test_discover_history_run_and_queue_only_once(tmp_path, monkeypatch):
 def test_wizard_primary_wildcard_allows_descriptive_concatenated_tag_phrases():
     from tool.server.epoch_finder_plan import normalize_proposal
     proposal = normalize_proposal({
-        "concept": "Bikini top construction",
-        "wildcard": "a {micro triangle simple string straps|teardrop top} bikini",
-        "stableTerms": ["bikini"],
+        "concept": "Jacket panel construction",
+        "wildcard": "a {small triangle simple string straps|teardrop top} jacket",
+        "stableTerms": ["jacket"],
         "variationGroups": [{"label": "Top construction", "role": "primary",
-                             "options": ["micro triangle simple string straps", "teardrop top"]}],
+                             "options": ["small triangle simple string straps", "teardrop top"]}],
     })
-    assert proposal["variationGroups"][0]["options"][0] == "micro triangle simple string straps"
+    assert proposal["variationGroups"][0]["options"][0] == "small triangle simple string straps"
     assert proposal["variationGroups"][0]["role"] == "primary"
 
 
 def test_epoch_primary_prompt_instructions_require_exact_single_group_tags():
     from tool.server.epoch_finder_plan import build_proposal
     contract = build_proposal(
-        ["a triangle top with string straps"], set_name="Bikini",
+        ["a triangle top with string straps"], set_name="Jacket",
         vocabulary=[{"group": "BT Shape", "terms": ["triangle", "teardrop"]}],
         reference_vocabulary=[{"group": "BT Shape", "terms": [
             {"term": "triangle", "count": 3}, {"term": "teardrop", "count": 2}]}],
@@ -532,7 +532,7 @@ def test_campaign_accepts_selected_test_loras_without_a_training_run(tmp_path, m
     monkeypatch.setattr(epoch_finder, "_launch", lambda folder, cid: None)
     criteria = {
         "selectedFiles": ["copied.safetensors", "manual.safetensors"],
-        "modelId": "minimax_h3", "prompt": "a {blue|red} bikini", "visionModel": "vision-1",
+        "modelId": "minimax_h3", "prompt": "a {blue|red} jacket", "visionModel": "vision-1",
         "rounds": 2, "cases": 2, "keepPercent": 50,
         "settings": {"megapixels": 0.3}, "referencePlan": [],
         "referenceEvaluation": {"rvn": False, "dino": False},

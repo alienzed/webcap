@@ -26,28 +26,28 @@ def test_structured_mining_counts_unique_media_support_without_prose_ngrams():
             **_sight(
                 "Front view of a person in a red triangle top with metal ring connectors.",
                 viewpoint=["front"],
-                things=[{"name": "bikini top", "qualities": ["triangle"]}],
-                colors=[{"thing": "bikini top", "color": "red"}],
+                things=[{"name": "jacket panel", "qualities": ["triangle"]}],
+                colors=[{"thing": "jacket panel", "color": "red"}],
                 details=["metal ring connectors"],
             ),
         },
         {
             "file": "b.jpg",
             **_sight(
-                "Front view of a person in a red triangle bikini top with metal ring connectors.",
+                "Front view of a person in a red triangle jacket panel with metal ring connectors.",
                 viewpoint=["front"],
-                things=[{"name": "bikini top", "qualities": ["triangle"]}],
-                colors=[{"thing": "bikini top", "color": "red"}],
+                things=[{"name": "jacket panel", "qualities": ["triangle"]}],
+                colors=[{"thing": "jacket panel", "color": "red"}],
                 details=["metal ring connectors"],
             ),
         },
         {
             "file": "c.jpg",
             **_sight(
-                "Side view with a blue bandeau top.",
+                "Side view with a blue pleated top.",
                 viewpoint=["side"],
-                things=[{"name": "bikini top", "qualities": ["bandeau"]}],
-                colors=[{"thing": "bikini top", "color": "blue"}],
+                things=[{"name": "jacket panel", "qualities": ["pleated"]}],
+                colors=[{"thing": "jacket panel", "color": "blue"}],
             ),
         },
         {
@@ -55,16 +55,16 @@ def test_structured_mining_counts_unique_media_support_without_prose_ngrams():
             **_sight(
                 "Front view of a red triangle top.",
                 viewpoint=["front"],
-                things=[{"name": "bikini top", "qualities": ["triangle"]}],
-                colors=[{"thing": "bikini top", "color": "red"}],
+                things=[{"name": "jacket panel", "qualities": ["triangle"]}],
+                colors=[{"thing": "jacket panel", "color": "red"}],
             ),
         },
     ])
 
     by_label = {row["label"]: row for row in analysis["evidence"]}
     assert by_label["front"]["count"] == 3
-    assert by_label["bikini top: triangle"]["count"] == 3
-    assert by_label["bikini top: red"]["count"] == 3
+    assert by_label["jacket panel: triangle"]["count"] == 3
+    assert by_label["jacket panel: red"]["count"] == 3
     assert by_label["metal ring connectors"]["count"] == 2
     assert "person" not in by_label
     assert "depicts" not in by_label
@@ -86,11 +86,11 @@ def test_schema_contract_derives_support_from_cited_structured_evidence():
             {
                 "id": "e002",
                 "category": "quality",
-                "label": "bikini top: ring connectors",
+                "label": "jacket panel: ring connectors",
                 "media": ["b.jpg", "c.jpg"],
                 "count": 2,
                 "examples": ["b.jpg", "c.jpg"],
-                "contexts": ["ring connectors on bikini top"],
+                "contexts": ["ring connectors on jacket panel"],
             },
         ],
     }
@@ -128,7 +128,7 @@ def test_schema_contract_marks_existing_terms_and_keeps_evidence_grounded():
         "evidence": [{
             "id": "e001",
             "category": "quality",
-            "label": "bikini top: triangle",
+            "label": "jacket panel: triangle",
             "media": ["a.jpg", "b.jpg"],
             "count": 2,
             "examples": ["a.jpg", "b.jpg"],
@@ -159,24 +159,24 @@ def test_tag_assignment_contract_prefers_existing_terms_and_allows_new_terms_in_
             **_sight(
                 "Front view of a red triangle top with gold ring connectors.",
                 viewpoint=["front"],
-                things=[{"name": "bikini top", "qualities": ["triangle"]}],
-                colors=[{"thing": "bikini top", "color": "red"}],
+                things=[{"name": "jacket panel", "qualities": ["triangle"]}],
+                colors=[{"thing": "jacket panel", "color": "red"}],
                 details=["gold ring connectors"],
             ),
         },
         {
             "file": "b.jpg",
             **_sight(
-                "Side view of a black bandeau top.",
+                "Side view of a black pleated top.",
                 viewpoint=["side"],
-                things=[{"name": "bikini top", "qualities": ["bandeau"]}],
-                colors=[{"thing": "bikini top", "color": "black"}],
+                things=[{"name": "jacket panel", "qualities": ["pleated"]}],
+                colors=[{"thing": "jacket panel", "color": "black"}],
             ),
         },
     ]
     groups = [
         {"group": "Viewpoint", "terms": ["front", "side"]},
-        {"group": "BT Shape", "terms": ["triangle", "bandeau"]},
+        {"group": "BT Shape", "terms": ["triangle", "pleated"]},
         {"group": "BT Detail", "terms": ["chain"]},
     ]
     current = {"a.jpg": [{"group": "Viewpoint", "term": "front"}]}
@@ -226,7 +226,7 @@ def test_guided_assignment_contract_rejects_new_terms():
         **_sight(
             "Front view of a red triangle top with ring connectors.",
             viewpoint=["front"],
-            things=[{"name": "bikini top", "qualities": ["triangle"]}],
+            things=[{"name": "jacket panel", "qualities": ["triangle"]}],
             details=["ring connectors"],
         ),
     }]
@@ -316,8 +316,8 @@ def test_save_vision_sight_preserves_existing_media_analysis_blocks(tmp_path, mo
         "vl",
         _sight(
             "Red triangle top.",
-            things=[{"name": "bikini top", "qualities": ["triangle"]}],
-            colors=[{"thing": "bikini top", "color": "red"}],
+            things=[{"name": "jacket panel", "qualities": ["triangle"]}],
+            colors=[{"thing": "jacket panel", "color": "red"}],
         ),
     )
 
@@ -326,7 +326,7 @@ def test_save_vision_sight_preserves_existing_media_analysis_blocks(tmp_path, mo
     assert payload["a.jpg"]["vision_sight"]["version"] == 2
     assert payload["a.jpg"]["vision_sight"]["description"] == "Red triangle top."
     assert payload["a.jpg"]["vision_sight"]["inventory"]["colors"][0] == {
-        "thing": "bikini top",
+        "thing": "jacket panel",
         "color": "red",
     }
 
@@ -407,9 +407,9 @@ def test_context_sight_mining_keeps_exact_matches_and_caption_evidence():
         },
         {
             "file": "c.jpg",
-            "caption": "Side view of a bandeau top with metal rings.",
+            "caption": "Side view of a pleated top with metal rings.",
             "matches": [
-                {"group": "BT Shape", "terms": ["bandeau"]},
+                {"group": "BT Shape", "terms": ["pleated"]},
                 {"group": "Viewpoint", "terms": ["side"]},
             ],
             "diagnostics": {
@@ -424,7 +424,7 @@ def test_context_sight_mining_keeps_exact_matches_and_caption_evidence():
     labels = {(row["suggestedGroup"], row["label"], row["count"], row["source"]) for row in analysis["evidence"]}
     assert ("BT Shape", "triangle", 2, "context") in labels
     assert ("Viewpoint", "front", 2, "context") in labels
-    assert ("BT Shape", "bandeau", 1, "context") in labels
+    assert ("BT Shape", "pleated", 1, "context") in labels
     assert ("BT Shape", "halter", 1, "context_unmatched") in labels
     assert ("Connector", "ring", 1, "context_unmatched") in labels
     assert analysis["captions"][0]["file"] == "a.jpg"
@@ -614,18 +614,18 @@ def test_context_sight_missing_matches_keeps_valid_caption():
     assert payload["diagnostics"]["parseWarnings"]
 
 def test_context_sight_preserves_group_label_and_uses_alias_for_semantics():
-    groups = [{"group": "BB Back", "alias": "Bikini Bottom Back", "terms": ["thong"]}]
+    groups = [{"group": "BB Back", "alias": "Trouser Back", "terms": ["cargo"]}]
     messages = vision_schema_assist.build_vision_vocabulary_sight_messages("data:image/png;base64,abc", groups)
     prompt = messages[1]["content"][0]["text"]
-    assert '"alias": "Bikini Bottom Back"' in prompt
+    assert '"alias": "Trouser Back"' in prompt
     assert "always use the original group label" in prompt
-    changed = [{"group": "BB Back", "alias": "Bikini Bottom Construction", "terms": ["thong"]}]
+    changed = [{"group": "BB Back", "alias": "Trouser Construction", "terms": ["cargo"]}]
     assert vision_schema_assist.vision_vocabulary_group_signature(groups) != vision_schema_assist.vision_vocabulary_group_signature(changed)
     result = vision_schema_assist.normalize_vision_vocabulary_sight_payload(
-        {"caption": "Bikini bottom", "matches": [{"group": "BB Back", "terms": ["thong"]}]}, groups
+        {"caption": "Trousers", "matches": [{"group": "BB Back", "terms": ["cargo"]}]}, groups
     )
-    assert result["matches"] == [{"group": "BB Back", "terms": ["thong"]}]
-    assert vision_schema_contract._normalize_existing_groups(groups)[0]["alias"] == "Bikini Bottom Back"
+    assert result["matches"] == [{"group": "BB Back", "terms": ["cargo"]}]
+    assert vision_schema_contract._normalize_existing_groups(groups)[0]["alias"] == "Trouser Back"
 
 
 def test_unified_sight_does_not_truncate_long_visual_evidence():

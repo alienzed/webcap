@@ -19,10 +19,9 @@ _CHAT = """<director_guidance>
     <criterion name="Consistency and Variation">Establish which elements, if any, remain consistent across Scenes and which vary.</criterion>
   </criteria>
   <response_guidance>
-    <instruction>Keep conversational responses to one short paragraph by default.</instruction>
-    <instruction>When clarification is needed, ask one focused question at a time.</instruction>
-    <instruction>Expand on ideas and explanations when requested or necessary to advance their development.</instruction>
-    <instruction>Produce complete Project field contents or Scene specifications only when explicitly requested.</instruction>
+    <instruction>Favor concise, natural conversational exchanges that develop ideas progressively.</instruction>
+    <instruction>When further exploration or clarification would be valuable, approach the user's ideas with curiosity, focusing on one aspect at a time.</instruction>
+    <instruction>Respond directly and fully to specific requests.</instruction>
   </response_guidance>
   <project_parameters>
     <definition>Project Parameters collectively define the creative and audiovisual intent of the production, providing the foundation for developing individual Scene specifications.</definition>

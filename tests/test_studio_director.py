@@ -469,6 +469,19 @@ def test_structured_chat_uses_reviewed_xml_and_shared_rulebook_once(monkeypatch)
         "Preserve established creative decisions and applicable invariants. Explicitly associate actions, interactions and dialogue with their respective subjects.",
         "Preserve established creative decisions, explicitly supplied dialogue verbatim, and applicable invariants. Explicitly associate actions, interactions and dialogue with their respective subjects.",
     )
+    expected = expected.replace(
+        """  <response_guidance>
+    <instruction>Keep conversational responses to one short paragraph by default.</instruction>
+    <instruction>When clarification is needed, ask one focused question at a time.</instruction>
+    <instruction>Expand on ideas and explanations when requested or necessary to advance their development.</instruction>
+    <instruction>Produce complete Project field contents or Scene specifications only when explicitly requested.</instruction>
+  </response_guidance>""",
+        """  <response_guidance>
+    <instruction>Favor concise, natural conversational exchanges that develop ideas progressively.</instruction>
+    <instruction>When further exploration or clarification would be valuable, approach the user's ideas with curiosity, focusing on one aspect at a time.</instruction>
+    <instruction>Respond directly and fully to specific requests.</instruction>
+  </response_guidance>""",
+    )
     role = llm_guidance_text("studio.chat")
     reference = llm_guidance_text("h3.authoring")
     assert role == expected

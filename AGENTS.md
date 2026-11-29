@@ -279,6 +279,8 @@ For new analysis features:
 
 ## Practical Review Standard
 
+Run focused tests locally before merging. Keep GitHub Actions workflows manually triggered (`workflow_dispatch`); use remote validation deliberately when needed.
+
 A good change in this repo usually looks like this:
 
 - minimal

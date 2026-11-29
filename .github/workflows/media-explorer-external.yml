@@ -1,27 +1,7 @@
 name: Media Explorer external source regression
 
 on:
-  pull_request:
-    paths:
-      - 'tool/server/external_media.py'
-      - 'tool/server/media_quality.py'
-      - 'tool/server/external_exports.py'
-      - 'tool/server/generate_store.py'
-      - 'tool/server/storage_manager.py'
-      - 'tool/js/generate.js'
-      - 'tests/test_generate_media_relocation.py'
-      - 'tool/server/media.py'
-      - 'tool/server/media_explorer.py'
-      - 'tool/server/app.py'
-      - 'tool/js/media_explorer.js'
-      - 'tool/tool.html'
-      - 'tool/css/media_explorer.css'
-      - 'tests/test_external_media.py'
-      - 'tests/test_media_quality.py'
-      - 'tests/test_external_exports.py'
-      - 'tests/test_media_explorer.py'
-      - 'tests/media_explorer.test.js'
-      - '.github/workflows/media-explorer-external.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read

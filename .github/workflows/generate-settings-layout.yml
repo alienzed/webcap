@@ -1,13 +1,7 @@
 name: Generate settings layout regression
 
 on:
-  pull_request:
-    paths:
-      - 'tool/js/generate.js'
-      - 'tool/tool.html'
-      - 'tool/css/generate.css'
-      - 'tests/generate_settings_layout.test.cjs'
-      - '.github/workflows/generate-settings-layout.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read

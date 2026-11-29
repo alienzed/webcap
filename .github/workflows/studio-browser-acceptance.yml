@@ -1,15 +1,5 @@
 name: Studio Director browser acceptance
 on:
-  pull_request:
-    paths:
-      - 'tests/browser/**'
-      - 'tests/live/**'
-      - 'tests/test_llm_runner.py'
-      - 'playwright.live.config.cjs'
-      - 'playwright.config.cjs'
-      - '.github/workflows/studio-browser-acceptance.yml'
-      - 'tool/**'
-      - 'docs/studio-user-flows.md'
   workflow_dispatch:
 jobs:
   browser:

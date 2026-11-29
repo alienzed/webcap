@@ -1,16 +1,5 @@
 name: Evaluation workspace recovery
 on:
-  pull_request:
-    paths:
-      - 'tool/js/test_generations.js'
-      - 'tool/css/styles.css'
-      - 'tool/tool.html'
-      - 'tests/test_test_generations_ui_contract.py'
-      - 'tool/js/epoch_finder.js'
-      - 'tool/js/workspace_shell.js'
-      - 'tests/test_evaluation_url_history.test.cjs'
-      - 'tests/test_test_surface_context_navigation.test.cjs'
-      - 'tests/test_test_workspace_safe_recovery.py'
   workflow_dispatch:
 permissions:
   contents: read

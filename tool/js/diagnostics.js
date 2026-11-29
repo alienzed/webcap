@@ -351,11 +351,83 @@ function diagnosticsAssessmentSyncHeaderSelection() {
   header.disabled = inputs.length === 0;
 }
 
+function diagnosticsAssessmentSummaryText(summary, message) {
+  var target = summary.querySelector('[data-assessment-summary-count]') || summary;
+  if (target.textContent !== message) target.textContent = message;
+}
+
+function diagnosticsRenderAssessmentSummary(summary, directors, vision, labRuns, activeRun, payload, labModels) {
+  var count = summary.querySelector('[data-assessment-summary-count]');
+  if (!count) {
+    summary.classList.add('model-assessment-toolbar');
+    count = document.createElement('span');
+    count.dataset.assessmentSummaryCount = '';
+    var resetAll = document.createElement('button');
+    resetAll.type = 'button';
+    resetAll.className = 'review-captions-btn';
+    resetAll.textContent = 'Reset all assessments';
+    resetAll.title = 'Permanently clear all saved Model Assessment results, not model files.';
+    resetAll.addEventListener('click', function () {
+      if (!window.confirm('Permanently reset ALL Model Assessment evidence? This does not delete models or other WebCap data.')) return;
+      resetAll.disabled = true;
+      modelLabPost({action: 'reset_all'}).then(function () {
+        diagnosticsAssessmentPreviewKey = '';
+        diagnosticsAssessmentExpanded.clear();
+        return refreshUnifiedModelAssessment();
+      }).catch(function (error) {
+        reportConsoleError('Model Assessment reset all', error);
+      }).finally(function () { resetAll.disabled = false; });
+    });
+
+    // Model choice is still explicit everywhere else. This pilot is opt-in
+    // for the synthesis stage of Vocabulary Discovery only.
+    var autoLabel = document.createElement('label');
+    autoLabel.className = 'model-assessment-deep';
+    var autoInput = document.createElement('input');
+    autoInput.type = 'checkbox';
+    autoInput.dataset.assessmentAutoSchema = '';
+    var autoCopy = document.createElement('span');
+    autoCopy.dataset.assessmentAutoSchemaCopy = '';
+    autoLabel.appendChild(autoInput);
+    autoLabel.appendChild(autoCopy);
+    autoInput.addEventListener('change', function () {
+      var enabled = autoInput.checked;
+      autoInput.disabled = true;
+      modelLabPost({action: 'set_auto_schema_model', enabled: enabled}).then(function (payload) {
+        diagnosticsLoadedConfig = normalizeAppConfigShape(payload.config);
+        setRuntimeAppConfig(payload.config);
+      }).catch(function (error) {
+        autoInput.checked = !enabled;
+        reportConsoleError('Model Assessment automatic model selection', error);
+      }).finally(function () { autoInput.disabled = false; });
+    });
+    summary.replaceChildren(count, resetAll, autoLabel);
+  }
+  diagnosticsAssessmentSummaryText(summary, directors.length + ' Director models · ' + vision.length +
+    ' Vision models · ' + labRuns.length + ' Model Lab runs' +
+    (activeRun ? ' · Running: ' + activeRun.id + ' (' + activeRun.attemptCount + ' probes recorded)' : ''));
+  var input = summary.querySelector('[data-assessment-auto-schema]');
+  // A background response must not undo the user's in-flight checkbox change.
+  if (!input.disabled) input.checked = payload.autoSchemaModel === true;
+  var recommendation = payload.schemaRecommendation || {};
+  var recommendedModel = (labModels.directors || []).find(function (entry) {
+    return entry.modelRef === recommendation.modelRef;
+  });
+  input.parentElement.title = recommendation.reason || 'Use comparable independently judged assessment results; otherwise use your selected Director.';
+  var copy = summary.querySelector('[data-assessment-auto-schema-copy]');
+  var label = 'Auto-select Vocabulary Synthesis model' +
+    (recommendedModel ? ' · ' + (recommendedModel.label || recommendation.modelRef) : '');
+  if (copy.textContent !== label) copy.textContent = label;
+}
+
 function refreshUnifiedModelAssessment() {
   var summary = diagnosticsEl('diagnostics-assessment-summary');
   var results = diagnosticsEl('diagnostics-assessment-results');
   if (!summary || !results) throw new Error('Unified assessment markup is missing.');
-  summary.textContent = 'Loading model findings…';
+  // Keep the last successful findings and their controls mounted during refresh.
+  if (!summary.querySelector('[data-assessment-summary-count]')) {
+    diagnosticsAssessmentSummaryText(summary, 'Loading model findings…');
+  }
   return Promise.all([
     fetch('/fs/storyboard/director').then(function (r) { return r.json().then(function (p) { if (!r.ok || p.ok === false) throw new Error(p.error || 'Director discovery failed.'); return p; }); }),
     fetch('/app/model-lab?summary=1').then(function (r) { return r.json().then(function (p) { if (!r.ok || p.ok === false) throw new Error(p.error || 'Model Lab findings failed.'); return p; }); })
@@ -382,60 +454,7 @@ function refreshUnifiedModelAssessment() {
     judgeSelect.value = previouslySelectedJudge;
     diagnosticsAssessmentCatalog = { directors: directors, visions: vision };
     var activeRun = labRuns.find(function (run) { return run.active || run.status === 'running'; });
-    summary.textContent = directors.length + ' Director models · ' + vision.length +
-      ' Vision models · ' + labRuns.length + ' Model Lab runs' +
-      (activeRun ? ' · Running: ' + activeRun.id + ' (' + activeRun.attemptCount + ' probes recorded)' : '');
-    var resetAll = document.createElement('button');
-    resetAll.type = 'button';
-    resetAll.className = 'review-captions-btn';
-    resetAll.textContent = 'Reset all assessments';
-    resetAll.title = 'Permanently clear all saved Model Assessment results, not model files.';
-    resetAll.addEventListener('click', function () {
-      if (!window.confirm('Permanently reset ALL Model Assessment evidence? This does not delete models or other WebCap data.')) return;
-      resetAll.disabled = true;
-      modelLabPost({action: 'reset_all'}).then(function () {
-        diagnosticsAssessmentPreviewKey = '';
-        diagnosticsAssessmentExpanded.clear();
-        return refreshUnifiedModelAssessment();
-      }).catch(function (error) {
-        resetAll.disabled = false;
-        reportConsoleError('Model Assessment reset all', error);
-      });
-    });
-
-    summary.appendChild(document.createTextNode(' · '));
-    summary.appendChild(resetAll);
-
-    // Model choice is still explicit everywhere else. This pilot is opt-in
-    // for the synthesis stage of Vocabulary Discovery only.
-    var autoLabel = document.createElement('label');
-    autoLabel.className = 'app-settings-help';
-    var autoInput = document.createElement('input');
-    autoInput.type = 'checkbox';
-    autoInput.checked = values[1].autoSchemaModel === true;
-    autoLabel.appendChild(autoInput);
-    autoLabel.appendChild(document.createTextNode(' Auto-select Vocabulary Synthesis model'));
-    var recommendation = values[1].schemaRecommendation || {};
-    var recommendedModel = (labModels.directors || []).find(function (entry) {
-      return entry.modelRef === recommendation.modelRef;
-    });
-    autoLabel.title = recommendation.reason || 'Use comparable independently judged assessment results; otherwise use your selected Director.';
-    if (recommendedModel) {
-      autoLabel.appendChild(document.createTextNode(' · ' + (recommendedModel.label || recommendation.modelRef)));
-    }
-    autoInput.addEventListener('change', function () {
-      var enabled = autoInput.checked;
-      autoInput.disabled = true;
-      modelLabPost({action: 'set_auto_schema_model', enabled: enabled}).then(function (payload) {
-        diagnosticsLoadedConfig = normalizeAppConfigShape(payload.config);
-        setRuntimeAppConfig(payload.config);
-      }).catch(function (error) {
-        autoInput.checked = !enabled;
-        reportConsoleError('Model Assessment automatic model selection', error);
-      }).finally(function () { autoInput.disabled = false; });
-    });
-    summary.appendChild(document.createTextNode(' · '));
-    summary.appendChild(autoLabel);
+    diagnosticsRenderAssessmentSummary(summary, directors, vision, labRuns, activeRun, values[1], labModels);
 
     var table = document.createElement('table');
     table.className = 'model-assessment-table';
@@ -870,7 +889,7 @@ function refreshUnifiedModelAssessment() {
       diagnosticsEl('diagnostics-assessment-stop').classList.add('hidden');
     }
   }).catch(function (error) {
-    summary.textContent = 'Could not load assessment findings: ' + String(error.message || error);
+    diagnosticsAssessmentSummaryText(summary, 'Could not load assessment findings: ' + String(error.message || error));
     reportConsoleError('Model Assessment', error);
     throw error;
   });
@@ -1023,14 +1042,13 @@ function runUnifiedModelAssessment() {
       if (payload.run.status === 'error' || payload.run.status === 'interrupted') {
         throw new Error(payload.run.error || 'Assessment failed before probes could complete.');
       }
-      diagnosticsEl('diagnostics-assessment-summary').textContent = 'Existing successful tests are reused · only missing or failed probes run.';
       reportConsoleInfo('Model Assessment', 'Started persistent ' + (deep ? 'deep' : 'quick') + ' Model Lab run ' + payload.run.id + '.');
       return payload.run;
     });
   }).then(function (labRun) {
     if (labRun.noWork) return;
     status.textContent = labRun.status === 'running'
-      ? 'Assessment running. You may close Diagnostics.'
+      ? 'Assessment running · Completed compatible tests are reused. You may close Diagnostics.'
       : 'Assessment ' + String(labRun.status) + '.';
   }).catch(function (error) {
     status.textContent = 'Assessment could not complete: ' + String(error.message || error);

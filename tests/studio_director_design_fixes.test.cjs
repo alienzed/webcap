@@ -387,3 +387,58 @@ test('Scene plus menu anchors to its button and flips above the viewport edge', 
   assert.ok(css.includes('.storyboard-add-scene-menu {') && css.includes('position:fixed;'));
   assert.ok(storyboard.includes('positionSceneActionMenu(addDetails);'));
 });
+
+test('Write dismisses after confirmed Project or multi-Scene saves, not failed writes or a different selection', async () => {
+  const drawerClasses = new Set(['studio-actions-open']);
+  const panelClasses = new Set();
+  let closed = 0, focused = 0, resolveWrite, rejectWrite;
+  const elements = {
+    'director-chat-drawer':{classList:{contains:key=>drawerClasses.has(key)}},
+    'studio-dw-write-panel':{classList:{contains:key=>panelClasses.has(key)}},
+    'studio-dw-write-operation':{value:'scene-write'},
+    'studio-dw-write-project':{value:'project-1'},
+    'studio-dw-close-actions':{click(){closed++;drawerClasses.delete('studio-actions-open');}},
+    'director-chat-input':{focus(){focused++;}}
+  };
+  const scope = vm.createContext({el:id=>elements[id],
+    writePrepare:()=>new Promise((resolve,reject)=>{resolveWrite=resolve;rejectWrite=reject;})});
+  vm.runInContext(section(rail,'  function dismissWriteActions() {','  function prepareProjectCoherence('),scope);
+  let pending = scope.submitWrite();
+  assert.equal(closed,0,'leave setup open until persistence is confirmed');
+  resolveWrite({saved:['Scene 1'],failed:['Scene 2']});
+  await pending;
+  assert.equal(closed,1);
+  assert.equal(focused,1);
+  for (const outcome of [{story:{id:'project-1'}},{saved:[]},null]) {
+    drawerClasses.add('studio-actions-open');
+    pending=scope.submitWrite();
+    resolveWrite(outcome);
+    await pending;
+    assert.equal(drawerClasses.has('studio-actions-open'),!outcome?.story);
+  }
+  drawerClasses.add('studio-actions-open');
+  pending=scope.submitWrite();
+  rejectWrite(new Error('Save failed'));
+  await pending;
+  assert.equal(drawerClasses.has('studio-actions-open'),true);
+  pending=scope.submitWrite();
+  elements['studio-dw-write-project'].value='project-2';
+  resolveWrite({story:{id:'project-1'}});
+  await pending;
+  assert.equal(drawerClasses.has('studio-actions-open'),true);
+  panelClasses.add('hidden');
+  scope.dismissWriteActions();
+  assert.equal(drawerClasses.has('studio-actions-open'),true,'do not close Read');
+  panelClasses.delete('hidden');
+  scope.dismissWriteActions();
+  assert.equal(drawerClasses.has('studio-actions-open'),false,'confirmed reviewed Apply returns to chat');
+});
+
+test('reviewed Apply dismisses Write setup only after closing the successfully saved review', () => {
+  for (const id of ['studio-project-review','studio-brief-review','studio-scenes-review','studio-scene-draft-review']) {
+    const source = id === 'studio-scenes-review' ? section(chat,'  function applyStudioScenes() {','  function showStudioSceneDraftReview() {') : chat;
+    assert.ok(source.includes("el('"+id+"').close();\n"+(id === 'studio-scenes-review' ? '        ' : '      ')+"window.studioDirectorWorkbench.dismissWriteActions();"));
+  }
+  assert.match(rail,/el\('studio-dw-batch-review'\)\.close\(\);\s*dismissWriteActions\(\);/);
+  assert.match(rail,/el\('studio-dw-scene-review'\)\.close\(\); proposedScene=null;\s*dismissWriteActions\(\);/);
+});

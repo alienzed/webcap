@@ -709,21 +709,27 @@
       throw error;
     }
   }
+  // Dismiss only the Write setup; a Read action or an already closed panel stays untouched.
+  function dismissWriteActions() {
+    if (!el('director-chat-drawer').classList.contains('studio-actions-open') ||
+        el('studio-dw-write-panel').classList.contains('hidden')) return;
+    el('studio-dw-close-actions').click();
+    el('director-chat-input').focus();
+  }
   async function submitWrite() {
     var operation = el('studio-dw-write-operation').value;
     var projectId = el('studio-dw-write-project').value;
     try {
       var result = await writePrepare();
-      if (result && result.story &&
+      if (result && (result.story || (Array.isArray(result.saved) && result.saved.length)) &&
           el('studio-dw-write-operation').value === operation &&
-          el('studio-dw-write-project').value === projectId &&
-          el('director-chat-drawer').classList.contains('studio-actions-open')) {
-        el('studio-dw-close-actions').click();
-        el('director-chat-input').focus();
+          el('studio-dw-write-project').value === projectId) {
+        dismissWriteActions();
       }
     } catch (error) {
-      if (error.saved && el('director-chat-drawer').classList.contains('studio-actions-open'))
-        el('studio-dw-close-actions').click();
+      if (error.saved &&
+          el('studio-dw-write-operation').value === operation &&
+          el('studio-dw-write-project').value === projectId) dismissWriteActions();
       // The writer already reports failures; do not reopen dismissed setup.
     }
   }
@@ -1009,6 +1015,7 @@
       proposedBatch = null;
       el('studio-dw-coherence-review').classList.add('hidden');
       el('studio-dw-batch-review').close();
+      dismissWriteActions();
       return window.studioDirectorBridge.recordApplied('scene.batch.update',result.story,
         {scenes:result.savedFieldsByScene}).then(function () {
           status('Reviewed Scene revisions saved together.',false);
@@ -1047,6 +1054,7 @@
       proposedScene.fields.forEach(function (field) {selected[field] = result.scene[field];});
       var sceneId = proposedScene.sceneId;
       el('studio-dw-scene-review').close(); proposedScene=null;
+      dismissWriteActions();
       return window.studioDirectorBridge.recordApplied('scene.update',result.story,{
         sceneId:sceneId, savedFields:selected
       }).then(function () {
@@ -1431,6 +1439,7 @@
       });
     },
     setStatus:status,
+    dismissWriteActions:dismissWriteActions,
     markSavedFields:function(selected,story){
       if (!story || !story.id) throw new Error('Field update feedback needs the saved Project identity.');
       var values=selected.savedFields || selected.fields || selected;

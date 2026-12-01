@@ -2318,7 +2318,7 @@
         (skippedCreate.length ? '. Skipped: ' + skippedCreate.join(', ') + '. Raw output is in I/O.' : ''),false,!!skippedCreate.length);
       return window.studioDirectorBridge.recordApplied('project.create',story,{
         title:story.title,concept:story.concept,style:story.style,invariants:story.invariants
-      }).then(function () {return window.refreshStudioDirectorStoryIfOpen(story.id);})
+      }).then(function () {return window.openStudioDirectorWrittenProject(story.id);})
         .then(function () {return payload;});
     }).catch(function (error) {
       if (saved) error.saved = true;
@@ -2533,7 +2533,7 @@
             studioActionStatus(summary,!!(outcome.failed.length || outcome.notAttempted.length ||
               outcome.reportingErrors.length || receiptError));
           }
-          return window.refreshStudioDirectorStoryIfOpen(payload.story.id);
+          return window.openStudioDirectorWrittenProject(payload.story.id);
         });
     }).catch(function (error) {
       var detail = String(error.message || error);
@@ -2810,7 +2810,7 @@
         var values = {};
         Object.keys(changes).forEach(function (key) {values[key === 'invariantOps' ? 'invariants' : key]=result.story[key === 'invariantOps' ? 'invariants' : key];});
         return window.studioDirectorBridge.recordApplied('brief.apply',result.story,values)
-          .then(function () {return window.refreshStudioDirectorStoryIfOpen(storyId);})
+          .then(function () {return window.openStudioDirectorWrittenProject(storyId);})
           .then(function () {return result;});
       });
     }).catch(function (error) {
@@ -2913,7 +2913,7 @@
       var saved = {};
       Object.keys(changes).forEach(function (key) {saved[key === 'invariantOps' ? 'invariants' : key] = result.story[key === 'invariantOps' ? 'invariants' : key];});
       return window.studioDirectorBridge.recordApplied('brief.apply',result.story,saved)
-        .then(function () {return window.refreshStudioDirectorStoryIfOpen(proposal.storyId);});
+        .then(function () {return window.openStudioDirectorWrittenProject(proposal.storyId);});
     }).catch(function (error) {
       if (applied) {
         studioActionStatus('Selected Concept, Style or Invariants changes were applied, but history save or refresh failed: ' +

@@ -3136,7 +3136,6 @@ def execute_inference(job_id, request, context):
         if str(request.get("workflowSha256") or "") != evidence["workflowSha256"]:
             raise ValueError("Test inference workflow fingerprint is invalid.")
 
-        inference_runtime.system_stats()
         template = model.resolve_assets(
             copy.deepcopy(frozen_template),
             inference_runtime.available_names,

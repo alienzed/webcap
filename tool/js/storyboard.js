@@ -2374,7 +2374,8 @@
 
   function adoptFirstCutBatches(payload) {
     var batches = payload.batches || [];
-    var priorLibraryState = (storyState.firstCutBatches || []).map(function (batch) {
+    var previousBatches = storyState.firstCutBatches || [];
+    var priorLibraryState = previousBatches.map(function (batch) {
       return batch.id + ':' + batch.status;
     }).join('|');
     storyState.storyActionQueue = batches.filter(function (batch) {
@@ -2392,6 +2393,23 @@
       return batch.id + ':' + batch.status;
     }).join('|');
     if (priorLibraryState !== nextLibraryState) renderLibrary();
+
+    // Stage transitions follow completed server-side authoring writes. Reload
+    // the open Project when a stage (or individual Visual Direction Scene)
+    // advances, and after failure/stop/completion to retain completed work.
+    // An unchanged polling response must not rebuild the editor.
+    var storyId = storyState.story && storyState.story.id;
+    var authoringAdvanced = batches.some(function (batch) {
+      if (batch.storyId !== storyId) return false;
+      var before = previousBatches.find(function (item) { return item.id === batch.id; });
+      if (!before) return batch.status !== 'queued' && batch.phase !== 'Expanding Concept';
+      if (['queued', 'running', 'stopping'].indexOf(before.status) === -1) return false;
+      return batch.status !== before.status || batch.phase !== before.phase ||
+        (batch.phase === 'Visual Direction' && batch.detail !== before.detail);
+    });
+    if (authoringAdvanced && !el('storyboard-workspace').classList.contains('hidden')) {
+      return window.refreshStudioDirectorStoryIfOpen(storyId).finally(renderStoryAction);
+    }
     renderStoryAction();
   }
 
@@ -7689,6 +7707,14 @@
       }
       return refreshLibrary();
     });
+  };
+
+  // A completed explicit Project Write opens its saved destination. Read
+  // grants and conversation attachment remain independent of navigation.
+  window.openStudioDirectorWrittenProject = function (storyId) {
+    if (storyState.story && storyState.story.id === storyId)
+      return window.refreshStudioDirectorStoryIfOpen(storyId);
+    return refreshLibrary().then(function () { return openStory(storyId); });
   };
 
   window.getStoryboardAssistantAccessTarget = function () {

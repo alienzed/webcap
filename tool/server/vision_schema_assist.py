@@ -1,5 +1,6 @@
 import hashlib
 import json
+import threading
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -14,6 +15,8 @@ VISION_SIGHT_VERSION = 2
 VISION_SCHEMA_MINING_VERSION = 2
 VISION_VOCABULARY_SIGHT_VERSION = 2
 VISION_VOCABULARY_MINING_VERSION = 2
+
+_sight_admission_lock = threading.Lock()
 
 VISION_SCHEMA_SIGHT_RESPONSE_SCHEMA = {
     "type": "object",
@@ -531,6 +534,11 @@ def vision_sight_status(folder, model, include_sight=False):
             item["attempt"] = {"text": str(attempt.get("text") or ""), "issue": item["issue"]}
 
         if include_sight:
+            active = info.get("vision_sight")
+            item["activeSight"] = (
+                _structured_sight_block(folder_path, media_name, metadata, active.get("model"))
+                if isinstance(active, dict) else None
+            )
             item["sight"] = {
                 "description": str((structured or {}).get("description") or ""),
                 "inventory": dict((structured or {}).get("inventory") or {}),
@@ -598,6 +606,91 @@ def save_vision_sight(folder, media_name, model, sight_payload):
         sight,
         model_collection="vision_sights",
     )
+
+
+def queued_sight_jobs(folder, model, files=None):
+    """Project outstanding Set Sight work from the existing LLM lane."""
+    from .llm_runner import snapshot
+
+    wanted = set(files) if files is not None else None
+    return [
+        job for job in snapshot(include_terminal=False)["jobs"]
+        if job["operation"] == "vision_schema_sight"
+        and job.get("folder") == folder and job["modelId"] == model
+        and job.get("source") and (wanted is None or job["source"] in wanted)
+        and job["status"] in {"queued", "starting", "running", "stopping"}
+    ]
+
+
+def queue_set_sight(folder, model, files, groups, force=False):
+    """Submit independent observations; no browser or Set batch worker owns them."""
+    from .llm_runner import enqueue
+
+    if not isinstance(files, list) or not files:
+        raise ValueError("Select media for Sight.")
+    if not isinstance(force, bool):
+        raise ValueError("Invalid Sight refresh mode.")
+    wanted = set(_validate_media_name(file) for file in files)
+    jobs = []
+    # Serialize admission, not inference. The queue and saved metadata remain
+    # the only sources of truth for work already submitted and completed.
+    with _sight_admission_lock:
+        outstanding = {job["source"] for job in queued_sight_jobs(folder, model)}
+        status = vision_sight_status(folder, model)
+        for item in status["items"]:
+            media = item["file"]
+            if media not in wanted or media in outstanding or (item["structured"] and not force):
+                continue
+            jobs.append(enqueue(
+                "caption", model,
+                {"operation": "vision_schema_sight",
+                 "messages": [{"role": "user", "content": "Inspect media for reusable Sight."}]},
+                context={"setSight": {"folder": folder, "media": media, "groups": groups}},
+                label="Vision Sight · " + media,
+            ))
+    return jobs
+
+
+def stop_queued_sight(folder, model, files):
+    from .llm_runner import cancel_job
+
+    jobs = queued_sight_jobs(folder, model, files)
+    for job in jobs:
+        if job["status"] != "stopping":
+            cancel_job(job["jobId"])
+    return len(jobs)
+
+
+def _sight_source_signature(folder, media):
+    stat = (_resolve_folder(folder) / _validate_media_name(media)).stat()
+    return stat.st_mtime_ns, stat.st_size
+
+
+def prepare_queued_sight(target):
+    from .caption_vision import resolve_caption_vision_media, vision_video_sight_frames
+
+    folder, media = target["folder"], target["media"]
+    signature = _sight_source_signature(folder, media)
+    if Path(media).suffix.casefold() in VIDEO_EXTS:
+        messages = build_vision_schema_sight_messages(
+            None, target["groups"], video_frames=vision_video_sight_frames(folder, media),
+        )
+    else:
+        messages = build_vision_schema_sight_messages(
+            resolve_caption_vision_media(folder, media), target["groups"],
+        )
+    return messages, signature
+
+
+def complete_queued_sight(target, model, result, signature):
+    folder, media = target["folder"], target["media"]
+    if _sight_source_signature(folder, media) != signature:
+        raise ValueError("Media changed while Sight was being generated: " + media)
+    sight = result.get("sight")
+    issue = result.get("structureWarning") or ("" if sight else "Unstructured Vision response")
+    if sight:
+        result["sight"] = save_vision_sight(folder, media, model, sight)
+    save_vision_sight_attempt(folder, media, model, result["text"], result.get("finishReason"), issue)
 
 
 def sight_review_for_media(folder, media_name):

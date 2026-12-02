@@ -1078,6 +1078,20 @@ def vision_schema_assist_route():
         operation = str(data.get("operation") or "").strip()
         folder = str(data.get("folder") or "").strip()
         vision_model = str(data.get("visionModel") or "").strip()
+        if operation == "queue_sight":
+            vision_ids = {str(item.get("id") or "") for item in list_vision_models()}
+            if not vision_model or vision_model not in vision_ids:
+                raise ValueError("Select an available Vision model.")
+            from .vision_schema_assist import queue_set_sight
+            jobs = queue_set_sight(folder, vision_model, data.get("files"),
+                                   data.get("existingGroups") or [], force=data.get("force", False))
+            return jsonify({"ok": True, "submitted": len(jobs)}), 202
+        if operation == "stop_sight":
+            from .vision_schema_assist import stop_queued_sight
+            files = data.get("files")
+            if not isinstance(files, list):
+                raise ValueError("Select the Sight scope to stop.")
+            return jsonify({"ok": True, "stopped": stop_queued_sight(folder, vision_model, files)})
         if operation == "scan_sight":
             vision_ids = {str(item.get("id") or "") for item in list_vision_models()}
             if not vision_model or vision_model not in vision_ids:
@@ -1184,8 +1198,10 @@ def vision_schema_assist_route():
                 item for item in open_status.get("items", [])
                 if not wanted or str(item.get("file") or "") in wanted
             ]
+            from .vision_schema_assist import queued_sight_jobs
             return jsonify({
                 "ok": True,
+                "sightJobs": queued_sight_jobs(folder, vision_model, [item["file"] for item in open_items]),
                 "open": {
                     "items": open_items,
                     "structured": sum(1 for item in open_items if item.get("structured")),

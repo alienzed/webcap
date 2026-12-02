@@ -539,6 +539,7 @@ def vision_sight_status(folder, model, include_sight=False):
                 _structured_sight_block(folder_path, media_name, metadata, active.get("model"))
                 if isinstance(active, dict) else None
             )
+            item["sightUpdatedAt"] = float((structured or {}).get("updatedAt") or 0)
             item["sight"] = {
                 "description": str((structured or {}).get("description") or ""),
                 "inventory": dict((structured or {}).get("inventory") or {}),

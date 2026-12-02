@@ -1188,6 +1188,10 @@ def vision_schema_assist_route():
             })
         if operation == "intelligence_report":
             requested_files = data.get("files") if isinstance(data.get("files"), list) else None
+            from .vision_schema_assist import queued_sight_jobs
+            # Read outstanding work before evidence: a job completing during
+            # this request is still observable until the next report.
+            sight_jobs = queued_sight_jobs(folder, vision_model)
             open_status = vision_sight_status(folder, vision_model, include_sight=True)
             wanted = {
                 str(value or "").strip()
@@ -1198,10 +1202,10 @@ def vision_schema_assist_route():
                 item for item in open_status.get("items", [])
                 if not wanted or str(item.get("file") or "") in wanted
             ]
-            from .vision_schema_assist import queued_sight_jobs
+            scope = {item["file"] for item in open_items}
             return jsonify({
                 "ok": True,
-                "sightJobs": queued_sight_jobs(folder, vision_model, [item["file"] for item in open_items]),
+                "sightJobs": [job for job in sight_jobs if job["source"] in scope],
                 "open": {
                     "items": open_items,
                     "structured": sum(1 for item in open_items if item.get("structured")),

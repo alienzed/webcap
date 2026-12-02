@@ -2375,3 +2375,161 @@ def test_prompt_assist_and_project_deep_qa_participate_in_backend_target_locking
     assert deep_qa["status"] == "queued"
     assert llm_runner.storyboard_target_busy(story["id"], "scene-prompt", scene["id"]) is True
     assert llm_runner.storyboard_target_busy(story["id"], "repair") is True
+
+
+def _queued_sight_payload(description):
+    return {
+        "description": description,
+        "inventory": {key: [] for key in (
+            "viewpoint", "position", "things", "colors", "setting",
+            "background", "lighting", "surface", "details",
+        )},
+    }
+
+
+def test_set_sight_uses_shared_queue_and_persists_across_folders(llm_root, monkeypatch):
+    from tool.server import caption_vision, vision_schema_assist as sight
+
+    for folder in ("a", "b"):
+        (llm_root / folder).mkdir()
+        (llm_root / folder / "same.jpg").write_bytes(folder.encode())
+    (llm_root / "a" / "cached.jpg").write_bytes(b"cached")
+    sight.save_vision_sight("a", "cached.jpg", "vl", _queued_sight_payload("Existing evidence."))
+
+    loaded = []
+    def load_media(folder, media):
+        loaded.append((folder, media))
+        return "data:image/jpeg;base64,YQ=="
+
+    monkeypatch.setattr(caption_vision, "resolve_caption_vision_media", load_media)
+    monkeypatch.setattr(storyboard_llm_runtime, "uses_local_gpu", lambda _: False)
+    monkeypatch.setattr(storyboard_llm_runtime, "prepare_caption_vision_messages", lambda model, messages: messages)
+    monkeypatch.setattr(storyboard_llm_runtime, "run_freeform_chat",
+                        lambda model, messages, **kwargs: {
+                            "text": json.dumps(_queued_sight_payload("Sight for " + loaded[-1][0])),
+                            "model": model,
+                        })
+    first = sight.queue_set_sight("a", "vl", ["same.jpg", "cached.jpg"], [])
+    second = sight.queue_set_sight("b", "vl", ["same.jpg"], [])
+    assert len(first) == len(second) == 1
+    assert sight.queue_set_sight("a", "vl", ["same.jpg"], [], force=True) == []
+    joined = sight.queue_set_sight("a", "vl", ["same.jpg"], [], force=True, join_existing=True)
+    assert joined[0]["jobId"] == first[0]["jobId"]
+    assert joined[0]["joined"] is True
+    assert loaded == []
+    assert [job["folder"] for job in llm_runner.snapshot()["jobs"]] == ["a", "b"]
+    llm_runner._advance_queue()
+    llm_runner._advance_queue()
+    assert loaded == [("a", "same.jpg"), ("b", "same.jpg")]
+    assert sight.vision_sight_status("a", "vl", include_sight=True)["structured"] == 2
+    assert sight.vision_sight_records("b", "vl")[0]["description"] == "Sight for b"
+    assert sight.queued_sight_jobs("a", "vl") == []
+    assert llm_runner.job_status(first[0]["jobId"])["status"] == "completed"
+    assert llm_runner.job_status(second[0]["jobId"])["status"] == "completed"
+
+
+def test_set_sight_stop_is_scoped_and_failed_retry_keeps_saved_evidence(llm_root, monkeypatch):
+    from tool.server import caption_vision, vision_schema_assist as sight
+
+    for folder in ("a", "b"):
+        (llm_root / folder).mkdir()
+        (llm_root / folder / "same.jpg").write_bytes(b"image")
+    sight.save_vision_sight("b", "same.jpg", "vl", _queued_sight_payload("Keep me."))
+    monkeypatch.setattr(storyboard_llm_runtime, "uses_local_gpu", lambda _: False)
+    monkeypatch.setattr(caption_vision, "resolve_caption_vision_media", lambda *args: "data:image/jpeg;base64,YQ==")
+    monkeypatch.setattr(storyboard_llm_runtime, "prepare_caption_vision_messages", lambda model, messages: messages)
+    monkeypatch.setattr(storyboard_llm_runtime, "run_freeform_chat",
+                        lambda model, messages, **kwargs: {"text": "not JSON", "model": model})
+    a = sight.queue_set_sight("a", "vl", ["same.jpg"], [])[0]
+    b = sight.queue_set_sight("b", "vl", ["same.jpg"], [], force=True)[0]
+    assert sight.stop_queued_sight("a", "vl", ["same.jpg"]) == 1
+    assert llm_runner.job_status(a["jobId"])["status"] == "cancelled"
+    assert llm_runner.job_status(b["jobId"])["status"] == "queued"
+    llm_runner._advance_queue()
+    row = sight.vision_sight_status("b", "vl", include_sight=True)["items"][0]
+    assert row["sight"]["description"] == "Keep me."
+    assert row["attempt"]["text"] == "not JSON"
+    assert row["issue"]
+
+
+def test_set_sight_changed_media_cannot_receive_stale_result(llm_root, monkeypatch):
+    from tool.server import caption_vision, vision_schema_assist as sight
+
+    folder = llm_root / "set"
+    folder.mkdir()
+    media = folder / "a.jpg"
+    media.write_bytes(b"old")
+    monkeypatch.setattr(storyboard_llm_runtime, "uses_local_gpu", lambda _: False)
+    monkeypatch.setattr(caption_vision, "resolve_caption_vision_media", lambda *args: "data:image/jpeg;base64,YQ==")
+    monkeypatch.setattr(storyboard_llm_runtime, "prepare_caption_vision_messages", lambda model, messages: messages)
+    def infer(model, messages, **kwargs):
+        media.write_bytes(b"new bytes")
+        return {"text": json.dumps(_queued_sight_payload("Old observation.")), "model": model}
+    monkeypatch.setattr(storyboard_llm_runtime, "run_freeform_chat", infer)
+    job = sight.queue_set_sight("set", "vl", ["a.jpg"], [])[0]
+    llm_runner._advance_queue()
+    receipt = llm_runner.job_status(job["jobId"])
+    assert receipt["status"] == "failed"
+    assert "Media changed" in receipt["error"]
+    assert sight.vision_sight_status("set", "vl")["structured"] == 0
+
+
+def test_sight_waiting_for_metadata_lock_does_not_block_cancellation(llm_root, monkeypatch):
+    import threading
+    from tool.server import caption_vision, media, vision_schema_assist as sight
+
+    folder = llm_root / "set"
+    folder.mkdir()
+    (folder / "a.jpg").write_bytes(b"image")
+    monkeypatch.setattr(storyboard_llm_runtime, "uses_local_gpu", lambda _: False)
+    monkeypatch.setattr(storyboard_llm_runtime, "stop_active_request", lambda *_: None)
+    monkeypatch.setattr(caption_vision, "resolve_caption_vision_media", lambda *args: "data:image/jpeg;base64,YQ==")
+    monkeypatch.setattr(storyboard_llm_runtime, "prepare_caption_vision_messages", lambda model, messages: messages)
+    waiting = threading.Event()
+    cancelled = threading.Event()
+    errors = []
+    original_lock = media._media_metadata_lock
+
+    class ObservedLock:
+        def __enter__(self):
+            waiting.set()
+            original_lock.acquire()
+            return self
+
+        def __exit__(self, *args):
+            original_lock.release()
+
+    monkeypatch.setattr(media, "_media_metadata_lock", ObservedLock())
+    monkeypatch.setattr(storyboard_llm_runtime, "run_freeform_chat",
+                        lambda model, messages, **kwargs: {
+                            "text": json.dumps(_queued_sight_payload("Fresh Sight.")), "model": model,
+                        })
+    job = sight.queue_set_sight("set", "vl", ["a.jpg"], [])[0]
+
+    def cancel():
+        try:
+            llm_runner.cancel_job(job["jobId"])
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            cancelled.set()
+
+    worker = threading.Thread(target=llm_runner._advance_queue)
+    stopper = threading.Thread(target=cancel)
+    with original_lock:
+        worker.start()
+        reached_commit = waiting.wait(5)
+        if reached_commit:
+            stopper.start()
+            cancelled_while_locked = cancelled.wait(5)
+        else:
+            cancelled_while_locked = False
+    worker.join(5)
+    if stopper.ident is not None:
+        stopper.join(5)
+    assert reached_commit, "Sight never reached the metadata commit boundary"
+    assert cancelled_while_locked, "Sight held the LLM admission lock while waiting for metadata"
+    assert not errors
+    assert not worker.is_alive()
+    assert llm_runner.job_status(job["jobId"])["status"] == "stopped"
+    assert sight.vision_sight_status("set", "vl")["structured"] == 0

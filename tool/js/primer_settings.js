@@ -1756,10 +1756,12 @@ function captionAssistRequestJson(url, options) {
   });
 }
 
-function waitForCaptionAssistJob(job) {
+function waitForCaptionAssistJob(job, options) {
   if (!job || !job.jobId) throw new Error('Caption Assist did not return a queued job.');
+  var opts = options || {};
   trackTransientLlmJob(job);
   function poll(current) {
+    if (opts.isCancelled && opts.isCancelled()) return Promise.resolve(null);
     var status = String(current.status || '');
     if (status === 'completed') return Promise.resolve(current);
     if (['failed', 'cancelled', 'stopped', 'interrupted'].indexOf(status) !== -1) {
@@ -1767,9 +1769,11 @@ function waitForCaptionAssistJob(job) {
     }
     return new Promise(function (resolve) { setTimeout(resolve, status === 'queued' ? 2000 : 1200); })
       .then(function () {
-        return captionAssistRequestJson('/fs/director/job?job=' + encodeURIComponent(current.jobId) + '&consume=1');
+        if (opts.isCancelled && opts.isCancelled()) return null;
+        return captionAssistRequestJson('/fs/director/job?job=' + encodeURIComponent(current.jobId) + '&consume=' + (opts.consume === false ? '0' : '1'));
       })
       .then(function (payload) {
+        if (opts.isCancelled && opts.isCancelled()) return null;
         if (!payload.job) throw new Error('Caption Assist job response is missing its job.');
         trackTransientLlmJob(payload.job);
         return poll(payload.job);

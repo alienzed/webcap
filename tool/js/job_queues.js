@@ -66,6 +66,8 @@
   function detail(job, which) {
     if (which === 'llm') {
       var context = [];
+      if (job.folder) context.push(job.folder);
+      if (job.source) context.push(job.source);
       if (job.storyTitle) context.push(job.storyTitle);
       if (Number(job.sceneNumber) > 0) context.push('Scene ' + Number(job.sceneNumber) + (job.sceneTitle ? ': ' + job.sceneTitle : ''));
       else if (job.sceneTitle) context.push(job.sceneTitle);

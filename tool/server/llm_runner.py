@@ -1,4 +1,5 @@
 import copy
+from contextlib import nullcontext
 import json
 import os
 import logging
@@ -134,6 +135,8 @@ def _job_view(job):
         "sceneId": str(metadata.get("sceneId") or ""),
         "sceneNumber": int(metadata.get("sceneNumber") or 0),
         "sceneTitle": str(metadata.get("sceneTitle") or ""),
+        **({"folder": str(metadata["folder"]), "source": str(metadata["source"])}
+           if metadata.get("folder") and metadata.get("source") else {}),
         "status": str(job.get("status") or ""),
         "queuePosition": int(job.get("queuePosition") or 0),
         "createdAt": job.get("createdAt"),
@@ -700,6 +703,13 @@ def _execute_claimed(job_id, gpu_reserved):
             str(context["testQuestion"]), vision_media_data_url(media)
         )
 
+    sight_target = context.get("setSight")
+    sight_signature = None
+    if client == "caption" and contract.get("operation") == "vision_schema_sight" and sight_target:
+        from .vision_schema_assist import prepare_queued_sight
+        messages, sight_signature = prepare_queued_sight(sight_target)
+        contract = {**contract, "messages": messages}
+
     from .storyboard_llm_runtime import run_contract, run_freeform_chat
     if client == "storyboard" and context.get("operation") == "first_cut_sequence":
         from .storyboard_first_cut import run_director_steps
@@ -1070,10 +1080,17 @@ def _execute_claimed(job_id, gpu_reserved):
             "Director/model stage failed before WebCap ingest: " + str(exc)
         ) from exc
 
+    # Sight shares the media lock with potentially lengthy supporting analysis.
+    # Wait for that lock before entering the existing cancellation/ingest boundary.
+    ingest_lock = nullcontext()
+    if sight_signature is not None:
+        from .media import _media_metadata_lock
+        ingest_lock = _media_metadata_lock
+
     # Enqueue, reset, and final result application share one ordering boundary.
     # If reset wins this lock, the result is discarded. If apply wins it, the
     # completed mutation is authoritative before reset begins.
-    with _enqueue_lock:
+    with ingest_lock, _enqueue_lock:
         current = execution_get_job(job_id)
         if str(current.get("status") or "") == "stopping":
             return execution_finish_job_transient(
@@ -1084,6 +1101,9 @@ def _execute_claimed(job_id, gpu_reserved):
 
         try:
             result = _client_result(client, context, llm_result, job_id=job_id, frozen_contract=contract)
+            if sight_signature is not None:
+                from .vision_schema_assist import complete_queued_sight
+                complete_queued_sight(sight_target, model_id, result, sight_signature)
         except Exception as exc:
             # Keep the original error in the transient job receipt, not on disk.
             _logger.error("LLM ingest failed: client=%s operation=%s error_type=%s",
@@ -1392,6 +1412,8 @@ def enqueue(client, model_id, contract, context=None, label=""):
                 "sceneId": str(context.get("sceneId") or ""),
                 "sceneNumber": int(context.get("sceneNumber") or 0),
                 "sceneTitle": str(context.get("sceneTitle") or ""),
+                **({"folder": context["setSight"]["folder"], "source": context["setSight"]["media"]}
+                   if client == "caption" and contract.get("operation") == "vision_schema_sight" and context.get("setSight") else {}),
             },
         )
     _ensure_monitor_started()

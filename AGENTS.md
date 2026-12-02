@@ -279,7 +279,7 @@ For new analysis features:
 
 ## Practical Review Standard
 
-Run focused tests locally before merging. Keep GitHub Actions workflows manually triggered (`workflow_dispatch`); use remote validation deliberately when needed.
+Audit changes for correctness, regression risk, and simplicity before merging. Run focused automated tests when they materially help validation; they are not a prerequisite for merging. The user performs manual testing on main. Disclose validation gaps and concrete unresolved risks. Keep GitHub Actions workflows manually triggered (`workflow_dispatch`); use remote validation deliberately when needed.
 
 A good change in this repo usually looks like this:
 

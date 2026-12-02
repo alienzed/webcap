@@ -14,20 +14,16 @@
     reviewMediaItem: null,
     reviewData: null,
     reviewRequestToken: 0,
-    currentVisionJobId: '',
-    activityId: '',
+    submission: null,
     activityStartedAt: 0,
-    activityFinishedAt: 0,
-    sightStartedAt: 0,
+    reportSignature: '',
     currentRawResponse: null,
     rawResponses: [],
     rawResponseIndex: -1,
     hasRun: false,
-    failures: [],
     sightItems: [],
     inspectionMissingFile: '',
-    completed: 0,
-    total: 0,
+    followLatest: true,
     phase: 'idle',
     coverage: {
       known: false,
@@ -90,7 +86,7 @@
   function renderActiveSightModel() {
     var active = el('set-scan-active-model');
     var model = setScanState.running ? setScanState.visionModel : getCaptionVisionModelId();
-    active.textContent = setScanState.running ? (model ? 'Scanning with ' + model : 'Preparing Sight') : (model ? 'Sight' : 'Vision unavailable');
+    active.textContent = setScanState.running ? (model ? 'Sight · ' + model : 'Preparing Sight') : (model ? 'Sight' : 'Vision unavailable');
   }
 
   var setSightTimingTimer = 0;
@@ -103,32 +99,19 @@
     return Math.floor(minutes / 60) + 'h ' + String(minutes % 60).padStart(2, '0') + 'm';
   }
 
-  function estimatedSetSightRemainingSeconds() {
-    if (!setScanState.running || setScanState.stopRequested || setScanState.phase !== 'scanning-open' ||
-        !setScanState.sightStartedAt || setScanState.completed < 1 ||
-        setScanState.total <= setScanState.completed) return null;
-    var scanElapsed = Math.max(0, Date.now() / 1000 - setScanState.sightStartedAt);
-    return Math.ceil(scanElapsed / setScanState.completed * (setScanState.total - setScanState.completed));
-  }
-
   function updateSetSightTiming() {
     var timing = el('set-scan-timing');
     if (!timing) throw new Error('Set Sight timing display is missing.');
-    if (!setScanState.running || !setScanState.activityStartedAt) {
-      timing.hidden = true;
-      el('set-scan-focus-timing').textContent = '';
-      return;
-    }
-    var now = setScanState.activityFinishedAt || Date.now() / 1000;
-    var label = 'Elapsed ' + formatSetSightDuration(now - setScanState.activityStartedAt);
-    var remaining = estimatedSetSightRemainingSeconds();
-    if (remaining !== null) label += ' · ETA ~' + formatSetSightDuration(remaining) + ' remaining';
-    else if (setScanState.running && !setScanState.stopRequested &&
-             setScanState.phase === 'scanning-open' && setScanState.total > 0 &&
-             setScanState.completed === 0) label += ' · ETA after first Sight check';
+    var label = setScanState.running && setScanState.activityStartedAt
+      ? 'Oldest outstanding job · ' + formatSetSightDuration(Date.now() / 1000 - setScanState.activityStartedAt) : '';
     timing.textContent = label;
-    timing.hidden = false;
-    if (el('set-scan-inspection-disclosure').open) el('set-scan-focus-timing').textContent = label;
+    timing.hidden = !label;
+    el('set-scan-focus-timing').textContent = label;
+  }
+
+  function clearSightReportTimer() {
+    if (setSightTimingTimer) window.clearTimeout(setSightTimingTimer);
+    setSightTimingTimer = 0;
   }
 
   function renderSetIntelligence() {
@@ -170,6 +153,7 @@
     scopeSummary.textContent = String(scopeCount) + ' / ' + String(getCurrentSetMediaFileNames().length) + ' media';
     stopBtn.classList.toggle('hidden', !setScanState.running);
     stopBtn.classList.toggle('set-scan-primary', setScanState.running);
+    stopBtn.disabled = setScanState.stopRequested || !!(setScanState.submission && setScanState.submission.admitting);
 
     var coverage = setScanState.coverage;
     var totalCoverage = coverage.known ? coverage.total : 0;
@@ -232,14 +216,9 @@
     inspectionContext.textContent = setScanState.running ? 'Live' : '';
 
 
-    var percent = 0;
-    if (setScanState.phase === 'preparing') percent = 8;
-    if (setScanState.phase === 'scanning-open') {
-      percent = setScanState.total
-        ? 10 + Math.round((setScanState.completed / setScanState.total) * 85)
-        : 10;
-    }
-    if (setScanState.phase === 'complete') percent = 100;
+    // This is saved evidence coverage, not an inferred batch completion percentage.
+    var percent = totalCoverage ? Math.round(coverage.openCurrent / totalCoverage * 100) : 0;
+    progressFill.parentElement.setAttribute('aria-label', 'Saved Sight coverage');
     progressFill.parentElement.classList.toggle('hidden', !setScanState.running);
     progressFill.style.width = String(percent) + '%';
     progressFill.parentElement.setAttribute('aria-valuenow', String(percent));
@@ -247,8 +226,9 @@
     if (inspection.open) {
       el('set-scan-focus-progress').classList.toggle('hidden', !setScanState.running);
       el('set-scan-focus-meter').value = percent;
+      el('set-scan-focus-meter').setAttribute('aria-label', 'Saved Sight coverage');
       el('set-scan-focus-status').textContent = el('set-scan-stage').textContent + ' · ' + el('set-scan-status').textContent;
-      el('set-scan-focus-stop').disabled = setScanState.stopRequested;
+      el('set-scan-focus-stop').disabled = stopBtn.disabled;
     }
 
     if (!coverage.known) {
@@ -265,7 +245,7 @@
         openCount,
         openDetail,
         openState,
-        openState === 'current' ? 'Current' : (openState === 'running' ? 'Scanning' : (!totalCoverage ? 'Empty' : (flaggedTotal && !openMissing ? 'Flagged' : (coverage.openCurrent ? 'Partial' : 'Missing')))),
+        openState === 'current' ? 'Current' : (openState === 'running' ? 'Queued / running' : (!totalCoverage ? 'Empty' : (flaggedTotal && !openMissing ? 'Flagged' : (coverage.openCurrent ? 'Partial' : 'Missing')))),
         String(coverage.openCurrent) + ' / ' + String(totalCoverage),
         coverage.openCurrent >= totalCoverage
           ? 'All media have saved reusable Sight.'
@@ -325,45 +305,6 @@
     if (!url) target.removeAttribute('src');
   }
 
-  function recordSetIntelligenceFailure(passLabel, fileName, error) {
-    var message = String(error && error.message ? error.message : error || 'Unknown Vision failure.');
-    setScanState.failures.push({
-      pass: String(passLabel || 'Vision'),
-      file: String(fileName || ''),
-      message: message
-    });
-  }
-
-  function publishSetIntelligenceActivity(title, message) {
-    if (!setScanState.running || !setScanState.activityId) return;
-    var total = Number(setScanState.total || 0);
-    var completed = Number(setScanState.completed || 0);
-    var remaining = estimatedSetSightRemainingSeconds();
-    var progressLabel = total > 0 ? completed + ' / ' + total + ' Sight checks attempted' : '';
-    if (remaining !== null) progressLabel += ' · ETA ~' + formatSetSightDuration(remaining) + ' remaining';
-    window.publishActivityProgress({
-      id: setScanState.activityId,
-      kind: 'set-intelligence',
-      title: 'Set Intelligence',
-      status: setScanState.stopRequested ? 'stopping' : 'running',
-      detail: String(message || ''),
-      phase: String(title || 'Preparing Sight'),
-      progressLabel: progressLabel,
-      progress: total > 0 ? { completed: completed, total: total } : null,
-      childJobId: setScanState.currentVisionJobId,
-      startedAt: setScanState.activityStartedAt
-    });
-  }
-
-  function finishSetIntelligenceActivity(status) {
-    if (!setScanState.activityId) return;
-    window.finishActivityProgress(setScanState.activityId, status);
-    setScanState.activityId = '';
-    setScanState.activityFinishedAt = Date.now() / 1000;
-    if (setSightTimingTimer) window.clearInterval(setSightTimingTimer);
-    setSightTimingTimer = 0;
-  }
-
   function setSetIntelligenceStatus(title, message, quietCompletion) {
     var stageEl = el('set-scan-stage');
     var statusEl = el('set-scan-status');
@@ -372,29 +313,13 @@
     statusEl.textContent = String(message || '');
     stageEl.parentElement.classList.toggle('hidden', !!quietCompletion);
     renderSetIntelligence();
-    publishSetIntelligenceActivity(title, message);
-  }
-
-  function showRawResponse(fileName, passLabel, text, sight) {
-    var response = {
-      media: String(fileName || ''),
-      file: String(fileName || '') + ' · ' + String(passLabel || 'Vision'),
-      text: String(text || ''),
-      description: sight && sight.description ? String(sight.description) : ''
-    };
-    // An inference response belongs in the raw report immediately, but only
-    // saved structured Sight should advance the live inspection preview.
-    setScanState.rawResponses.push(response);
-    setScanState.rawResponseIndex = setScanState.rawResponses.length - 1;
-    setScanState.currentRawResponse = response;
-    // Raw model output stays opt-in; live progress remains the primary signal.
-    renderSetIntelligence();
   }
 
   function viewSelectedSightResponse() {
     var itemSelect = el('set-scan-item-select');
     var file = String(itemSelect.value || '');
     setScanState.previewFileName = file;
+    setScanState.followLatest = false;
     var index = setScanState.rawResponses.findIndex(function (row) { return row.file === file || row.file.indexOf(file + ' · ') === 0; });
     if (index < 0) {
       // Inspecting missing evidence never starts inference.
@@ -413,6 +338,7 @@
     var index = Number(select && select.value);
     if (!Number.isInteger(index) || index < 0 || index >= setScanState.rawResponses.length) return;
     setScanState.rawResponseIndex = index;
+    setScanState.followLatest = false;
     setScanState.inspectionMissingFile = '';
     setScanState.currentRawResponse = setScanState.rawResponses[index];
     setScanState.previewFileName = String(setScanState.currentRawResponse.media || '');
@@ -434,26 +360,40 @@
   }
 
   function setCachedReportResponses(payload) {
+    var items = payload.open.items;
     var responses = [];
-    var items = payload && payload.open && Array.isArray(payload.open.items) ? payload.open.items : [];
     items.forEach(function (item) {
-      if (!item) return;
       var attempt = item.attempt;
-      if ((!item.structured || item.issue) && attempt && attempt.text) {
-        responses.push({media: String(item.file || ''), file: String(item.file || '') + ' · ' + (item.issue || 'Sight attempt'), text: attempt.text});
-      } else if (item.structured && item.sight) {
-        responses.push({media: String(item.file || ''), file: String(item.file || '') + ' · Sight', text: JSON.stringify(item.sight, null, 2), description: item.sight.description});
+      if (item.structured && item.sight) {
+        responses.push({
+          media: item.file, file: item.file + ' · ' + (item.issue || 'Sight'),
+          text: attempt && attempt.text || JSON.stringify(item.sight, null, 2),
+          description: item.sight.description
+        });
+      } else if (attempt && attempt.text) {
+        responses.push({media: item.file, file: item.file + ' · ' + (item.issue || 'Sight attempt'), text: attempt.text});
       }
     });
     setScanState.rawResponses = responses;
-    setScanState.inspectionMissingFile = '';
-    setScanState.rawResponseIndex = responses.length ? responses.length - 1 : -1;
-    setScanState.currentRawResponse = responses.length ? responses[responses.length - 1] : null;
-    if (!setScanState.previewFileName || !items.some(function (item) { return item.file === setScanState.previewFileName; }))
-      setScanState.previewFileName = responses.length ? responses[responses.length - 1].media : '';
+    var newest = items.filter(function (item) { return item.structured; }).sort(function (a, b) {
+      return Number(b.sightUpdatedAt || 0) - Number(a.sightUpdatedAt || 0);
+    })[0];
+    if (setScanState.followLatest !== false || !setScanState.previewFileName ||
+        !items.some(function (item) { return item.file === setScanState.previewFileName; })) {
+      setScanState.previewFileName = newest ? newest.file : '';
+    }
+    setScanState.rawResponseIndex = responses.findIndex(function (row) { return row.media === setScanState.previewFileName; });
+    if (setScanState.rawResponseIndex < 0 && setScanState.followLatest !== false && !setScanState.running && responses.length) {
+      setScanState.rawResponseIndex = responses.length - 1;
+    }
+    setScanState.currentRawResponse = responses[setScanState.rawResponseIndex] || null;
+    if (setScanState.followLatest !== false || setScanState.currentRawResponse) setScanState.inspectionMissingFile = '';
   }
 
+  // One publication path for status, Activity and interactive Sight.
   function requestCachedIntelligenceReport(folder, files, model) {
+    var loadSequence = folderLoadSequence;
+    if (String(state.folder || '') !== folder) return Promise.resolve(null);
     return requestJson('/fs/vision_schema', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -463,456 +403,279 @@
         visionModel: model,
         files: files
       })
-    });
-  }
-
-  function restoreCachedIntelligence(folder, files, requestToken) {
-    return loadCaptionVisionCapabilities().then(function () {
-      if (requestToken !== setScanState.scopeRequestToken || setScanState.running || !setScanState.open) return null;
-      var model = String(getCaptionVisionModelId() || '').trim();
-      if (!model) return false;
-      return requestCachedIntelligenceReport(folder, files, model).then(function (payload) {
-        if (requestToken !== setScanState.scopeRequestToken || setScanState.running || !setScanState.open) return null;
-        var count = Number(payload && payload.open && payload.open.structured || 0);
-        setScanState.folder = folder;
-        setScanState.files = files.slice();
-        setScanState.visionModel = model;
-        setScanState.hasRun = !!count;
-        setScanState.running = false;
-        setCachedReportResponses(payload);
-        applyCoveragePayload(payload, files.length);
-        setScanState.phase = count >= files.length ? 'complete' : 'idle';
-        if (count >= files.length) {
-          setSetIntelligenceStatus('Set understood', 'Cached Sight is available.',
-            files.length > 0 && !itemsCountNeedingAttention(setScanState.sightItems));
-        } else if (count) {
-          setSetIntelligenceStatus('Saved intelligence found',
-            String(Math.max(0, files.length - count)) + ' media still need Sight.');
-        }
-        return !!count;
-      });
-    });
-  }
-
-  function publishSetIntelligenceMetadata(folder, media, blockName, block) {
-    var expectedFolder = String(folder || '');
-    var fileName = String(media || '');
-    if (!expectedFolder || !fileName || !block || typeof block !== 'object') {
-      throw new Error('Set Intelligence saved evidence is invalid.');
-    }
-    if (String(state.folder || '') !== expectedFolder) {
-      throw new Error('Set changed before saved Set Intelligence evidence could be published.');
-    }
-    var item = (state.items || []).find(function (candidate) {
-      return candidate && String(candidate.fileName || '') === fileName;
-    });
-    if (!item) {
-      throw new Error('Set Intelligence could not publish saved evidence for ' + fileName + '.');
-    }
-    if (!item.metadata || typeof item.metadata !== 'object') item.metadata = {};
-    item.metadata[blockName] = block;
-    if (
-      state.currentItem &&
-      state.currentItem !== item &&
-      String(state.currentItem.fileName || '') === fileName
-    ) {
-      if (!state.currentItem.metadata || typeof state.currentItem.metadata !== 'object') {
-        state.currentItem.metadata = {};
-      }
-      state.currentItem.metadata[blockName] = block;
-    }
-    qaInputsUpdated();
-  }
-
-  function saveSight(folder, model, media, sight) {
-    return requestJson('/fs/vision_schema', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        operation: 'save_sight',
-        folder: folder,
-        visionModel: model,
-        media: media,
-        sight: sight
-      })
     }).then(function (payload) {
-      publishSetIntelligenceMetadata(folder, media, 'vision_sight', payload.sight);
+      if (String(state.folder || '') !== folder || folderLoadSequence !== loadSequence) return null;
+      applyActiveSightRows(folder, payload.open.items, payload.metadataRevision);
       return payload;
     });
   }
 
-  function requestSight(folder, model, media, isCancelled, groups) {
-    return requestJson('/fs/vision_schema', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        operation: 'scan_sight',
-        folder: folder,
-        visionModel: model,
-        media: media,
-        existingGroups: groups || []
-      })
-    }).then(function (payload) {
-      if (!payload.job || !payload.job.jobId) {
-        throw new Error('Set Intelligence Vision scan did not return a queued job.');
-      }
-      setScanState.currentVisionJobId = String(payload.job.jobId || '');
-      if (setScanState.running) publishSetIntelligenceActivity('Sight', 'Collecting visual evidence…');
-      trackTransientLlmJob(payload.job);
-      if (isCancelled && isCancelled()) {
-        return cancelCaptionAssistJob(setScanState.currentVisionJobId).then(function () {
-          throw new Error('Sight refresh cancelled.');
-        });
-      }
-      return waitForCaptionAssistJob(payload.job);
-    }).then(function (job) {
-      setScanState.currentVisionJobId = '';
-      return {
-        sight: job && job.result && job.result.sight || null,
-        text: String(job && job.result && job.result.text || ''),
-        warning: String(job && job.result && job.result.structureWarning || ''),
-        finishReason: String(job && job.result && job.result.finishReason || '')
-      };
+  function currentSightView(folder, token) {
+    return setScanState.open && setScanState.scopeRequestToken === token &&
+      String(state.folder || '') === folder;
+  }
+
+  function restoreCachedIntelligence(folder, files, requestToken) {
+    return loadCaptionVisionCapabilities().then(function () {
+      if (!currentSightView(folder, requestToken)) return null;
+      var model = String(getCaptionVisionModelId() || '').trim();
+      if (!model) return false;
+      setScanState.visionModel = model;
+      return refreshSightView(folder, files, model, requestToken);
     });
   }
 
-  function saveSightAttempt(folder, model, media, result, issue) {
-    return requestJson('/fs/vision_schema', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        operation: 'save_sight_attempt', folder: folder, visionModel: model,
-        media: media, text: result.text, finishReason: result.finishReason, issue: issue
-      })
-    });
-  }
-
-  function scanNext(pending, index, folder, model, groups) {
-    if (setScanState.stopRequested) return Promise.resolve(false);
-    if (String(state.folder || '') !== folder) {
-      throw new Error('Set changed while Set Intelligence was scanning.');
-    }
-    if (index >= pending.length) return Promise.resolve(true);
-
-    setScanState.completed = index;
-    setSetIntelligenceStatus('Sight',
-      String(index + 1) + ' of ' + String(pending.length) + ' · exploring visual details');
-
-    var fileName = pending[index];
-    return requestSight(folder, model, fileName, function () { return setScanState.stopRequested; }, groups).then(function (result) {
-      if (setScanState.stopRequested) return false;
-      showRawResponse(fileName, 'Sight', result.text, result.sight);
-      var issue = result.warning || (result.sight ? '' : 'Unstructured Vision response');
-      var save = result.sight ? saveSight(folder, model, fileName, result.sight) : Promise.resolve(null);
-      return save.then(function () {
-        if (result.sight) {
-          // Show the finished image and its description together, once Sight
-          // is saved and the Review action can load it.
-          setScanState.previewFileName = fileName;
-          renderSetIntelligence();
-        }
-        return saveSightAttempt(folder, model, fileName, result, issue);
-      }).then(function () {
-        if (!result.sight) {
-          recordSetIntelligenceFailure('Sight', fileName, issue);
-          // False means the scan was stopped; an invalid response is a gap.
-          return null;
-        }
-        return true;
-      });
-    }).catch(function (err) {
-      setScanState.currentVisionJobId = '';
-      if (setScanState.stopRequested) return false;
-      recordSetIntelligenceFailure('Sight', fileName, err);
-      reportConsoleError('Set Intelligence item ' + fileName, err);
-      return null;
-    }).then(function (saved) {
-      if (saved === false || setScanState.stopRequested) return false;
-      if (saved) setScanState.coverage.openCurrent = Math.min(
-        setScanState.coverage.total, setScanState.coverage.openCurrent + 1);
-      setScanState.completed = index + 1;
-      publishSetIntelligenceActivity('Sight', 'Saving completed visual evidence…');
-      if ((index + 1) % Math.max(1, Math.ceil(pending.length / 10)) === 0 && index + 1 < pending.length) {
-        reportConsoleInfo('Set Intelligence', 'Sight: ' + (index + 1) + '/' + pending.length + ' attempted.');
+  function refreshSightView(folder, files, model, token) {
+    if (!currentSightView(folder, token)) return Promise.resolve(null);
+    clearSightReportTimer();
+    return requestCachedIntelligenceReport(folder, files, model).then(function (payload) {
+      if (!payload || !currentSightView(folder, token)) return null;
+      applySightReport(payload, folder, files);
+      if (setScanState.running) {
+        setSightTimingTimer = window.setTimeout(function () {
+          refreshSightView(folder, files, model, token).catch(function (err) {
+            if (!currentSightView(folder, token)) return;
+            setScanState.running = false;
+            setScanState.stopRequested = false;
+            setScanState.phase = 'idle';
+            setSetIntelligenceStatus('Sight status unavailable', String(err.message || err));
+            reportConsoleError('Set Intelligence status', err);
+          });
+        }, 3000);
       }
-      return scanNext(pending, index + 1, folder, model, groups);
+      return true;
     });
   }
 
-  function scanVision(folder, files, model, force, groups, explicitFiles) {
-    return requestJson(
-      '/fs/vision_schema?folder=' + encodeURIComponent(folder) + '&model=' + encodeURIComponent(model)
-    ).then(function (payload) {
-      var wanted = {};
-      files.forEach(function (fileName) { wanted[fileName] = true; });
-      var scopedItems = (payload.items || []).filter(function (item) {
-        return !!wanted[String(item.file || '')];
-      });
-      var selected = explicitFiles ? new Set(explicitFiles) : null;
-      var pending = scopedItems.filter(function (item) {
-        return selected ? selected.has(item.file) : (!!force || !item.structured);
-      }).map(function (item) { return String(item.file || ''); }).filter(Boolean);
-
-      setCoverage(files.length, scopedItems.filter(function (item) { return !!item.structured; }).length);
-      setScanState.total = pending.length;
-      setScanState.completed = 0;
-      setScanState.phase = 'scanning-open';
-      setScanState.sightStartedAt = pending.length ? Date.now() / 1000 : 0;
-      if (!pending.length) {
-        reportConsoleInfo('Set Intelligence', 'Sight: reusing existing evidence for ' + files.length + ' items.');
-        setScanState.total = 1;
-        setScanState.completed = 1;
-        setSetIntelligenceStatus('Sight', 'Saved visual understanding is already reusable.');
-        return true;
-      }
-      reportConsoleInfo('Set Intelligence', 'Sight: inspecting ' + pending.length + ' items; reusing ' + (scopedItems.length - pending.length) + '.');
-      return scanNext(pending, 0, folder, model, groups);
-    });
-  }
-
-  function finishScan(message) {
-    setScanState.running = false;
-    setScanState.currentVisionJobId = '';
-    setScanState.phase = setScanState.coverage.openCurrent >= setScanState.coverage.total
-      ? 'complete' : 'idle';
-    qaInputsUpdated();
-    var failureCount = setScanState.failures.length;
-    var flaggedCount = setScanState.sightItems.filter(function (item) { return !!item.issue || !item.structured; }).length;
-    reportConsoleInfo('Set Intelligence', 'Scan finished: ' + setScanState.coverage.openCurrent + '/' + setScanState.coverage.total + ' Sight current; ' + failureCount + ' item failures.');
-    if (failureCount) {
-      finishSetIntelligenceActivity('completed');
-      setSetIntelligenceStatus(
-        'Set understood with gaps',
-        String(failureCount) + ' Vision item failure' + (failureCount === 1 ? '' : 's') +
-        ' occurred. Completed evidence remains usable; see Console for details or Resume the missing coverage.'
-      );
-      window.setStatus('Set Intelligence completed with ' + String(failureCount) + ' Vision gap' + (failureCount === 1 ? '' : 's') + '.');
+  function applySightReport(payload, folder, files) {
+    var jobs = payload.sightJobs;
+    var wasRunning = setScanState.running;
+    setScanState.running = jobs.length > 0;
+    if (!setScanState.running) setScanState.stopRequested = false;
+    setScanState.activityStartedAt = jobs.length ? Math.min.apply(null, jobs.map(function (job) {
+      return job.createdAt;
+    })) : 0;
+    var signature = JSON.stringify([payload.open.items, jobs.map(function (job) {
+      return [job.jobId, job.status];
+    }), setScanState.stopRequested]);
+    if (signature === setScanState.reportSignature && wasRunning === setScanState.running &&
+        setScanState.phase !== 'preparing') {
+      updateSetSightTiming();
       return;
     }
-    finishSetIntelligenceActivity('completed');
-    setSetIntelligenceStatus(flaggedCount ? 'Set understood with flags' : 'Set understood',
-      flaggedCount ? String(flaggedCount) + ' items need attention. Inspect or retry them below.' : (message || 'Ready for the next decision.'),
-      !flaggedCount && setScanState.coverage.total > 0 && setScanState.coverage.openCurrent >= setScanState.coverage.total);
-    window.setStatus('Set Intelligence is ready.');
+    setScanState.reportSignature = signature;
+    setScanState.hasRun = payload.open.structured > 0;
+    applyCoveragePayload(payload, files.length);
+    setCachedReportResponses(payload);
+    if (setScanState.running) {
+      setScanState.phase = 'scanning-open';
+      var active = jobs.find(function (job) { return job.status !== 'queued'; });
+      var waiting = jobs.filter(function (job) { return job.status === 'queued'; }).length;
+      setSetIntelligenceStatus(setScanState.stopRequested ? 'Stopping Sight' : 'Sight queued',
+        (active ? active.source + ' · ' + active.status + ' · ' : '') + waiting + ' waiting in LLM queue');
+    } else {
+      setScanState.phase = setScanState.coverage.openCurrent >= files.length ? 'complete' : 'idle';
+      var flagged = itemsCountNeedingAttention(setScanState.sightItems);
+      var complete = files.length > 0 && setScanState.phase === 'complete' && !flagged;
+      setSetIntelligenceStatus(complete ? 'Saved Sight current' : 'Sight needs attention',
+        complete ? 'All selected media have saved Sight.' : flagged + ' media need Sight or attention. See the report or retry.',
+        complete);
+    }
+  }
+
+  function applyActiveSightRows(folder, rows, revision) {
+    if (String(state.folder || '') !== folder) return;
+    var changed = false;
+    var byFile = new Map((state.items || []).map(function (item) { return [item.fileName, item]; }));
+    rows.forEach(function (row) {
+      var block = row.activeSight || null;
+      var item = byFile.get(row.file);
+      if (!item) return;
+      [item, state.currentItem !== item && state.currentItem && state.currentItem.fileName === row.file ? state.currentItem : null]
+        .filter(Boolean).forEach(function (target) {
+          if (!isCurrentSightMetadataSnapshot(target, revision)) return;
+          target.sightEvidenceRevision = revision;
+          var current = target.metadata && target.metadata.vision_sight || null;
+          if (JSON.stringify(current) === JSON.stringify(block)) return;
+          if (!target.metadata) target.metadata = {};
+          if (block) target.metadata.vision_sight = block;
+          else delete target.metadata.vision_sight;
+          changed = true;
+        });
+    });
+    if (changed) qaInputsUpdated();
+  }
+
+  // Activity already observes terminal LLM jobs even with Set Prep closed.
+  // Rehydrate saved evidence only for the folder currently being viewed.
+  function refreshQueuedSightEvidence(jobs) {
+    var folder = String(state.folder || '');
+    var matching = jobs.filter(function (job) { return job.folder === folder; });
+    if (!matching.length) return;
+    var files = matching.map(function (job) { return job.source; });
+    return requestCachedIntelligenceReport(folder, files, matching[0].modelId)
+      .catch(function (err) { reportConsoleError('Set Sight metadata', err); });
   }
 
   function runSetIntelligence(forceMode, explicitFiles) {
     var selectedMode = typeof forceMode === 'string' ? forceMode : '';
-    if (selectedMode && selectedMode !== 'open') {
-      throw new Error('Invalid Sight refresh selection.');
-    }
+    if (selectedMode && selectedMode !== 'open') throw new Error('Invalid Sight refresh selection.');
     if (setScanState.running) return;
-    if (itemSightRefreshActive) {
-      window.setStatus('Finish the current item Sight refresh before starting a full Set scan.');
-      return;
-    }
-
-    var folder = String(state && state.folder || '');
-    var scopeFiles = getSetIntelligenceScopeFiles();
-    var files = explicitFiles ? scopeFiles.filter(function (file) { return explicitFiles.indexOf(file) !== -1; }) : scopeFiles;
-    if (!folder || !isSetFolderContext(folder, state && state.items)) {
+    var folder = String(state.folder || '');
+    var scope = getSetIntelligenceScopeFiles();
+    var files = explicitFiles ? scope.filter(function (file) { return explicitFiles.indexOf(file) !== -1; }) : scope;
+    var model = String(getCaptionVisionModelId() || '').trim();
+    if (!folder || !isSetFolderContext(folder, state.items)) {
       window.setStatus('Open a Set before using Set Intelligence.');
       return;
     }
-    if (!files.length) {
-      setSetIntelligenceStatus('Empty selection', 'No media match the current selection. Adjust filters or scan the entire Set.');
+    if (!files.length || !model) {
+      window.setStatus(!files.length ? 'Select media for Sight.' : 'Select an available Vision model before running Set Intelligence.');
       return;
     }
-    setScanState.scopeRequestToken += 1;
-
-    var previousReport = {
-      hasRun: setScanState.hasRun,
-      phase: setScanState.phase,
-      rawResponses: setScanState.rawResponses.slice(),
-      rawResponseIndex: setScanState.rawResponseIndex,
-      currentRawResponse: setScanState.currentRawResponse,
-      previewFileName: setScanState.previewFileName,
-      coverage: Object.assign({}, setScanState.coverage)
-    };
-
+    var groups = setIntelligenceVisionContext().groups;
+    var token = ++setScanState.scopeRequestToken;
+    clearSightReportTimer();
     setScanState.folder = folder;
-    setScanState.files = files.slice();
-    setScanState.previewFileName = '';
-    setScanState.visionModel = '';
+    setScanState.files = scope.slice();
+    setScanState.visionModel = model;
     setScanState.running = true;
-    setScanState.hasRun = true;
-    setScanState.failures = [];
     setScanState.stopRequested = false;
-    setScanState.currentVisionJobId = '';
-    setScanState.currentRawResponse = null;
-    setScanState.rawResponses = [];
-    setScanState.rawResponseIndex = -1;
-    setScanState.completed = 0;
-    setScanState.total = 0;
+    setScanState.followLatest = true;
+    setScanState.activityStartedAt = 0;
+    setScanState.reportSignature = '';
     setScanState.phase = 'preparing';
-    setScanState.activityStartedAt = Date.now() / 1000;
-    setScanState.activityFinishedAt = 0;
-    setScanState.sightStartedAt = 0;
-    setSightTimingTimer = window.setInterval(updateSetSightTiming, 1000);
-    setScanState.activityId = 'set-intelligence:' + String(Date.now());
-    setSetIntelligenceStatus('Understanding Set', 'Preparing ' + String(files.length) + ' media item' + (files.length === 1 ? '' : 's') + '…');
-    reportConsoleInfo('Set Intelligence', 'Scan started: ' + files.length + ' visible items; mode ' + (selectedMode || 'missing Sight') + '.');
+    var submission = {cancelled: false};
+    setScanState.submission = submission;
+    setSetIntelligenceStatus('Preparing Sight', 'Checking supporting Set metadata…');
 
-    var visionContext = null;
-
-    Promise.all([
-      loadCaptionVisionCapabilities(),
-      refreshMediaResolutionCache({
-        includeFaceFocus: true,
-        includeSelectionPose: true,
-        suppressUpdatedEvent: true,
-        successStatus: 'Supporting Set analysis is current.'
-      })
-    ]).then(function (results) {
-      setScanState.visionModel = String(getCaptionVisionModelId() || '').trim();
-      if (!setScanState.visionModel) {
-        throw new Error('Select an available Vision model before running Set Intelligence.');
+    // Preserve supporting Set analysis before admission. Its failure does not
+    // invalidate independently useful Sight, and navigation does not cancel admission.
+    return refreshMediaResolutionCache({
+      includeFaceFocus: true,
+      includeSelectionPose: true,
+      folderLoadSequence: folderLoadSequence,
+      successStatus: 'Supporting Set analysis is current.'
+    }).then(function (result) {
+      if (!result || (result.ok === false && !result.stale)) {
+        throw new Error((result && result.error) || 'Supporting Set analysis failed.');
       }
-      var metadataResult = results[1];
-      if (!metadataResult || metadataResult.ok === false) {
-        throw new Error((metadataResult && metadataResult.error) || 'Supporting Set analysis failed.');
+    }).catch(function (err) { reportConsoleError('Set Intelligence supporting analysis', err); }).then(function () {
+      if (submission.cancelled) return null;
+      // Once admission starts the existing queue owns the jobs.
+      submission.admitting = true;
+      if (currentSightView(folder, token)) {
+        setSetIntelligenceStatus('Submitting Sight', 'Queueing ' + files.length + ' media…');
       }
-      if (setScanState.stopRequested) return false;
-      visionContext = setIntelligenceVisionContext();
-      return scanVision(folder, files, setScanState.visionModel, !!selectedMode, visionContext.groups, explicitFiles);
-    }).then(function (visionSuccess) {
-      if (visionSuccess === false || setScanState.stopRequested) return false;
-      return refreshMediaResolutionCache({
-        includeFaceFocus: true,
-        includeSelectionPose: true,
-        successStatus: 'Set Intelligence is current.'
-      }).then(function (result) {
-        if (!result || result.ok === false) {
-          throw new Error((result && result.error) || 'Set Intelligence refresh failed.');
-        }
-        return requestCachedIntelligenceReport(folder, scopeFiles, setScanState.visionModel).then(function (payload) {
-          setCachedReportResponses(payload);
-          applyCoveragePayload(payload, scopeFiles.length);
-          return true;
-        });
+      return requestJson('/fs/vision_schema', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({operation: 'queue_sight', folder: folder, visionModel: model,
+          files: files, existingGroups: groups, force: !!selectedMode || !!explicitFiles})
       });
-    }).then(function (success) {
-      if (success === false || setScanState.stopRequested) {
-        setScanState.running = false;
-        setScanState.phase = 'idle';
-        qaInputsUpdated();
-        finishSetIntelligenceActivity('stopped');
-        setSetIntelligenceStatus('Scan stopped', 'Completed understanding remains cached.');
-        window.setStatus('Set Intelligence stopped. Completed understanding remains cached.');
-        reportConsoleInfo('Set Intelligence', 'Scan stopped; saved evidence retained.');
-        return;
-      }
-      finishScan('Ready to shape the vocabulary, or skip ahead if this Set is already mature.');
+    }).then(function (payload) {
+      if (!payload) return null;
+      if (setScanState.submission === submission) setScanState.submission = null;
+      reportConsoleInfo('Set Intelligence', folder + ': ' + payload.submitted + ' Sight jobs submitted.');
+      window.refreshActivityMonitor();
+      return refreshSightView(folder, scope, model, token);
     }).catch(function (err) {
+      reportConsoleError('Set Intelligence submission', err);
+      if (setScanState.submission === submission) setScanState.submission = null;
+      if (!currentSightView(folder, token)) return;
       setScanState.running = false;
-      setScanState.currentVisionJobId = '';
-      qaInputsUpdated();
-      finishSetIntelligenceActivity('failed');
-      if (previousReport.hasRun) {
-        setScanState.hasRun = true;
-        setScanState.phase = previousReport.phase;
-        setScanState.rawResponses = previousReport.rawResponses;
-        setScanState.rawResponseIndex = previousReport.rawResponseIndex;
-        setScanState.currentRawResponse = previousReport.currentRawResponse;
-        setScanState.previewFileName = previousReport.previewFileName;
-        setScanState.coverage = previousReport.coverage;
-        setSetIntelligenceStatus(
-          'Set Intelligence refresh failed',
-          String(err && err.message ? err.message : err) + ' Previous report preserved.'
-        );
-      } else {
-        setScanState.hasRun = false;
-        setScanState.phase = 'idle';
-        setSetIntelligenceStatus('Set Intelligence unavailable', String(err && err.message ? err.message : err));
-      }
-      reportConsoleError('Set Intelligence', err);
-      window.setStatus('Set Intelligence failed.');
+      setScanState.phase = 'idle';
+      setSetIntelligenceStatus('Sight submission failed', String(err.message || err));
     });
   }
 
   function stopSetIntelligence() {
-    if (!setScanState.running) return;
-    setScanState.stopRequested = true;
-    publishSetIntelligenceActivity('Stopping', 'Completed understanding will remain cached.');
-    reportConsoleInfo('Set Intelligence', 'Stop requested.');
-    var jobId = setScanState.currentVisionJobId;
-    setScanState.currentVisionJobId = '';
-    setSetIntelligenceStatus('Stopping', 'Completed understanding will remain cached.');
-    if (jobId) {
-      cancelCaptionAssistJob(jobId).catch(function (err) {
-        reportConsoleError('Set Intelligence', err);
-      });
+    if (!setScanState.running || setScanState.stopRequested) return;
+    if (setScanState.submission) {
+      if (setScanState.submission.admitting) return;
+      setScanState.submission.cancelled = true;
+      setScanState.submission = null;
+      setScanState.running = false;
+      setScanState.phase = 'idle';
+      setSetIntelligenceStatus('Sight submission stopped', 'Completed evidence remains cached.');
+      return;
     }
+    var folder = setScanState.folder, model = setScanState.visionModel;
+    var files = setScanState.files.slice(), token = ++setScanState.scopeRequestToken;
+    clearSightReportTimer();
+    setScanState.stopRequested = true;
+    setSetIntelligenceStatus('Stopping Sight', 'Completed evidence remains cached.');
+    return requestJson('/fs/vision_schema', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({operation: 'stop_sight', folder: folder, visionModel: model, files: files})
+    }).then(function () {
+      window.refreshActivityMonitor();
+      return refreshSightView(folder, files, model, token);
+    }).catch(function (err) {
+      reportConsoleError('Set Intelligence stop', err);
+      if (currentSightView(folder, token)) {
+        setScanState.stopRequested = false;
+        setSetIntelligenceStatus('Sight stop failed', String(err.message || err));
+        return refreshSightView(folder, files, model, token).catch(function (refreshError) {
+          reportConsoleError('Set Intelligence status', refreshError);
+        });
+      }
+    });
   }
 
   function openSetIntelligence() {
-    var folder = String(state && state.folder || '');
-    var files = setScanState.running ? setScanState.files.slice() : getSetIntelligenceScopeFiles();
-    if (!folder || !isSetFolderContext(folder, state && state.items)) {
+    var folder = String(state.folder || '');
+    var files = getSetIntelligenceScopeFiles();
+    if (!folder || !isSetFolderContext(folder, state.items)) {
       window.setStatus('Open a Set before using Set Intelligence.');
       return;
     }
-    if (setScanState.running && setScanState.folder !== folder) {
-      window.setStatus('Sight scan is still finishing for ' + setScanState.folder + '.');
-      return;
-    }
-    if (setScanState.folder && setScanState.folder !== folder) {
-      setScanState.hasRun = false;
-      setScanState.phase = 'idle';
-      setScanState.coverage = {
-        known: false,
-        total: 0,
-        openCurrent: 0
-      };
-      setScanState.rawResponses = [];
-      setScanState.rawResponseIndex = -1;
-      setScanState.currentRawResponse = null;
-    }
+    clearSightReportTimer();
     setScanState.open = true;
-    if (setScanState.running) {
-      renderSetIntelligence();
-      return;
-    }
     var requestToken = ++setScanState.scopeRequestToken;
+    setScanState.folder = folder;
     setScanState.files = files.slice();
     setScanState.hasRun = false;
+    setScanState.running = false;
+    setScanState.stopRequested = false;
+    setScanState.followLatest = true;
+    setScanState.submission = null;
+    setScanState.activityStartedAt = 0;
+    setScanState.reportSignature = '';
     setScanState.phase = 'checking-cache';
     setScanState.coverage.known = false;
     setScanState.rawResponses = [];
     setScanState.rawResponseIndex = -1;
     setScanState.currentRawResponse = null;
     setScanState.sightItems = [];
-    setScanState.previewFileName = files[0] || '';
+    setScanState.inspectionMissingFile = '';
+    setScanState.previewFileName = '';
     if (!files.length) {
       setCoverage(0, 0);
       setScanState.phase = 'idle';
       setSetIntelligenceStatus('Empty selection', 'No media match the current filters. Adjust filters or scan the entire Set.');
       return;
     }
-    setSetIntelligenceStatus('Checking selection', 'Checking saved Sight for ' + String(files.length) + ' selected media…', true);
+    setSetIntelligenceStatus('Checking selection', 'Checking saved Sight for ' + files.length + ' selected media…', true);
     restoreCachedIntelligence(folder, files, requestToken).then(function (restored) {
-      if (!setScanState.open || requestToken !== setScanState.scopeRequestToken || restored === null || restored) return;
-      setScanState.hasRun = false;
+      if (!currentSightView(folder, requestToken) || restored !== false) return;
       setScanState.phase = 'idle';
-      setSetIntelligenceStatus(
-        getCaptionVisionModelId() ? 'No saved Sight for selected model and scope' : 'Vision model unavailable',
-        getCaptionVisionModelId() ? 'Scan missing media when needed.' : 'Select an available Vision model before scanning.'
-      );
+      setSetIntelligenceStatus('Vision model unavailable', 'Select an available Vision model before scanning.');
     }).catch(function (err) {
       reportConsoleError('Set Intelligence cached report', err);
-      if (!setScanState.open || requestToken !== setScanState.scopeRequestToken) return;
-      setScanState.hasRun = false;
+      if (!currentSightView(folder, requestToken)) return;
+      setScanState.running = false;
       setScanState.phase = 'idle';
-      setSetIntelligenceStatus(
-        'Saved Sight could not be checked',
-        String(err.message || err)
-      );
+      setSetIntelligenceStatus('Saved Sight could not be checked', String(err.message || err));
     });
   }
 
   function closeSetIntelligence() {
+    clearSightReportTimer();
     setScanState.scopeRequestToken += 1;
     setScanState.open = false;
+    setScanState.submission = null;
+    setScanState.running = false;
+    setScanState.stopRequested = false;
     el('set-scan-inspection-disclosure').open = false;
     el('set-scan-preview-video').pause();
     renderSetIntelligence();
@@ -1097,15 +860,17 @@
     requestJson('/fs/vision_schema', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body:JSON.stringify({operation:'activate_sight',folder:folder,media:data.file,visionModel:model})
-    }).then(function (response) {
-      if (token !== setScanState.reviewRequestToken || String(state.folder || '') !== folder) return;
-      publishSetIntelligenceMetadata(folder, data.file, 'vision_sight', response.sight);
-      data.activeModel = model;
+    }).then(function () {
+      return requestCachedIntelligenceReport(folder, [data.file], model);
+    }).then(function (payload) {
+      if (!payload || token !== setScanState.reviewRequestToken || String(state.folder || '') !== folder) return;
+      var row = payload.open.items.find(function (item) { return item.file === data.file; });
+      data.activeModel = row && row.activeSight ? row.activeSight.model : model;
       el('sight-review-model').querySelectorAll('option').forEach(function(option){
-        option.textContent = option.value + (option.value === model ? ' · active' : '');
+        option.textContent = option.value + (option.value === data.activeModel ? ' · active' : '');
       });
       renderSightReview();
-      window.setStatus('Sight from ' + model + ' is now active for ' + data.file + '.');
+      window.setStatus('Active Sight: ' + data.activeModel + ' for ' + data.file + '.');
     }).catch(function (error) {
       if (token !== setScanState.reviewRequestToken) return;
       button.disabled = false;
@@ -1180,7 +945,7 @@
       if (setScanState.open) renderSetIntelligence();
     });
     window.addEventListener('webcap:vision-model-changed', function () {
-      if (setScanState.open && !setScanState.running) openSetIntelligence();
+      if (setScanState.open) openSetIntelligence();
     });
     entireSetToggle.onchange = openSetIntelligence;
     responseSelect.onchange = selectRawResponse;
@@ -1223,60 +988,82 @@
 
   // Explicit item-level refresh, independent of the full-Set workflow.
   // Each valid observation is saved immediately; failed reads keep older evidence.
-  var itemSightRefreshActive = false;
+  var itemSightRefresh = null;
+
+  function cancelOwnedSight(task) {
+    if (!task.jobId || task.joined) return Promise.resolve(false);
+    var jobId = task.jobId;
+    task.jobId = '';
+    return cancelCaptionAssistJob(jobId).catch(function (err) {
+      reportConsoleError('Sight cancellation', err);
+      throw err;
+    });
+  }
+
   function refreshSetIntelligenceItem(mediaItem, options) {
     var opts = options || {};
     if (opts.isCancelled && opts.isCancelled()) return Promise.resolve(false);
     if (!mediaItem || !mediaItem.fileName) return Promise.reject(new Error('Select a media item to refresh Sight.'));
-    if (setScanState.running || itemSightRefreshActive) {
-      return Promise.reject(new Error('A Sight scan is already running.'));
-    }
+    if (itemSightRefresh) return Promise.reject(new Error('An item Sight refresh is already running.'));
+    if (opts.open === false) return Promise.resolve(true);
     var folder = String(state.folder || '');
+    var loadSequence = folderLoadSequence;
     var file = String(mediaItem.fileName);
     var model = String(getCaptionVisionModelId() || '').trim();
     if (!folder || !model) return Promise.reject(new Error('Select a Set and Vision model first.'));
-    var groups = setIntelligenceVisionContext().groups;
-    var shouldScan = opts.open !== false;
-    itemSightRefreshActive = true;
-    return Promise.resolve().then(function () {
-      if (opts.open !== 'missing') return null;
-      return requestJson('/fs/vision_schema?folder=' + encodeURIComponent(folder) + '&model=' + encodeURIComponent(model))
-        .then(function (report) {
-          var row = (report.items || []).find(function (entry) { return entry.file === file; });
-          if (!row) throw new Error('Sight status did not include ' + file + '.');
-          shouldScan = !row.structured;
-        });
-    }).then(function () {
-      if (opts.isCancelled && opts.isCancelled()) return false;
-      if (!shouldScan) return true;
-      return requestSight(folder, model, file, opts.isCancelled, groups).then(function (result) {
-        if (opts.isCancelled && opts.isCancelled()) return false;
-        if (!result.sight) throw new Error(result.warning || 'Sight returned no structured observation.');
-        return saveSight(folder, model, file, result.sight).then(function () {
-          if (result.warning) reportConsoleWarning('Sight refresh ' + file, result.warning);
-          if (!opts.silent) window.setStatus('Sight refreshed for ' + file + '.');
-          return true;
-        });
+    var task = {cancelled: false, jobId: '', joined: false};
+    itemSightRefresh = task;
+    function cancelled() {
+      return task.cancelled || String(state.folder || '') !== folder || folderLoadSequence !== loadSequence ||
+        !!(opts.isCancelled && opts.isCancelled());
+    }
+    return requestJson('/fs/vision_schema', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({operation: 'scan_sight', folder: folder, media: file,
+        visionModel: model, existingGroups: setIntelligenceVisionContext().groups,
+        force: opts.open !== 'missing'})
+    }).then(function (payload) {
+      var job = payload.job;
+      if (job) {
+        task.jobId = job.jobId;
+        task.joined = !!job.joined;
+        if (cancelled()) return cancelOwnedSight(task).then(function () { return null; });
+        return waitForCaptionAssistJob(job, {consume: false, isCancelled: cancelled});
+      }
+      // Missing-only requests may already have saved evidence.
+      return null;
+    }).then(function (job) {
+      if (cancelled()) return cancelOwnedSight(task).then(function () { return false; });
+      if (job && (!job.result || !job.result.sight)) {
+        throw new Error(job.result && job.result.structureWarning || 'Sight returned no structured observation.');
+      }
+      if (job && job.result.structureWarning) reportConsoleWarning('Sight refresh ' + file, job.result.structureWarning);
+      return requestCachedIntelligenceReport(folder, [file], model).then(function (report) {
+        if (!report || cancelled()) return false;
+        var row = report.open.items.find(function (entry) { return entry.file === file; });
+        if (!row || !row.structured) throw new Error('Saved Sight is unavailable for ' + file + '.');
+        if (job && !opts.silent) window.setStatus('Sight refreshed for ' + file + '.');
+        return true;
       });
     }).catch(function (err) {
-      if (opts.isCancelled && opts.isCancelled()) return false;
+      if (cancelled()) return false;
       reportConsoleError('Sight refresh ' + file, err);
       if (!opts.allowOpenFailure) throw err;
       if (!opts.silent) window.setStatus('Sight unavailable for ' + file + '; continuing without it (see Console).');
       return true;
     }).finally(function () {
-      setScanState.currentVisionJobId = '';
-      itemSightRefreshActive = false;
+      itemSightRefresh = null;
     });
   }
 
   function cancelItemSightRefresh() {
-    if (!itemSightRefreshActive) return Promise.resolve(false);
-    var jobId = setScanState.currentVisionJobId;
-    if (!jobId) return Promise.resolve(false);
-    return cancelCaptionAssistJob(jobId);
+    if (!itemSightRefresh) return Promise.resolve(false);
+    itemSightRefresh.cancelled = true;
+    // Joining a bulk job only owns the wait, not the underlying job.
+    return cancelOwnedSight(itemSightRefresh);
   }
 
+  window.refreshQueuedSightEvidence = refreshQueuedSightEvidence;
   window.cancelItemSightRefresh = cancelItemSightRefresh;
   window.refreshSetIntelligenceItem = refreshSetIntelligenceItem;
   window.openSavedIntelligenceForMedia = openSavedIntelligenceForMedia;
@@ -1285,7 +1072,8 @@
   window.openSetIntelligence = openSetIntelligence;
   window.closeSetIntelligence = closeSetIntelligence;
   window.refreshSetIntelligenceScope = function () {
-    if (!setScanState.open || setScanState.running) return;
+    if (!setScanState.open) return;
+    if (setScanState.phase === 'preparing') return;
     var files = getSetIntelligenceScopeFiles();
     if (files.length !== setScanState.files.length || files.some(function (file, i) { return file !== setScanState.files[i]; })) openSetIntelligence();
   };

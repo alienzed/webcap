@@ -752,6 +752,7 @@
   }
 
   function notifyRecent(items) {
+    var finishedSight = [];
     items.forEach(function (item) {
       if (isProgressChild(item)) {
         state.notified[recentKey(item)] = true;
@@ -763,6 +764,9 @@
       if (state.notified[key]) return;
       state.notified[key] = true;
       if (finishedAt(item) < sessionStartedAt) return;
+      if ((status === 'completed' || status === 'failed') && item.operation === 'vision_schema_sight' && item.folder && item.source) {
+        finishedSight.push(item);
+      }
 
       var message = activityTitle(item) + ' ' + recentStatusLabel(item.status);
       var detail = item.error || activityDetail(item) || '';
@@ -773,6 +777,7 @@
         window.reportConsoleInfo('Activity', message);
       }
     });
+    if (finishedSight.length) window.refreshQueuedSightEvidence(finishedSight);
   }
 
   function queueText(queue, includeRunning) {

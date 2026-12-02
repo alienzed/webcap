@@ -222,13 +222,14 @@ def test_structured_sight_scan_uses_caption_vision_lane_and_response_contract(tm
     monkeypatch.setattr(app_module.app_config, "FS_ROOT", Path(tmp_path))
 
     monkeypatch.setattr(app_module, "list_vision_models", lambda: [{"id": "vl"}])
-    monkeypatch.setattr(app_module, "resolve_caption_vision_media", lambda folder, media: "data:image/jpeg;base64,YQ==")
+    from tool.server import llm_runner, vision_schema_assist
 
+    monkeypatch.setattr(vision_schema_assist, "queued_sight_jobs", lambda *args: [])
     seen = {}
     def fake_enqueue(client, model_id, contract, context=None, label=""):
         seen.update(client=client, model=model_id, contract=contract, context=context, label=label)
         return {"jobId": "sight-1", "status": "queued", "queuePosition": 1}
-    monkeypatch.setattr(app_module, "enqueue_llm", fake_enqueue)
+    monkeypatch.setattr(llm_runner, "enqueue", fake_enqueue)
 
     response = app_module.app.test_client().post("/fs/vision_schema", json={
         "operation": "scan_sight",
@@ -240,9 +241,11 @@ def test_structured_sight_scan_uses_caption_vision_lane_and_response_contract(tm
     assert response.status_code == 202
     assert seen["client"] == "caption"
     assert seen["model"] == "vl"
-    assert seen["label"] == "Vision Sight"
+    assert seen["label"] == "Vision Sight · a.jpg"
     assert seen["contract"]["operation"] == "vision_schema_sight"
-    assert not seen["context"] or "runtimeOverrides" not in seen["context"]
+    assert seen["context"]["setSight"] == {"folder": "set", "media": "a.jpg", "groups": []}
+    assert "runtimeOverrides" not in seen["context"]
+    assert "data:image" not in str(seen["contract"])
 
 
 
@@ -461,3 +464,27 @@ def test_vocabulary_auto_model_selection_is_opt_in_and_resolves_before_queue(mon
     assert recommendations == [("local::default", ["local::default", "local::better"])]
     assert queued == [("local::default", "vision_schema_suggest"),
                       ("local::better", "vision_schema_suggest")]
+
+
+def test_sight_report_distinguishes_failed_refresh_from_saved_coverage(tmp_path, monkeypatch):
+    from tool.server import vision_schema_assist
+
+    folder = tmp_path / "set"
+    folder.mkdir()
+    (folder / "a.jpg").write_bytes(b"image")
+    monkeypatch.setattr(app_module.app_config, "FS_ROOT", tmp_path)
+    saved = vision_schema_assist.save_vision_sight("set", "a.jpg", "vl", _sight("Keep saved Sight."))
+    monkeypatch.setattr(vision_schema_assist, "queued_sight_jobs", lambda *args: [])
+    monkeypatch.setattr(vision_schema_assist, "recent_sight_outcomes", lambda *args: {
+        "a.jpg": {"status": "failed", "error": "Model unavailable",
+                  "finishedAt": saved["updatedAt"] + 1}
+    })
+    payload = app_module.app.test_client().post("/fs/vision_schema", json={
+        "operation": "intelligence_report", "folder": "set", "visionModel": "vl",
+        "files": ["a.jpg"],
+    }).get_json()
+    row = payload["open"]["items"][0]
+    assert payload["open"]["structured"] == 1
+    assert row["sight"]["description"] == "Keep saved Sight."
+    assert row["lastJob"]["status"] == "failed"
+    assert "Model unavailable" in row["issue"]

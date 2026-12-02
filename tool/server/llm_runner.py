@@ -1,4 +1,5 @@
 import copy
+from contextlib import nullcontext
 import json
 import os
 import logging
@@ -1079,10 +1080,17 @@ def _execute_claimed(job_id, gpu_reserved):
             "Director/model stage failed before WebCap ingest: " + str(exc)
         ) from exc
 
+    # Sight shares the media lock with potentially lengthy supporting analysis.
+    # Wait for that lock before entering the existing cancellation/ingest boundary.
+    ingest_lock = nullcontext()
+    if sight_signature is not None:
+        from .media import _media_metadata_lock
+        ingest_lock = _media_metadata_lock
+
     # Enqueue, reset, and final result application share one ordering boundary.
     # If reset wins this lock, the result is discarded. If apply wins it, the
     # completed mutation is authoritative before reset begins.
-    with _enqueue_lock:
+    with ingest_lock, _enqueue_lock:
         current = execution_get_job(job_id)
         if str(current.get("status") or "") == "stopping":
             return execution_finish_job_transient(

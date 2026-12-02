@@ -752,7 +752,7 @@
   }
 
   function notifyRecent(items) {
-    var completedSight = [];
+    var finishedSight = [];
     items.forEach(function (item) {
       if (isProgressChild(item)) {
         state.notified[recentKey(item)] = true;
@@ -764,8 +764,8 @@
       if (state.notified[key]) return;
       state.notified[key] = true;
       if (finishedAt(item) < sessionStartedAt) return;
-      if (status === 'completed' && item.operation === 'vision_schema_sight' && item.folder && item.source) {
-        completedSight.push(item);
+      if ((status === 'completed' || status === 'failed') && item.operation === 'vision_schema_sight' && item.folder && item.source) {
+        finishedSight.push(item);
       }
 
       var message = activityTitle(item) + ' ' + recentStatusLabel(item.status);
@@ -777,7 +777,7 @@
         window.reportConsoleInfo('Activity', message);
       }
     });
-    if (completedSight.length) window.refreshQueuedSightEvidence(completedSight);
+    if (finishedSight.length) window.refreshQueuedSightEvidence(finishedSight);
   }
 
   function queueText(queue, includeRunning) {

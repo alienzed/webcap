@@ -727,6 +727,9 @@ def _update_media_metadata_locked(folder_path, include_face_focus=False, include
             "generated": generated_count,
             "removed": len(to_remove),
             "optionalAnalysisWarnings": optional_analysis_warnings,
+            # This is the revision of the exact metadata snapshot returned here,
+            # captured while the existing metadata lock is held.
+            "revision": str(metadata_path.stat().st_mtime_ns),
         })
     return metadata
 
@@ -1057,6 +1060,7 @@ def media_metadata_response(rel_path, include_face_focus=False, include_selectio
         response.headers["X-WebCap-Metadata-Checked"] = str(metadata_summary.get("checked", 0))
         response.headers["X-WebCap-Metadata-Pending"] = str(metadata_summary.get("pending", 0))
         response.headers["X-WebCap-Metadata-Generated"] = str(metadata_summary.get("generated", 0))
+        response.headers["X-WebCap-Metadata-Revision"] = metadata_summary["revision"]
         response.headers["X-WebCap-Metadata-Removed"] = str(metadata_summary.get("removed", 0))
         warnings = metadata_summary.get("optionalAnalysisWarnings") or []
         if warnings:

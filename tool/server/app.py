@@ -16,7 +16,6 @@ from . import config as app_config
 from .caption_ops import _resolve_folder, build_caption_assist_messages, build_caption_enrichment_messages, build_caption_template_assist_messages, list_media_files, load_caption_text, save_caption_text, replace_set_caption_text, serve_media_file
 from .caption_vision import build_caption_vision_messages, build_vision_caption_extras_messages, build_vision_image_caption_messages, build_vision_question_messages, resolve_caption_vision_media, vision_media_data_url
 from .vision_schema_assist import (
-    build_vision_schema_sight_messages,
     build_vision_vocabulary_sight_messages,
     mine_vision_sight,
     mine_vision_vocabulary,
@@ -1096,28 +1095,11 @@ def vision_schema_assist_route():
             vision_ids = {str(item.get("id") or "") for item in list_vision_models()}
             if not vision_model or vision_model not in vision_ids:
                 raise ValueError("Select an available Vision model.")
-            from .caption_vision import vision_video_sight_frames
-            from .video_frame_ops import VIDEO_EXTS
-
-            media_name = data.get("media", "")
-            if Path(str(media_name)).suffix.casefold() in VIDEO_EXTS:
-                frames = vision_video_sight_frames(folder, media_name)
-                messages = build_vision_schema_sight_messages(
-                    None, data.get("existingGroups"), video_frames=frames,
-                )
-            else:
-                relative_media = resolve_caption_vision_media(folder, media_name)
-                messages = build_vision_schema_sight_messages(relative_media, data.get("existingGroups"))
-            job = enqueue_llm(
-                "caption",
-                vision_model,
-                {
-                    "operation": "vision_schema_sight",
-                    "messages": messages,
-                },
-                label="Vision Sight",
-            )
-            return jsonify({"ok": True, "job": job}), 202
+            from .vision_schema_assist import queue_set_sight
+            jobs = queue_set_sight(folder, vision_model, [data.get("media", "")],
+                                   data.get("existingGroups") or [], force=data.get("force", True),
+                                   join_existing=True)
+            return jsonify({"ok": True, "job": jobs[0] if jobs else None}), 202
         if operation == "scan_vocabulary_sight":
             vision_ids = {str(item.get("id") or "") for item in list_vision_models()}
             if not vision_model or vision_model not in vision_ids:
@@ -1188,7 +1170,7 @@ def vision_schema_assist_route():
             })
         if operation == "intelligence_report":
             requested_files = data.get("files") if isinstance(data.get("files"), list) else None
-            from .vision_schema_assist import queued_sight_jobs
+            from .vision_schema_assist import queued_sight_jobs, recent_sight_outcomes
             # Read outstanding work before evidence: a job completing during
             # this request is still observable until the next report.
             sight_jobs = queued_sight_jobs(folder, vision_model)
@@ -1203,9 +1185,23 @@ def vision_schema_assist_route():
                 if not wanted or str(item.get("file") or "") in wanted
             ]
             scope = {item["file"] for item in open_items}
+            outcomes = recent_sight_outcomes(folder, vision_model, scope)
+            for item in open_items:
+                outcome = outcomes.get(item["file"])
+                if not outcome:
+                    continue
+                evidence_time = max(item.get("sightUpdatedAt", 0),
+                                    (item.get("attempt") or {}).get("updatedAt", 0))
+                if outcome.get("finishedAt") and outcome["finishedAt"] >= evidence_time:
+                    item["lastJob"] = outcome
+                    if outcome["status"] == "failed":
+                        item["issue"] = "Sight job failed: " + (outcome["error"] or "See Console.")
+                    elif outcome["status"] in {"stopped", "cancelled", "interrupted"}:
+                        item["issue"] = "Sight job " + outcome["status"] + "."
             return jsonify({
                 "ok": True,
                 "sightJobs": [job for job in sight_jobs if job["source"] in scope],
+                "metadataRevision": open_status["metadataRevision"],
                 "open": {
                     "items": open_items,
                     "structured": sum(1 for item in open_items if item.get("structured")),

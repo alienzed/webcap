@@ -135,3 +135,96 @@ test('Queue admission and cancellation use captured folder and scope, while clos
   assert.match(close, /clearSightReportTimer\(\)/);
   assert.doesNotMatch(close, /cancelCaptionAssistJob|stop_queued_sight|stop_sight/);
 });
+
+
+test('Out-of-order Sight reports cannot replace newer metadata or publish into a departed folder', async () => {
+  const calls = [];
+  const item = {fileName:'a.jpg',metadata:{vision_sight:{description:'initial'}}};
+  const context = vm.createContext({
+    state:{folder:'set',items:[item],currentItem:item}, folderLoadSequence:1,
+    requestJson() { return new Promise(resolve => calls.push(resolve)); },
+    qaInputsUpdated() {}
+  });
+  const metadataSource=fs.readFileSync('tool/js/item_details.js','utf8');
+  const start=metadataSource.indexOf('function isCurrentSightMetadataSnapshot(');
+  const end=metadataSource.indexOf('function refreshMediaResolutionCache(',start);
+  assert.ok(start>=0&&end>start);
+  const read=vm.runInContext(
+    metadataSource.slice(start,end)+
+    section('  function requestCachedIntelligenceReport(', '  function currentSightView(')+
+    section('  function applyActiveSightRows(', '  // Activity already observes')+
+    '\nrequestCachedIntelligenceReport',context);
+  const first=read('set',['a.jpg'],'vl');
+  const second=read('set',['a.jpg'],'vl');
+  assert.equal(calls.length,2);
+  calls[1]({metadataRevision:'200',open:{items:[{file:'a.jpg',activeSight:{description:'new'}}]}});
+  await second;
+  calls[0]({metadataRevision:'100',open:{items:[{file:'a.jpg',activeSight:{description:'old'}}]}});
+  await first;
+  assert.equal(item.metadata.vision_sight.description,'new');
+  const stale=read('set',['a.jpg'],'vl');
+  context.folderLoadSequence=3;
+  calls[2]({metadataRevision:'300',open:{items:[{file:'a.jpg',activeSight:{description:'stale folder'}}]}});
+  assert.equal(await stale,null);
+  assert.equal(item.metadata.vision_sight.description,'new');
+});
+
+test('Interactive Sight joins a queued observation without owning its cancellation or consuming its receipt', async () => {
+  let wait;
+  const submissions = [];
+  const cancellations = [];
+  const context = vm.createContext({
+    state:{folder:'set'}, folderLoadSequence:1,
+    getCaptionVisionModelId:()=> 'vl',
+    setIntelligenceVisionContext:()=>({groups:[]}),
+    requestJson(_url, options) {
+      submissions.push(JSON.parse(options.body));
+      return Promise.resolve({job:{jobId:'bulk-1',status:'queued',joined:true}});
+    },
+    waitForCaptionAssistJob(_job, options) {
+      assert.equal(options.consume,false);
+      return new Promise(resolve => {wait = () => resolve(options.isCancelled() ? null : _job);});
+    },
+    cancelCaptionAssistJob(id) { cancellations.push(id); return Promise.resolve(true); },
+    requestCachedIntelligenceReport() { assert.fail('Cancelled wait must not proceed to read'); },
+    reportConsoleError() { assert.fail('Unexpected error'); },
+    reportConsoleWarning() {},
+    window:{setStatus(){}}
+  });
+  const refresh = vm.runInContext(
+    section('  var itemSightRefresh = null;', '  window.refreshQueuedSightEvidence') +
+    '\n({refresh:refreshSetIntelligenceItem,cancel:cancelItemSightRefresh})', context);
+  const pending = refresh.refresh({fileName:'a.jpg'},{open:'missing',silent:true});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(submissions.length,1);
+  assert.equal(submissions[0].force,false);
+  assert.equal(await refresh.cancel(),false);
+  wait();
+  assert.equal(await pending,false);
+  assert.deepEqual(cancellations,[]);
+});
+
+test('Failed forced Sight refresh with valid older evidence is not displayed as successful', () => {
+  const scan = {running:true,stopRequested:false,reportSignature:'',phase:'scanning-open',
+    coverage:{},sightItems:[]};
+  let status;
+  const context=vm.createContext({
+    setScanState:scan,
+    applyCoveragePayload(payload,total) {
+      scan.coverage={total,openCurrent:payload.open.structured};
+      scan.sightItems=payload.open.items;
+    },
+    setCachedReportResponses(){},
+    itemsCountNeedingAttention:items=>items.filter(item=>item.issue||!item.structured).length,
+    updateSetSightTiming(){},
+    setSetIntelligenceStatus(...args){status=args;}
+  });
+  const apply=vm.runInContext(section('  function applySightReport(', '  function applyActiveSightRows(') +
+    '\napplySightReport',context);
+  apply({sightJobs:[],open:{structured:1,items:[{file:'a.jpg',structured:true,issue:'Sight job failed: Model unavailable'}]}},
+    'set',['a.jpg']);
+  assert.equal(scan.coverage.openCurrent,1);
+  assert.equal(status[0],'Sight needs attention');
+  assert.equal(status[2],false);
+  assert.equal('completed' in scan,false);
+});

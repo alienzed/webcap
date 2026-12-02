@@ -1609,6 +1609,12 @@ function renderItemTagsPanel() {
   }
 }
 
+// Both the full metadata response and Sight reports identify the exact
+// atomic media_metadata.json snapshot. Never replace a newer Sight with an older one.
+function isCurrentSightMetadataSnapshot(item, revision) {
+  return BigInt(revision) >= BigInt(item.sightEvidenceRevision || '0');
+}
+
 function refreshMediaResolutionCache(options) {
   options = options || {};
   function clearMetadataCache() {
@@ -1616,7 +1622,9 @@ function refreshMediaResolutionCache(options) {
     if (Array.isArray(state.items)) {
       state.items.forEach(function (item) {
         if (!item) return;
-        item.metadata = null;
+        var sight = item.metadata && item.metadata.vision_sight;
+        item.metadata = state.folder && sight && item.sightEvidenceRevision
+          ? {vision_sight: sight} : null;
       });
     }
   }
@@ -1660,6 +1668,7 @@ function refreshMediaResolutionCache(options) {
       }
       try {
         var rows = JSON.parse(xhr.responseText);
+        var metadataRevision = xhr.getResponseHeader('X-WebCap-Metadata-Revision') || '0';
         var generatedCount = Number(xhr.getResponseHeader('X-WebCap-Metadata-Generated') || 0);
         var checkedCount = Number(xhr.getResponseHeader('X-WebCap-Metadata-Checked') || 0);
         var pendingCount = Number(xhr.getResponseHeader('X-WebCap-Metadata-Pending') || 0);
@@ -1683,6 +1692,15 @@ function refreshMediaResolutionCache(options) {
           state.items.forEach(function (item) {
             if (!item || !item.fileName) return;
             var row = metadataByFile[item.fileName] || null;
+            // A full metadata response can arrive after a newer authoritative
+            // Sight report. Preserve that publication while applying other analysis.
+            if (isCurrentSightMetadataSnapshot(item, metadataRevision)) {
+              item.sightEvidenceRevision = metadataRevision;
+            } else {
+              row = Object.assign({}, row);
+              if (item.metadata && item.metadata.vision_sight) row.vision_sight = item.metadata.vision_sight;
+              else delete row.vision_sight;
+            }
             item.metadata = row;
           });
         }

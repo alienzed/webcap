@@ -41,7 +41,7 @@ def test_set_intelligence_requires_llm_observation_and_interpretation():
     assert "Select a Director model before running Set Intelligence." not in scan
     assert "operation: 'queue_sight'" in scan
     assert "operation: 'scan_sight'" in scan  # interactive per-item Sight
-    assert "operation: 'save_sight'" in scan
+    assert "operation: 'save_sight'" not in scan
     assert "Skipped — no Vision model selected." not in scan
     assert "includeFaceFocus: true" in scan
     assert "includeSelectionPose: true" in scan
@@ -78,7 +78,7 @@ def test_set_intelligence_keeps_actionable_coverage_visible_and_raw_report_secon
     assert "function restoreCachedIntelligence(" in scan
     assert "if (setScanState.hasRun) return;" not in scan
     assert "Checking saved Sight for " in scan
-    assert "Sight available with gaps" in scan
+    assert "Sight needs attention" in scan
     assert "function scanNext(" not in scan
     assert "function scanVision(" not in scan
     assert "setScanState.hasRun = false;" in scan
@@ -154,7 +154,8 @@ def test_prepare_set_sight_progress_uses_existing_queue_and_elapsed_time():
     assert 'id="set-scan-timing"' in html
     assert ".set-scan-timing" in css
     assert "var jobs = payload.sightJobs;" in scan
-    assert "setScanState.total - jobs.length" in scan
+    assert "coverage.openCurrent / totalCoverage * 100" in scan
+    assert "setScanState.total - jobs.length" not in scan
     assert "job.createdAt" in scan
     assert "window.setTimeout(function ()" in scan
     assert "window.clearTimeout(setSightTimingTimer)" in scan

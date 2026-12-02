@@ -39,7 +39,8 @@ def test_set_intelligence_requires_llm_observation_and_interpretation():
     assert "getCaptionVisionModelId()" in scan
     assert "Select an available Vision model before running Set Intelligence." in scan
     assert "Select a Director model before running Set Intelligence." not in scan
-    assert "operation: 'scan_sight'" in scan
+    assert "operation: 'queue_sight'" in scan
+    assert "operation: 'scan_sight'" in scan  # interactive per-item Sight
     assert "operation: 'save_sight'" in scan
     assert "Skipped — no Vision model selected." not in scan
     assert "includeFaceFocus: true" in scan
@@ -68,7 +69,7 @@ def test_set_intelligence_keeps_actionable_coverage_visible_and_raw_report_secon
     assert "currentRawResponse" in scan
     assert "rawResponses" in scan
     assert "rawResponseIndex" in scan
-    assert "showRawResponse(fileName, 'Sight', result.text, result.sight);" in scan
+    assert "setCachedReportResponses(payload);" in scan
     assert "responseSelect.onchange = selectRawResponse;" in scan
     assert "rescanBtn.onclick = function () { runSetIntelligence(); };" in scan
     assert "'Resume ' + String(openMissing) + ' Sight'" in scan
@@ -77,9 +78,9 @@ def test_set_intelligence_keeps_actionable_coverage_visible_and_raw_report_secon
     assert "function restoreCachedIntelligence(" in scan
     assert "if (setScanState.hasRun) return;" not in scan
     assert "Checking saved Sight for " in scan
-    assert "function recordSetIntelligenceFailure(" in scan
-    assert "Set understood with gaps" in scan
-    assert "Previous report preserved." in scan
+    assert "Sight available with gaps" in scan
+    assert "function scanNext(" not in scan
+    assert "function scanVision(" not in scan
     assert "setScanState.hasRun = false;" in scan
     assert 'id="set-intelligence-next"' not in html
     assert 'id="set-intelligence-primary-btn"' in html
@@ -106,7 +107,7 @@ def test_set_intelligence_uses_visible_training_scope_with_explicit_full_set_ove
     assert 'id="set-scan-entire-set" type="checkbox"' in html
     assert 'id="set-scan-scope-summary"' in html
     assert 'return entireSet.checked ? getCurrentSetMediaFileNames() : getVisibleMediaSelectionForTraining();' in scan
-    assert 'var files = setScanState.running ? setScanState.files.slice() : getSetIntelligenceScopeFiles();' in scan
+    assert 'var files = getSetIntelligenceScopeFiles();' in scan
     assert "if (!files.length) {\n      setCoverage(0, 0);" in scan
     assert 'entireSetToggle.onchange = openSetIntelligence;' in scan
     assert 'openVisionSchemaAssist();' in scan
@@ -122,7 +123,8 @@ def test_prepare_set_sight_retry_and_unlimited_output_contract():
     assert 'id="set-scan-item-select"' in html
     assert 'id="set-scan-item-retry"' in html
     assert 'id="set-scan-bad-retry"' in html
-    assert "save_sight_attempt" in scan
+    assert "save_sight_attempt" not in scan
+    assert "complete_queued_sight" in _read("tool/server/vision_schema_assist.py")
     assert "item.issue || !item.structured" in scan
     assert "operation == \"save_sight_attempt\"" in app
     assert '"maxTokens": 1800' not in app
@@ -145,18 +147,18 @@ def test_sight_review_large_live_preview_and_explicit_source_switch():
     assert 'next_info["vision_sights"] = cached["vision_sights"]' in media
     assert 'next_info["vision_sight_attempts"] = cached["vision_sight_attempts"]' in media
 
-def test_prepare_set_sight_progress_has_elapsed_and_estimated_remaining():
+def test_prepare_set_sight_progress_uses_existing_queue_and_elapsed_time():
     html = _read("tool/tool.html")
     scan = _read("tool/js/set_scan.js")
     css = _read("tool/css/modals.css")
     assert 'id="set-scan-timing"' in html
     assert ".set-scan-timing" in css
-    assert "function estimatedSetSightRemainingSeconds()" in scan
-    assert "scanElapsed / setScanState.completed * (setScanState.total - setScanState.completed)" in scan
-    assert "setScanState.sightStartedAt = pending.length ? Date.now() / 1000 : 0;" in scan
-    assert "window.setInterval(updateSetSightTiming, 1000)" in scan
-    assert "window.clearInterval(setSightTimingTimer)" in scan
-    assert "setScanState.activityFinishedAt = Date.now() / 1000;" in scan
+    assert "var jobs = payload.sightJobs;" in scan
+    assert "setScanState.total - jobs.length" in scan
+    assert "job.createdAt" in scan
+    assert "window.setTimeout(function ()" in scan
+    assert "window.clearTimeout(setSightTimingTimer)" in scan
+    assert "currentSightView(folder, token)" in scan
 
 def test_understand_progressive_disclosure_retains_original_scan_capabilities():
     html = _read("tool/tool.html")

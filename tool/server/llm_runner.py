@@ -134,8 +134,8 @@ def _job_view(job):
         "sceneId": str(metadata.get("sceneId") or ""),
         "sceneNumber": int(metadata.get("sceneNumber") or 0),
         "sceneTitle": str(metadata.get("sceneTitle") or ""),
-        "folder": str(metadata.get("folder") or ""),
-        "source": str(metadata.get("source") or ""),
+        **({"folder": str(metadata["folder"]), "source": str(metadata["source"])}
+           if metadata.get("folder") and metadata.get("source") else {}),
         "status": str(job.get("status") or ""),
         "queuePosition": int(job.get("queuePosition") or 0),
         "createdAt": job.get("createdAt"),

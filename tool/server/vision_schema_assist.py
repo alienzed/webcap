@@ -611,16 +611,21 @@ def save_vision_sight(folder, media_name, model, sight_payload):
 
 def queued_sight_jobs(folder, model, files=None):
     """Project outstanding Set Sight work from the existing LLM lane."""
-    from .llm_runner import snapshot
+    from .llm_runner import EXECUTION_LANE, execution_lane_snapshot
 
     wanted = set(files) if files is not None else None
-    return [
-        job for job in snapshot(include_terminal=False)["jobs"]
-        if job["operation"] == "vision_schema_sight"
-        and job.get("folder") == folder and job["modelId"] == model
-        and job.get("source") and (wanted is None or job["source"] in wanted)
-        and job["status"] in {"queued", "starting", "running", "stopping"}
-    ]
+    jobs = []
+    for job in execution_lane_snapshot(EXECUTION_LANE, include_terminal=False)["jobs"]:
+        metadata = job.get("metadata") or {}
+        source = metadata.get("source")
+        if (metadata.get("client") == "caption"
+                and metadata.get("operation") == "vision_schema_sight"
+                and metadata.get("folder") == folder and metadata.get("modelId") == model
+                and source and (wanted is None or source in wanted)
+                and job["status"] in {"queued", "starting", "running", "stopping"}):
+            jobs.append({"jobId": job["id"], "source": source, "status": job["status"],
+                         "createdAt": job["createdAt"]})
+    return jobs
 
 
 def queue_set_sight(folder, model, files, groups, force=False):

@@ -76,7 +76,7 @@ test('running scan hides launch actions; Stop is rendered separately', () => {
 
 test('successful completion hides redundant status while errors and live status stay visible', () => {
   const from = source.indexOf('  function setSetIntelligenceStatus(');
-  const to = source.indexOf('  function showRawResponse(', from);
+  const to = source.indexOf('  function viewSelectedSightResponse(', from);
   assert.ok(from >= 0 && to > from);
   const summary = button(), stage = { parentElement: summary }, status = {};
   const context = {
@@ -114,7 +114,7 @@ test('opening Sight hides stale status and actions before the first render', asy
   const from = source.indexOf('  function openSetIntelligence()');
   const to = source.indexOf('  function closeSetIntelligence()', from);
   const statusFrom = source.indexOf('  function setSetIntelligenceStatus(');
-  const statusTo = source.indexOf('  function showRawResponse(', statusFrom);
+  const statusTo = source.indexOf('  function viewSelectedSightResponse(', statusFrom);
   assert.ok(from >= 0 && to > from && statusFrom >= 0 && statusTo > statusFrom);
   const summary = button(), stage = { parentElement: summary }, status = {};
   const renders = [];
@@ -127,6 +127,8 @@ test('opening Sight hides stale status and actions before the first render', asy
   const context = {
     setScanState, state: { folder: '/set', items: [{}] },
     window: { setStatus() {} },
+    clearSightReportTimer() {},
+    currentSightView: () => true,
     isSetFolderContext: () => true,
     getSetIntelligenceScopeFiles: () => ['one.jpg'],
     getCaptionVisionModelId: () => 'vision-test',

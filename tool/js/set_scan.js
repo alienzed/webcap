@@ -628,9 +628,10 @@
     refreshMediaResolutionCache({
       includeFaceFocus: true,
       includeSelectionPose: true,
+      folderLoadSequence: folderLoadSequence,
       successStatus: 'Supporting Set analysis is current.'
     }).then(function (result) {
-      if (String(state.folder || '') === folder && (!result || result.ok === false)) {
+      if (String(state.folder || '') === folder && (!result || (result.ok === false && !result.stale))) {
         throw new Error((result && result.error) || 'Supporting Set analysis failed.');
       }
     }).catch(function (err) { reportConsoleError('Set Intelligence supporting analysis', err); });
@@ -655,7 +656,8 @@
   function stopSetIntelligence() {
     if (!setScanState.running || setScanState.stopRequested || setScanState.phase === 'preparing') return;
     var folder = setScanState.folder, model = setScanState.visionModel;
-    var files = setScanState.files.slice(), token = setScanState.scopeRequestToken;
+    var files = setScanState.files.slice(), token = ++setScanState.scopeRequestToken;
+    clearSightReportTimer();
     setScanState.stopRequested = true;
     setSetIntelligenceStatus('Stopping Sight', 'Completed evidence remains cached.');
     return requestJson('/fs/vision_schema', {
@@ -669,6 +671,9 @@
       if (currentSightView(folder, token)) {
         setScanState.stopRequested = false;
         setSetIntelligenceStatus('Sight stop failed', String(err.message || err));
+        return refreshSightView(folder, files, model, token).catch(function (refreshError) {
+          reportConsoleError('Set Intelligence status', refreshError);
+        });
       }
     });
   }

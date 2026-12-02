@@ -21,6 +21,49 @@ test('Prep folder context menu offers Find & Replace only for a Set folder', () 
   assert.equal(regularActions.filter(a => a.label === 'Find & Replace Captions').length, 0);
 });
 
+test('current folder header offers the same replacement action for the open Set only', () => {
+  const context = {
+    state: {folder:'sets/Set One'},
+    isSetFolderPath: folder => folder === 'sets/Set One',
+  };
+  vm.runInNewContext(source, context);
+  let opened;
+  context.openSetCaptionFindReplace = folder => { opened = folder; };
+  const actions = () => context.buildCurrentFolderContextActions()
+    .filter(a => a && a.label === 'Find & Replace Captions');
+  assert.equal(actions().length, 1);
+  actions()[0].run();
+  assert.equal(opened, 'sets/Set One');
+  context.state.folder = 'sets/originals';
+  assert.equal(actions().length, 0);
+  context.state.folder = '';
+  assert.equal(actions().length, 0);
+});
+
+test('opening replacement for the current Set saves the active caption first', async () => {
+  const calls = [];
+  const context = {
+    state: {folder:'sets/Set One', currentItem:{fileName:'one.png'}},
+    cancelEditorAutosaveForCaption: (folder, file) => calls.push(['cancel', folder, file]),
+    saveCurrentCaption: async () => { calls.push('save'); },
+    document: {
+      getElementById: () => ({
+        dataset: {},
+        querySelector: () => ({reset: () => {}, focus: () => {}}),
+        _prepSetReplaceReset: () => {},
+        showModal: () => calls.push('open'),
+      }),
+    },
+    setStatus: message => calls.push(message),
+  };
+  vm.runInNewContext(source, context);
+  await context.openSetCaptionFindReplace('sets/Set One');
+  assert.deepEqual(calls, [['cancel', 'sets/Set One', 'one.png'], 'save', 'open']);
+  calls.length = 0;
+  await context.openSetCaptionFindReplace('sets/Other Set');
+  assert.deepEqual(calls, ['open']);
+});
+
 test('folder action uses the clicked Set path rather than the current parent folder', () => {
   const context = {
     state: {folder:'sets'},

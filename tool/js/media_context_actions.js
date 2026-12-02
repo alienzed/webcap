@@ -166,6 +166,7 @@ function runBlurBackground(mediaItem) {
 }
 
 function buildCurrentFolderContextActions() {
+  var folderPath = state.folder || '';
   var focusActionLabel = (state && state.focusSet && state.focusSet.keys && state.focusSet.keys.length)
     ? 'Resume Focus Annotation'
     : 'Focused Annotate';
@@ -201,6 +202,10 @@ function buildCurrentFolderContextActions() {
       }
     },
     browseOriginalsAction,
+    folderPath && isSetFolderPath(folderPath) ? {
+      label: 'Find & Replace Captions',
+      run: function () { openSetCaptionFindReplace(folderPath); }
+    } : null,
     state.folder && isSetFolderPath(state.folder) ? {
       label: 'Clone with VL Captions',
       run: function () { openVlSetClone(state.folder); }
@@ -252,7 +257,26 @@ function buildCurrentFolderContextActions() {
 }
 
 
-function openSetCaptionFindReplace(folderPath) {
+async function openSetCaptionFindReplace(folderPath) {
+  // The open Set may still have an editor autosave pending. Save it before
+  // previewing the batch so a stale editor cannot overwrite a replacement.
+  if (folderPath === state.folder) {
+    var item = state.currentItem;
+    var config = state.currentConfigFile;
+    try {
+      if (item && item.fileName) {
+        cancelEditorAutosaveForCaption(folderPath, item.fileName);
+        await saveCurrentCaption();
+      } else if (config && config.file) {
+        cancelEditorAutosaveForConfig(config.folder || folderPath, config.file);
+        await saveCurrentCaption();
+      }
+    } catch (err) {
+      setStatus('Could not save the current editor: ' + (err && err.message ? err.message : err));
+      return;
+    }
+    if (state.folder !== folderPath || state.currentItem !== item || state.currentConfigFile !== config) return;
+  }
   var dialog = document.getElementById('prep-set-caption-replace-dialog');
   if (!dialog) {
     dialog = document.createElement('dialog');
@@ -285,10 +309,13 @@ function openSetCaptionFindReplace(folderPath) {
     var findInput = form.elements.namedItem('find');
     var replacementInput = form.elements.namedItem('replacement');
     var applyButton = dialog.querySelector('[data-action="apply"]');
+    var closeButton = dialog.querySelector('[data-action="close"]');
     var resultEl = dialog.querySelector('.prep-set-caption-replace-result');
     var current = null;
     var requestVersion = 0;
     var previewTimer = null;
+    var applying = false;
+    var refreshOnClose = false;
     function invalidate() {
       clearTimeout(previewTimer);
       previewTimer = null;
@@ -319,8 +346,10 @@ function openSetCaptionFindReplace(folderPath) {
     replacementInput.addEventListener('input',function () { schedulePreview(true); });
     // Enter does not perform a batch mutation; the explicit button does.
     form.addEventListener('submit',function(event) {event.preventDefault();});
-    dialog.querySelector('[data-action="close"]').addEventListener('click',function() {dialog.close();});
+    closeButton.addEventListener('click',function() { if (!applying) dialog.close(); });
+    dialog.addEventListener('cancel',function(event) { if (applying) event.preventDefault(); });
     function send(apply) {
+      if (applying) return;
       var find = findInput.value;
       if (!find) { resultEl.textContent = 'Enter text to find.'; return; }
       var payload = {folder:dialog.dataset.folder,find:find,replace:replacementInput.value};
@@ -328,6 +357,10 @@ function openSetCaptionFindReplace(folderPath) {
         if (!current || current.folder !== payload.folder || current.find !== payload.find || current.replace !== payload.replace) return;
         payload.apply = true;
         payload.signature = current.signature;
+        applying = true;
+        findInput.disabled = replacementInput.disabled = closeButton.disabled = true;
+        // Even an unsuccessful request may have replaced some captions.
+        if (payload.folder === state.folder) refreshOnClose = true;
       }
       var thisRequest = ++requestVersion;
       applyButton.disabled = true;
@@ -363,10 +396,22 @@ function openSetCaptionFindReplace(folderPath) {
           resultEl.textContent = message + ' Refreshing matches…';
           schedulePreview(true);
         }
+      }).finally(function() {
+        if (apply) {
+          applying = false;
+          findInput.disabled = replacementInput.disabled = closeButton.disabled = false;
+        }
       });
     }
     applyButton.addEventListener('click',function() {send(true);});
-    dialog.addEventListener('close',invalidate);
+    dialog.addEventListener('close',function() {
+      invalidate();
+      if (refreshOnClose && dialog.dataset.folder === state.folder) {
+        if (state.currentItem && state.currentItem.fileName) state.pendingSelectFileName = state.currentItem.fileName;
+        refreshCurrentDirectory();
+      }
+      refreshOnClose = false;
+    });
     dialog._prepSetReplaceReset = invalidate;
   }
   dialog.dataset.folder = folderPath;

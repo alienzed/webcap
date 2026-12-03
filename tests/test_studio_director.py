@@ -18,14 +18,14 @@ def test_creative_role_is_concise_and_separate_from_technical_h3_reference(monke
     assert "Concept / overview" in system
     assert "Visual / atmosphere" in system
     assert "Invariants" in system
-    assert "complete generation Prompt" in system
+    assert "self-contained specification for independent generation" in system
     assert "WebCap saves Project and Scene fields" in system
     assert "MiniMax H3" in system
     assert "Empirical observation about lip sync." not in system
     assert "Empirical observation about lip sync." in reference
     assert "integrated_multimodal_description:" in reference
     assert "[Shot 1]" in reference
-    assert len(system) < 6500
+    assert len(system) < 10000
 
 
 @pytest.mark.parametrize("profile", ["classic", "current", "imaginative", "render"])
@@ -45,7 +45,7 @@ def test_all_profiles_share_core_expertise_without_automatic_event_bias(profile)
     assert "H3 PROMPT AUTHORING REFERENCE" not in system
     assert "integrated_multimodal_description:" not in system
     assert "studio_scenes_draft" not in system
-    assert len(system) < 6500
+    assert len(system) < 10000
 
 
 def test_profiles_have_distinct_stances_but_same_project_scope():
@@ -478,6 +478,7 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
         "Premise", "Appeal", "Content", "Structure", "Progression", "Pacing", "Consistency and Variation"]
     from tool.server.studio_guidance_defaults import (
         PROFILES, _CREATIVE_DEVELOPMENT, _DIRECTORIAL_JUDGMENT, _OVERVIEW_FIELD,
+        _PROJECT_PARAMETERS, _SCENE_DEFINITION,
     )
     assert root.findtext("creative_development/instruction") == (
         "Generally develop a precise overall creative vision through the Project Parameters "
@@ -486,7 +487,8 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
     assert "Prioritize motivated actions" in root.findtext("directorial_judgment")
     assert "only when explicitly requested" in role
     assert "substantial, multi-paragraph creative blueprint" in _OVERVIEW_FIELD
-    for block in (_CREATIVE_DEVELOPMENT, _DIRECTORIAL_JUDGMENT, _OVERVIEW_FIELD):
+    for block in (_CREATIVE_DEVELOPMENT, _DIRECTORIAL_JUDGMENT, _OVERVIEW_FIELD,
+                  _PROJECT_PARAMETERS, _SCENE_DEFINITION):
         assert role.count(block) == 1
         for profile in PROFILES:
             for include_prompt_contract in (False, True):

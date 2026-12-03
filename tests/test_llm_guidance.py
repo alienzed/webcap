@@ -160,6 +160,7 @@ def test_catalog_api_shows_exact_defaults_and_source_status(monkeypatch):
             "Make appropriate creative decisions to complete the intended visuals, consistent with the established creative direction. "
             "Make the Scene prompt sufficiently complete to guide the intended render on its own. "
             "Keep your work focused on this Scene; do not introduce your own story, narrative direction, or unrelated creative developments. "
+            "Apply the Scene definition within the visual scope of this task and preserve unrelated authored material. "
             "Return the complete revised H3 prompt; if no meaningful improvement is needed, return changed=false with the original prompt."
         ),
     ),
@@ -199,7 +200,7 @@ def test_catalog_api_shows_exact_defaults_and_source_status(monkeypatch):
             "Expand the author's concept into a useful creative overview for Scene planning. "
             "Develop details that serve the Project Concept / overview. "
             "Preserve established Story facts, invariants, and Visual / Atmosphere. "
-            "Return the expanded concept as concise polished prose."
+            "Return only the expanded Concept / overview as polished prose."
         ),
     ),
     (
@@ -210,6 +211,7 @@ def test_catalog_api_shows_exact_defaults_and_source_status(monkeypatch):
             "For characters, describe consistent physical appearance and distinctive visible traits. "
             "For locations, describe consistent layout, materials, and fixed features. "
             "Choose grounded details that aid reproducible generation. "
+            "For this task, suggest only character and location invariants. "
             "Return only JSON matching the supplied invariant schema, with an empty invariants array when no recurring identity needs defining. "
             "Preserve existing Project Concept, Visual / atmosphere and author-approved legacy Directing Guidelines without creating new guideline fields."
         ),
@@ -219,7 +221,7 @@ def test_catalog_api_shows_exact_defaults_and_source_status(monkeypatch):
         (
             "Develop the Story into independently generatable MiniMax H3 Scenes. "
             "Use the Project Concept, Visual / atmosphere, Invariants and established facts to author the Scene content and relationships. "
-            "Return each Scene's title, optional entry/exit state, duration, and complete H3 prompt in the supplied JSON schema."
+            "Return each Scene's title, duration, and complete H3 prompt in the supplied JSON schema."
         ),
     ),
 ])
@@ -229,6 +231,12 @@ def test_specialist_xml_preserves_original_text_and_request_contract(monkeypatch
     xml = llm_guidance.default_for(module_id)
     root = ET.fromstring(xml)
     assert root.tag == root_tag
+    # Shared domain references are composed into these defaults; the specialist
+    # task text and override-replacement contract remain independently testable.
+    if module_id == "task.visual_direction":
+        root.remove(root.find("scene_definition"))
+    elif module_id == "task.storyboard.define_invariants":
+        root.remove(root.find("field"))
     assert " ".join("".join(root.itertext()).split()) == prose
 
     story = _scene_story()
@@ -257,3 +265,43 @@ def test_specialist_xml_preserves_original_text_and_request_contract(monkeypatch
         assert llm_guidance.text_for(module_id) == prose
         baseline = build(*args, **kwargs)
         assert baseline == {**structured, field: structured[field].replace(xml, prose)}
+
+
+def test_storyboard_authoring_uses_same_domain_definitions_as_studio(monkeypatch):
+    from tool.server.studio_guidance_defaults import (
+        _CREATIVE_DEVELOPMENT, _DIRECTORIAL_JUDGMENT, _PROJECT_PARAMETERS,
+        _INVARIANTS_FIELD, _SCENE_DEFINITION,
+    )
+
+    monkeypatch.setattr(app_config, "config", {})
+    story = _scene_story()
+    for operation, scene_id, kwargs in (
+        ("expand_concept", "", {}),
+        ("develop_story", "", {}),
+        ("develop_story_outline", "", {}),
+        ("develop_story_scene", "", {"development": {"outline": {"scenes": [{"title": "Market", "prompt": "A market.", "suggestedDurationSeconds": 12}]}, "sceneIndex": 0}}),
+        ("write_prompt", "s1", {}),
+        ("insert_scene", "s1", {}),
+        ("extend_story", "", {}),
+        ("repair_scenes", "", {"instruction": "Clarify the vendor's position."}),
+    ):
+        request = storyboard_request(story, scene_id, operation, **kwargs)
+        for block in (_CREATIVE_DEVELOPMENT, _DIRECTORIAL_JUDGMENT, _PROJECT_PARAMETERS, _SCENE_DEFINITION):
+            assert request["prompt"].count(block) == 1, operation
+
+    visual = storyboard_request(story, "s1", "visual_direction")
+    assert visual["system_prompt"].count(_SCENE_DEFINITION) == 1
+    assert _PROJECT_PARAMETERS not in visual["system_prompt"]
+    invariants = storyboard_request(story, "", "define_invariants")
+    assert invariants["prompt"].count(_INVARIANTS_FIELD) == 1
+    assert _SCENE_DEFINITION not in invariants["prompt"]
+
+    # A narrow correction and findings-only QA keep their existing task scope.
+    for operation, scene_id, kwargs in (
+        ("refine_prompt", "s1", {"instruction": "Change the last line."}),
+        ("prompt_assist", "s1", {}),
+        ("project_deep_qa", "", {}),
+    ):
+        request = storyboard_request(story, scene_id, operation, **kwargs)
+        assert _SCENE_DEFINITION not in request["prompt"]
+        assert _SCENE_DEFINITION not in request.get("system_prompt", "")

@@ -211,6 +211,7 @@ def test_catalog_api_shows_exact_defaults_and_source_status(monkeypatch):
             "For characters, describe consistent physical appearance and distinctive visible traits. "
             "For locations, describe consistent layout, materials, and fixed features. "
             "Choose grounded details that aid reproducible generation. "
+            "For this task, suggest only character and location invariants. "
             "Return only JSON matching the supplied invariant schema, with an empty invariants array when no recurring identity needs defining. "
             "Preserve existing Project Concept, Visual / atmosphere and author-approved legacy Directing Guidelines without creating new guideline fields."
         ),
@@ -220,7 +221,7 @@ def test_catalog_api_shows_exact_defaults_and_source_status(monkeypatch):
         (
             "Develop the Story into independently generatable MiniMax H3 Scenes. "
             "Use the Project Concept, Visual / atmosphere, Invariants and established facts to author the Scene content and relationships. "
-            "Return each Scene's title, optional entry/exit state, duration, and complete H3 prompt in the supplied JSON schema."
+            "Return each Scene's title, duration, and complete H3 prompt in the supplied JSON schema."
         ),
     ),
 ])

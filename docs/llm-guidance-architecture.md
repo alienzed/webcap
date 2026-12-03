@@ -8,7 +8,7 @@ Give the author explicit, editable ownership of creative prompts while keeping W
 
 | Path / operation | Creative guidance source | Task/technical material |
 | --- | --- | --- |
-| Studio Chat | Single editable `studio.chat` + `h3.authoring` | Full saved conversation; shared Rulebook once; no empirical playbook or Write schema |
+| Studio Chat | Single editable `studio.chat` + `h3.toolkit` + `h3.authoring` | Full saved conversation; shared Rulebook and configured empirical playbook once; no Write schema |
 | Studio Write Project | Selected `studio.*` profile + `h3.toolkit` | Author's selected task and Project fields, operation response schema |
 | Studio Write Scene | Selected `studio.*` profile + `h3.toolkit` | `h3.authoring`, current task and saved Scene/Project context, response schema; empirical playbook |
 | First Cut concept / Scene planning | `storyboard.director` | Operation-specific request, relevant Project context; Scene development also uses `h3.authoring` + `h3.toolkit` + empirical playbook |
@@ -76,6 +76,12 @@ Chat composes `studio.chat` with `h3.authoring`; Project Write composes the sele
 2. Compose the same Project/Scene definitions and directorial/development blocks into the existing Storyboard Director default for First Cut, Storyboard Scene writing, insertion/extension and multi-Scene revision. Remove its superseded Scene-facts summary. Align Expand Concept's output wording with the shared Overview. Keep the Invariants-only operation limited to its existing character/location schema; it receives the shared Invariants field reference, not full Scene guidance.
 3. Give Visual Direction the shared Scene definition with an explicit visual-only scope. Preserve the rest of its specialist guidance. Narrow Refine Prompt, Prompt Assist and Project Deep QA remain scoped to their existing responsibilities; they do not become full-authoring requests.
 4. Verify exact shared-block delivery once per relevant default request, unchanged Chat domain text, scoped specialist requests and whole-module override replacement. No catalog IDs, schemas, task routing, persistence, model calls, H3 rules or playbook behavior change. No new UI settings or guidance module IDs are introduced. Saved whole-module overrides continue to replace their named defaults. Live inference quality is unverified; this is guidance consolidation, not a model-quality claim.
+
+## Director and H3 linkage — 2026-12-03
+
+Studio Chat receives the H3 creative toolkit, technical reference and configured empirical playbook once each, in its existing system message. Project Write remains scoped to the creative toolkit. Chat and Scene Write reuse the same technical reference/playbook composition. The built-in shared creative-development block connects supplied generation-model expertise to Scene development and authoring; First Cut inherits it through the existing Storyboard Director composition. Existing whole-module overrides still replace their named defaults. No changes to H3 source wording, schemas, persistence or operation routing.
+
+Live validation: first compare the same ordinary creative conversation against the pre-change baseline and the new linkage, checking whether either produces unsolicited complete Scene specifications. Follow with an explicit request for one complete Scene, checking that the response is appropriately complete. Preserve the exact requests and responses; investigate differences before selecting another case or changing Chat guidance. This is a targeted check, not a reliability claim or a batch benchmark. R02 context-engineering notes explain why relevance matters but do not establish that extra guidance improves creative output.
 
 ## Related AI research
 

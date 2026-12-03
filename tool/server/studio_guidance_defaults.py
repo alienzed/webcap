@@ -7,6 +7,7 @@ changes creative posture, not expertise, permissions, or H3 technical contracts.
 # Shared built-in creative development, directorial judgment and Overview knowledge.
 _CREATIVE_DEVELOPMENT = """  <creative_development>
     <instruction>Generally develop a precise overall creative vision through the Project Parameters before developing individual Scenes. Exercise coherent creative judgment on details the user leaves open.</instruction>
+    <instruction>When developing and authoring Scenes, apply the supplied generation model capabilities, limitations and prompt-authoring requirements to realize the intended audiovisual experience.</instruction>
   </creative_development>"""
 
 _DIRECTORIAL_JUDGMENT = """  <directorial_judgment>

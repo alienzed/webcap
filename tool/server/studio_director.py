@@ -33,14 +33,28 @@ def chat_response_schema():
         },
     }
 
-def chat_guidance(target_model="minimax_h3"):
-    """Compose the single editable Studio Chat role with its shared H3 Rulebook."""
-    if target_model != "minimax_h3":
-        raise ValueError("Studio Writer's Workshop currently supports MiniMax H3.")
+def _h3_prompt_contract(target_model):
+    """Load the editable technical reference and configured empirical guidance."""
     try:
-        system = llm_guidance_text("studio.chat").strip() + "\n\n" + llm_guidance_text("h3.authoring").strip()
+        reference = llm_guidance_text("h3.authoring")
     except OSError as exc:
         raise RuntimeError("Studio production prompt guidance is unavailable.") from exc
+    configured = app_config.config.get("generation_model_guidance", {})
+    if not isinstance(configured, dict):
+        raise RuntimeError("Generation model guidance must be an object.")
+    lessons = str(configured.get(target_model) or "").strip()
+    if lessons:
+        reference += "\n\nUSER'S H3 PRODUCTION PLAYBOOK (empirical methods):\n" + lessons
+    return reference
+
+
+def chat_guidance(target_model="minimax_h3"):
+    """Compose the editable Studio Chat role with shared H3 model expertise."""
+    if target_model != "minimax_h3":
+        raise ValueError("Studio Writer's Workshop currently supports MiniMax H3.")
+    system = "\n\n".join((llm_guidance_text("studio.chat").strip(),
+                         llm_guidance_text("h3.toolkit").strip(),
+                         _h3_prompt_contract(target_model).strip()))
     return {"targetModel": target_model, "system": system, "promptContract": ""}
 
 
@@ -53,16 +67,7 @@ def guidance(target_model="minimax_h3", profile="classic", include_prompt_contra
     system = llm_guidance_text("studio." + profile) + "\n\n" + llm_guidance_text("h3.toolkit")
     prompt_contract = ""
     if include_prompt_contract:
-        try:
-            prompt_contract = llm_guidance_text("h3.authoring")
-        except OSError as exc:
-            raise RuntimeError("Studio production prompt guidance is unavailable.") from exc
-        configured = app_config.config.get("generation_model_guidance", {})
-        if not isinstance(configured, dict):
-            raise RuntimeError("Generation model guidance must be an object.")
-        lessons = str(configured.get(target_model) or "").strip()
-        if lessons:
-            prompt_contract += "\n\nUSER'S H3 PRODUCTION PLAYBOOK (empirical methods):\n" + lessons
+        prompt_contract = _h3_prompt_contract(target_model)
     return {
         "targetModel": target_model,
         "profile": profile,

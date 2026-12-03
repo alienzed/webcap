@@ -25,7 +25,7 @@ def test_creative_role_is_concise_and_separate_from_technical_h3_reference(monke
     assert "Empirical observation about lip sync." in reference
     assert "integrated_multimodal_description:" in reference
     assert "[Shot 1]" in reference
-    assert len(system) < 4000
+    assert len(system) < 6500
 
 
 @pytest.mark.parametrize("profile", ["classic", "current", "imaginative", "render"])
@@ -45,7 +45,7 @@ def test_all_profiles_share_core_expertise_without_automatic_event_bias(profile)
     assert "H3 PROMPT AUTHORING REFERENCE" not in system
     assert "integrated_multimodal_description:" not in system
     assert "studio_scenes_draft" not in system
-    assert len(system) < 4000
+    assert len(system) < 6500
 
 
 def test_profiles_have_distinct_stances_but_same_project_scope():
@@ -56,7 +56,7 @@ def test_profiles_have_distinct_stances_but_same_project_scope():
     roles = {item["id"]: guidance(profile=item["id"])["system"] for item in PROFILES}
     assert len(set(roles.values())) == 4
     for role in roles.values():
-        assert "Concept expresses the premise" in role
+        assert '<criterion name="Premise">What the production depicts.</criterion>' in role
         assert "Invariants describe deliberately stable recurring subjects" in role
         assert "individual Scenes carry their own actions" in role
     assert "versatile creative partner" in roles["classic"]
@@ -452,7 +452,7 @@ def test_studio_creative_profile_endpoint_and_unknown_id():
     assert "Unknown Studio Director creative profile" in unknown.json["error"]
 
 
-def test_structured_chat_uses_reviewed_xml_and_shared_rulebook_once(monkeypatch):
+def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(monkeypatch):
     import json
     import xml.etree.ElementTree as ET
     from pathlib import Path
@@ -462,32 +462,45 @@ def test_structured_chat_uses_reviewed_xml_and_shared_rulebook_once(monkeypatch)
     packages = json.loads((Path(__file__).resolve().parents[1] /
         "experiments/studio_guidance/structured_director/packages.json").read_text(encoding="utf-8"))["packages"]
     original = next(p["role"] for p in packages if p["id"] == "structured-v1")
-    expected = original.replace(
+    original = original.replace(
         "Audio: spoken words, speakers, language, vocal delivery, synchronized sounds, ambience and music.",
         "Audio: synchronized sounds, ambience and music. When dialogue matters, give the exact spoken words, speakers, language, vocal identity, emotional delivery and timing attention.",
     ).replace(
         "Preserve established creative decisions and applicable invariants. Explicitly associate actions, interactions and dialogue with their respective subjects.",
         "Preserve established creative decisions, explicitly supplied dialogue verbatim, and applicable invariants. Explicitly associate actions, interactions and dialogue with their respective subjects.",
     )
-    expected = expected.replace(
-        """  <response_guidance>
-    <instruction>Keep conversational responses to one short paragraph by default.</instruction>
-    <instruction>When clarification is needed, ask one focused question at a time.</instruction>
-    <instruction>Expand on ideas and explanations when requested or necessary to advance their development.</instruction>
-    <instruction>Produce complete Project field contents or Scene specifications only when explicitly requested.</instruction>
-  </response_guidance>""",
-        """  <response_guidance>
-    <instruction>Favor concise, natural conversational exchanges that develop ideas progressively.</instruction>
-    <instruction>When further exploration or clarification would be valuable, approach the user's ideas with curiosity, focusing on one aspect at a time.</instruction>
-    <instruction>Respond directly and fully to specific requests.</instruction>
-  </response_guidance>""",
-    )
     role = llm_guidance_text("studio.chat")
+    root, frozen = ET.fromstring(role), ET.fromstring(original)
+    assert root.tag == "director_guidance"
+    assert root.find("criteria") is None
+    criteria = root.findall("project_parameters/fields/field[@name='Concept / overview']/criteria/criterion")
+    assert [node.get("name") for node in criteria] == [
+        "Premise", "Appeal", "Content", "Structure", "Progression", "Pacing", "Consistency and Variation"]
+    from tool.server.studio_guidance_defaults import (
+        PROFILES, _CREATIVE_DEVELOPMENT, _DIRECTORIAL_JUDGMENT, _OVERVIEW_FIELD,
+    )
+    assert root.findtext("creative_development/instruction") == (
+        "Generally develop a precise overall creative vision through the Project Parameters "
+        "before developing individual Scenes. Exercise coherent creative judgment on details the user leaves open."
+    )
+    assert "Prioritize motivated actions" in root.findtext("directorial_judgment")
+    assert "only when explicitly requested" in role
+    assert "substantial, multi-paragraph creative blueprint" in _OVERVIEW_FIELD
+    for block in (_CREATIVE_DEVELOPMENT, _DIRECTORIAL_JUDGMENT, _OVERVIEW_FIELD):
+        assert role.count(block) == 1
+        for profile in PROFILES:
+            for include_prompt_contract in (False, True):
+                written = guidance(profile=profile["id"], include_prompt_contract=include_prompt_contract)
+                assert written["system"].count(block) == 1
+    # Collaboration changes must preserve complete independent Scene specs,
+    # verbatim dialogue and the established ownership of other Project fields.
+    for path in ("scene_definition", "project_parameters/fields/field[@name='Title']",
+                 "project_parameters/fields/field[@name='Visual / atmosphere']",
+                 "project_parameters/fields/field[@name='Invariants']"):
+        assert ET.tostring(root.find(path)) == ET.tostring(frozen.find(path))
     reference = llm_guidance_text("h3.authoring")
-    assert role == expected
-    assert ET.fromstring(role).tag == "director_guidance"
     payload = chat_guidance()
-    assert payload["system"] == expected.strip() + "\n\n" + reference.strip()
+    assert payload["system"] == role.strip() + "\n\n" + reference.strip()
     assert payload["system"].count(reference) == 1
     assert payload["promptContract"] == ""
 

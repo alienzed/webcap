@@ -4893,7 +4893,8 @@
           task:'Create the requested independently generatable H3 Scenes for this Project. ' +
             'Give each Scene a useful title, complete H3 Prompt and durationSeconds. ' +
             'Duration is 15 seconds unless the author requests otherwise. ' +
-            'For longer developments, use connected short Scenes with clear continuity. ' +
+            'Match the requested Scene count; author each Scene\'s related actions and shots together in its complete Prompt. ' +
+            'Use cuts to compress elapsed time within a Scene, preserving clear continuity. ' +
             'Deliver the authored Scenes now.',
           authorDirection:launch.authorRequest || launch.instruction,
           project:creativeContext

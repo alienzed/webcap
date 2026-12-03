@@ -1,5 +1,5 @@
 <h3_rulebook title="MINIMAX H3 GENERATION PROMPT">
-  <purpose>Write a directly usable prompt for one video Scene, at most 15 seconds.</purpose>
+  <purpose>When authoring a Scene, use this reference to write a directly usable generation prompt for one video Scene, at most 15 seconds.</purpose>
 
   <scene_duration>
     <instruction>Scenes default to 15 seconds.</instruction>
@@ -13,12 +13,11 @@
   </authoring_structure>
 
   <action_and_pacing>
-    <instruction>Start with the Scene's meaningful action, interaction or dialogue, not an empty approach
-to the setting.</instruction>
+    <instruction>Build shots around significant actions and reactions, starting where the Scene's intended experience becomes meaningful.</instruction>
     <instruction>Include enough concrete appearance and spatial grounding to render
 the intended event; use the available seconds for meaningful progression, including multiple related beats, overlapping actions, quick reactions, economical transitions, montage or split-screen where visually appropriate.</instruction>
-    <instruction>Avoid splitting a concise introduction into multiple expensive renders merely because it contains several events.</instruction>
-    <instruction>Preserve coherent visual causality rather than imposing a low action count.</instruction>
+    <instruction>Concentrate related buildup, development and payoff within one Scene when they fit its duration. Use cuts to compress elapsed time and move directly between meaningful events, making changes in time or place legible.</instruction>
+    <instruction>Preserve coherent visual causality, spatial relationships, physical and prop states, and motivated behavior through actions and cuts. Give significant actions enough screen time to read.</instruction>
     <instruction>If the author
 wants an atmospheric buildup, preserve that pacing rather than forcing immediacy.</instruction>
   </action_and_pacing>

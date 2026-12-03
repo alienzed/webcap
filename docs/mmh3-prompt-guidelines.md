@@ -1,6 +1,6 @@
 # MiniMax H3 Prompt Guidance Reference
 
-This document is reference material for explicit H3 Scene Write and standalone H3 prompt-authoring functions. Ordinary Studio Director chat and Project Write use separate, non-H3 instructions.
+This document describes the shared H3 authoring reference used by Studio Director Chat, explicit Scene Write and standalone H3 prompt-authoring functions. Project Write uses the selected creative profile and H3 toolkit without the full authoring reference.
 
 The active runtime guidance is:
 

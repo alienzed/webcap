@@ -48,7 +48,8 @@ async function attachProject(page,project){
   await closeDirectorTools(page);
 }
 async function approveOverview(page,projectId){
-  await page.locator('#director-chat-context-approve').click();
+  await page.locator('#director-studio-actions-toggle').click();
+  await page.locator('[data-studio-tool="read"]').click();
   await page.locator('#studio-dw-read-project').selectOption(projectId);
   const selection=page.locator('#studio-dw-read-selection');
   if(await selection.getAttribute('open')===null) await selection.locator('summary').click();

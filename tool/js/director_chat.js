@@ -524,16 +524,15 @@
     el('studio-action-advisor').classList.toggle('hidden', !studio ||
       (!el('studio-action-advisor-status').textContent &&
         !el('studio-action-advisor-actions').children.length));
-    var contextButton = el('director-chat-context-approve');
-    contextButton.classList.toggle('hidden', !studio || studioRevisionActive());
-    contextButton.textContent = 'Read Project';
-    var contextNote = el('director-studio-context-note');
+    var readIndicator = el('director-studio-read-indicator');
     var hasRead = studio && currentMessages().some(function (message) {
       return message.role === 'user' && String(message.content || '')
         .includes('[WEBCAP EXPLICIT READ — SAVED SNAPSHOT]');
     });
-    contextNote.textContent = hasRead ? 'Project snapshot in conversation' :
-      'No Project snapshot in conversation';
+    var readStatus = hasRead ? 'Project snapshot in conversation' : 'No Project snapshot in conversation';
+    readIndicator.classList.toggle('has-read', hasRead);
+    readIndicator.title = readStatus;
+    readIndicator.setAttribute('aria-label', readStatus);
     var contextual = !persistentMode(state.activeMode);
     var context = active && typeof active.contextSnapshot === 'function'
       ? active.contextSnapshot() : null;

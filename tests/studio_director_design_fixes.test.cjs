@@ -133,11 +133,15 @@ test('Write opens the explicit operation picker without launching a model reques
   assert.ok(feedbackCleared>0,'opening an action clears old success feedback');
 });
 
-test('Read remains explicitly accessible without a standing approval badge',()=>{
-  assert.match(html,/id="director-chat-context-approve"/);
-  assert.match(rail,/el\('director-chat-context-approve'\)\.onclick=function \(\) \{openDirectAction\('read'\);\}/);
-  assert.match(chat,/contextButton\.textContent = 'Read Project'/);
-  assert.doesNotMatch(chat,/studioApprovedRead/);
+test('Read remains explicitly accessible from Actions with a header snapshot indicator',()=>{
+  assert.doesNotMatch(html,/director-studio-contextbar|director-chat-context-approve/);
+  assert.doesNotMatch(rail,/director-chat-context-approve/);
+  assert.doesNotMatch(chat,/director-chat-context-approve|director-studio-context-note|studioApprovedRead/);
+  assert.match(html,/id="director-studio-read-indicator"/);
+  assert.match(html,/data-studio-tool="read">Read Project/);
+  assert.match(rail,/if \(tool === 'read'\) return openDirectAction\('read'\)/);
+  assert.match(chat,/readIndicator\.classList\.toggle\('has-read', hasRead\)/);
+  assert.match(chat,/readIndicator\.setAttribute\('aria-label', readStatus\)/);
 });
 
 test('Read preview and persisted chat use the same validated serializer', () => {

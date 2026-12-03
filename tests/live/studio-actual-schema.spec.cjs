@@ -279,8 +279,11 @@ test('LIVE cross-Project snapshots — explicit Read informs Write without redir
   const model=await openLiveDirector(page);
   await attachProject(page,destination);
   const observed=observeLiveCalls(page);
-  const share=page.locator('#director-chat-context-approve');
-  await share.click();
+  async function openRead() {
+    await page.locator('#director-studio-actions-toggle').click();
+    await page.locator('[data-studio-tool="read"]').click();
+  }
+  await openRead();
   await page.locator('#studio-dw-read-project').selectOption(pace.id);
   await page.locator('#studio-dw-read-selection summary').click();
   await page.locator('#studio-dw-project-fields input[data-group-select]').first().uncheck();
@@ -288,7 +291,7 @@ test('LIVE cross-Project snapshots — explicit Read informs Write without redir
   await page.locator('#studio-dw-read-send').click();
   await expect(page.locator('#director-chat-messages')).toContainText(source.prompt);
   expect(observed.requests).toHaveLength(0);
-  await share.click();
+  await openRead();
   await page.locator('#studio-dw-read-project').selectOption(character.id);
   await page.locator('#studio-dw-project-fields input[data-group-select]').first().uncheck();
   await page.locator('#studio-dw-project-fields input[data-group-select]').last().check();

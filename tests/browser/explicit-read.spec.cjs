@@ -46,6 +46,7 @@ test('Flow 4 — explicit Read persists immutable visible Project snapshots and 
   await page.reload();
   await reopenDirectorIfClosed(page);
   await expect(page.locator('#director-chat-messages')).toContainText('The woman opens a silver gate beneath blue dusk.');
+  await expect(page.locator('#director-studio-read-indicator')).toHaveAttribute('aria-label','Project snapshot in conversation');
   const persisted=await page.locator('#director-chat-messages .director-chat-message-user .director-chat-message-body pre').allTextContents();
   expect(persisted).toEqual(snapshots);
   expect((await observedModels(request)).calls).toHaveLength(0);
@@ -59,7 +60,8 @@ test('Flow 4 — explicit Read persists immutable visible Project snapshots and 
   snapshots.forEach(snapshot=>expect(calls[0].messages.some(message=>message.role==='user' && message.content===snapshot)).toBe(true));
   expect(JSON.stringify(calls[0].messages)).not.toContain('new moon');
 
-  await page.locator('#director-chat-context-approve').click();
+  await page.locator('#director-studio-actions-toggle').click();
+  await page.locator('[data-studio-tool="read"]').click();
   await page.locator('#studio-dw-read-project').selectOption(project.id);
   const selection=page.locator('#studio-dw-read-selection');
   if(await selection.getAttribute('open')===null) await selection.locator('summary').click();

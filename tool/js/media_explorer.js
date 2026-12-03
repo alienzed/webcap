@@ -1406,36 +1406,12 @@
       card.querySelector('.media-explorer-card-check').checked = selected.has(items[i].id);
     });
   }
-  function selectItem(index) {
-    active = index;
-    syncSideListSelection();
-    Array.prototype.forEach.call(el('media-explorer-grid').children, function (card, i) {
-      card.classList.toggle('active', i === index);
-      var button = card.querySelector('.media-explorer-card-open');
-      button.tabIndex = i === (index < 0 ? 0 : index) ? 0 : -1;
-      card.querySelector('.media-explorer-card-check').tabIndex = button.tabIndex;
-      button.setAttribute('aria-current', i === index ? 'true' : 'false');
-    });
-    var inspector = el('media-explorer-inspector'), host = el('media-explorer-inspector-body');
-    if (items[index] && host.dataset.id === items[index].id && !inspector.classList.contains('hidden')) {
-      renderDetails(items[index], host);
-      host.querySelectorAll('.media-explorer-rating button').forEach(function (button, score) {
-        button.setAttribute('aria-pressed', Number(items[index].rating || 0) === score ? 'true' : 'false');
-      });
-      return;
-    }
-    host.dataset.id = items[index] ? items[index].id : '';
-    host.replaceChildren();
-    if (index < 0 || !items[index]) { inspector.classList.add('hidden'); renderMainPreview(); return; }
-    var item = items[index];
-    text(el('media-explorer-inspector-name'), item.fileName);
-    el('media-explorer-inspector-name').title = item.fileName;
-    var utilities = document.createElement('div'); utilities.className = 'media-explorer-inspector-utilities';
-    host.appendChild(utilities);
-    var facts = document.createElement('dl'); facts.className = 'media-explorer-facts';
-    host.appendChild(facts);
-    var provenance = document.createElement('section'); provenance.className = 'media-explorer-provenance';
-    provenance.setAttribute('aria-label', 'Provenance');
+  function renderProvenance(item, provenance) {
+    var signature = JSON.stringify([item.source, item.storageId, item.role, item.ownerFolder,
+      item.model, item.relativePath, item.contextLabel, item.uses]);
+    if (provenance.dataset.signature === signature) return;
+    provenance.dataset.signature = signature;
+    provenance.replaceChildren();
     var sourceLabel = document.createElement('div'); sourceLabel.className = 'media-explorer-provenance-source';
     text(sourceLabel, (item.source === 'external' ? 'Location · ' : 'Owned by · ') + (sourceNames[item.source] || item.source));
     var context = document.createElement('div'); context.className = 'media-explorer-provenance-context';
@@ -1476,6 +1452,39 @@
       });
       provenance.appendChild(related);
     }
+  }
+  function selectItem(index) {
+    active = index;
+    syncSideListSelection();
+    Array.prototype.forEach.call(el('media-explorer-grid').children, function (card, i) {
+      card.classList.toggle('active', i === index);
+      var button = card.querySelector('.media-explorer-card-open');
+      button.tabIndex = i === (index < 0 ? 0 : index) ? 0 : -1;
+      card.querySelector('.media-explorer-card-check').tabIndex = button.tabIndex;
+      button.setAttribute('aria-current', i === index ? 'true' : 'false');
+    });
+    var inspector = el('media-explorer-inspector'), host = el('media-explorer-inspector-body');
+    if (items[index] && host.dataset.id === items[index].id && !inspector.classList.contains('hidden')) {
+      renderDetails(items[index], host);
+      renderProvenance(items[index], host.querySelector('.media-explorer-provenance'));
+      host.querySelectorAll('.media-explorer-rating button').forEach(function (button, score) {
+        button.setAttribute('aria-pressed', Number(items[index].rating || 0) === score ? 'true' : 'false');
+      });
+      return;
+    }
+    host.dataset.id = items[index] ? items[index].id : '';
+    host.replaceChildren();
+    if (index < 0 || !items[index]) { inspector.classList.add('hidden'); renderMainPreview(); return; }
+    var item = items[index];
+    text(el('media-explorer-inspector-name'), item.fileName);
+    el('media-explorer-inspector-name').title = item.fileName;
+    var utilities = document.createElement('div'); utilities.className = 'media-explorer-inspector-utilities';
+    host.appendChild(utilities);
+    var facts = document.createElement('dl'); facts.className = 'media-explorer-facts';
+    host.appendChild(facts);
+    var provenance = document.createElement('section'); provenance.className = 'media-explorer-provenance';
+    provenance.setAttribute('aria-label', 'Provenance');
+    renderProvenance(item, provenance);
     host.appendChild(provenance);
     var management = document.createElement('section'); management.className = 'media-explorer-inspector-management';
     var managementTitle = document.createElement('h3'); text(managementTitle, 'Manage media');

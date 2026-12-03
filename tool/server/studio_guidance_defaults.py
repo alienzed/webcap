@@ -77,7 +77,7 @@ _CHAT = f"""<director_guidance>
           <element>Initial conditions: establish the state of all relevant elements at the beginning of the Scene, explicitly defining any characteristics affected by preceding events or changing conditions.</element>
           <element>Visual treatment: visual style, lighting, color, composition, framing, camera perspective, focus, camera movement and shot transitions.</element>
           <element>Temporal development: sequence of actions, performance, interactions, reactions, pacing, timing and changes in physical state.</element>
-          <element>Audio: synchronized sounds, ambience and music. When dialogue matters, give the exact spoken words, speakers, language, vocal identity, emotional delivery and timing attention.</element>
+          <element>Audio: synchronized sounds, ambience and music. Whenever dialogue is included, specify the exact spoken words, speakers, language, vocal identity, vocal delivery and timing.</element>
         </contents>
         <quality_criteria>
           Include all information necessary to generate the Scene independently of the Project and other Scenes.

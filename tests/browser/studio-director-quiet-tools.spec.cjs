@@ -83,16 +83,27 @@ test('explicit Read is discoverable and still appends a visible Project snapshot
     concept:'An unhurried yoga class.',
     style:'Natural light with restrained camera movement.'
   });
-  await expect(page.locator('#director-studio-context-note')).toContainText('No Project snapshot');
+  await expect(page.locator('.director-studio-contextbar')).toHaveCount(0);
+  await expect(page.locator('#director-chat-context-approve')).toHaveCount(0);
+  const indicator=page.locator('.director-chat-title-row #director-studio-read-indicator');
+  await expect(indicator).toBeVisible();
+  await expect(indicator).toHaveAttribute('aria-label','No Project snapshot in conversation');
+  await expect(indicator.locator('.director-studio-read-check')).toBeHidden();
   await page.locator('#director-studio-actions-toggle').click();
   await page.locator('[data-studio-tool="read"]').click();
   await expect(page.locator('#studio-dw-read-panel')).toBeVisible();
   await page.locator('#studio-dw-read-project').selectOption(project.id);
   await expect(page.locator('#studio-dw-read-send')).toBeEnabled();
   await page.locator('#studio-dw-read-send').click();
-  await expect(page.locator('#director-studio-context-note')).toContainText('Project snapshot in conversation');
+  await expect(indicator).toHaveAttribute('title','Project snapshot in conversation');
+  await expect(indicator).toHaveAttribute('aria-label','Project snapshot in conversation');
+  await expect(indicator.locator('.director-studio-read-check')).toBeVisible();
   await expect(page.locator('#director-chat-messages')).toContainText('WEBCAP EXPLICIT READ');
   await expect(page.locator('#director-chat-drawer')).not.toHaveClass(/studio-actions-open/);
+  await page.locator('#director-chat-clear').click();
+  await expect(page.locator('#director-chat-messages')).toBeEmpty();
+  await expect(indicator).toHaveAttribute('aria-label','No Project snapshot in conversation');
+  await expect(indicator.locator('.director-studio-read-check')).toBeHidden();
 });
 
 test('Write Scene(s) and Write Project open scoped existing controls without a model request',async({page})=>{

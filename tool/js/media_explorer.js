@@ -948,171 +948,6 @@
     if (item.source === 'generate' && item.role === 'generated' && item.storageId) {
       actions.push({label:'Delete (D) · Move to Trash',run:function () {shortcutDelete(folderShortcutTarget(item));}});
     }
-    if (item.source === 'generate' && item.role === 'generated' && item.storageId) {
-      var copyGenerated = document.createElement('button');
-      copyGenerated.type='button';copyGenerated.className='review-captions-btn';
-      copyGenerated.textContent='Copy to Set';
-      copyGenerated.addEventListener('click',function () {chooseExport([item]);});
-      actions.appendChild(copyGenerated);
-      var tagButton = document.createElement('button');
-      tagButton.type = 'button';tagButton.className='review-captions-btn';
-      tagButton.textContent='Edit tags…';
-      tagButton.addEventListener('click',function () {editMediaTags(item);});
-      actions.appendChild(tagButton);
-      var ratingRow = document.createElement('div');
-      ratingRow.className = 'media-explorer-rating';
-      var ratingLabel = document.createElement('span');
-      text(ratingLabel, 'Rate generation');
-      ratingRow.appendChild(ratingLabel);
-      for (var score = 0; score <= 5; score++) {
-        (function (value) {
-          var button = document.createElement('button');
-          button.type = 'button';
-          button.className = 'review-captions-btn';
-          text(button, value === 0 ? 'Clear' : String(value) + '★');
-          button.setAttribute('aria-label', value === 0 ? 'Clear rating' : 'Rate ' + value + ' out of 5');
-          button.setAttribute('aria-pressed', Number(item.rating || 0) === value ? 'true' : 'false');
-          button.addEventListener('click', function () {
-            Array.prototype.forEach.call(ratingRow.querySelectorAll('button'), function (node) { node.disabled = true; });
-            fetch('/fs/generate/result/rating', {
-              method: 'POST',
-              headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify({storageId: item.storageId, rating: value})
-            }).then(function (response) {
-              return response.json().then(function (payload) {
-                if (!response.ok || !payload || payload.ok === false) {
-                  throw new Error(payload && payload.error || 'Could not update rating.');
-                }
-                return payload;
-              });
-            }).then(function (payload) {
-              item.rating = payload.rating;
-              if (visible && active >= 0 && items[active] === item) {
-                Array.prototype.forEach.call(ratingRow.querySelectorAll('button'), function (node, score) {
-                  node.setAttribute('aria-pressed', Number(item.rating || 0) === score ? 'true' : 'false');
-                });
-                dl.querySelectorAll('dt').forEach(function (node) { if (node.textContent === 'Rating') text(node.nextElementSibling, item.rating ? item.rating + ' / 5' : 'Unrated'); });
-              }
-              var card = el('media-explorer-grid').children[items.indexOf(item)];
-              if (card) {
-                var sub = card.querySelector('.media-explorer-card-sub');
-                text(sub, isExternal() ? externalCardSummary(item) : cardSummary(item));
-              }
-              if (visible && (curation || el('media-explorer-rating').value || el('media-explorer-sort').value === 'rating')) load(true);
-            }).catch(report).finally(function () {
-              Array.prototype.forEach.call(ratingRow.querySelectorAll('button'), function (node) { node.disabled = false; });
-            });
-          });
-          ratingRow.appendChild(button);
-        })(score);
-      }
-      actions.appendChild(ratingRow);
-    }
-    if (item.source === 'test' && item.ownerFolder && item.storageId && item.fileName) {
-      var testRating = document.createElement('div');
-      testRating.className = 'media-explorer-rating';
-      var testRatingLabel = document.createElement('span');
-      text(testRatingLabel, 'Rate Test result');
-      testRating.appendChild(testRatingLabel);
-      for (var testScore = 0; testScore <= 5; testScore++) {
-        (function (value) {
-          var button = document.createElement('button');
-          button.type = 'button';
-          button.className = 'review-captions-btn';
-          text(button, value === 0 ? 'Clear' : String(value) + '★');
-          button.setAttribute('aria-label', value === 0 ? 'Clear Test rating' : 'Rate Test result ' + value + ' out of 5');
-          button.setAttribute('aria-pressed', String(Number(item.rating || 0) === value));
-          button.addEventListener('click', function () {
-            testRating.querySelectorAll('button').forEach(function (node) { node.disabled = true; });
-            fetch('/fs/test_generations', {
-              method: 'POST', headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify({folder: item.ownerFolder, operation: 'test_rate_result',
-                criteria: {session: item.storageId, mediaFile: item.fileName, rating: value}})
-            }).then(function (response) {
-              return response.json().then(function (payload) {
-                if (!response.ok || !payload || !payload.ok) throw new Error(payload && payload.error || 'Could not rate Test result.');
-                return payload;
-              });
-            }).then(function (payload) {
-              item.rating = payload.rating;
-              testRating.querySelectorAll('button').forEach(function (node, score) {
-                node.setAttribute('aria-pressed', String(Number(item.rating || 0) === score));
-              });
-              if (host.dataset.id === item.id) renderDetails(item, host);
-              var card = el('media-explorer-grid').children[items.indexOf(item)];
-              if (card) text(card.querySelector('.media-explorer-card-sub'), isExternal() ? ((item.metadata && item.metadata.resolution) || 'Metadata unknown') : cardSummary(item));
-              if (visible && (curation || el('media-explorer-rating').value || el('media-explorer-sort').value === 'rating')) load(true);
-            }).catch(report).finally(function () {
-              testRating.querySelectorAll('button').forEach(function (node) { node.disabled = false; });
-            });
-          });
-          testRating.appendChild(button);
-        })(testScore);
-      }
-      actions.appendChild(testRating);
-    }
-    if (item.source === 'generate' && item.role === 'generated' && item.storageId) {
-      var trashButton = document.createElement('button');
-      trashButton.type = 'button'; trashButton.className = 'review-captions-btn';
-      text(trashButton, 'Move to Trash');
-      trashButton.addEventListener('click', function () { trashGenerations(item); });
-      destructive.appendChild(trashButton);
-    }
-    var deletion = null;
-    if (item.source === 'generate' && item.role === 'generated' && item.storageId) {
-      deletion = {label: 'Delete generation', description: 'generation and its stored references',
-        url: '/fs/generate/result/delete', data: {storageId: item.storageId}};
-    } else if (item.source === 'test' && item.ownerFolder && item.storageId) {
-      deletion = {label: 'Delete Test session', description: 'entire Test session and all its generated results',
-        url: '/fs/test_generations', data: {folder: item.ownerFolder, operation: 'test_delete_session',
-          criteria: {session: item.storageId}}};
-    } else if (item.source === 'epoch' && item.ownerFolder && item.storageId) {
-      deletion = {label: 'Delete campaign', description: 'entire campaign and its generated results',
-        url: '/fs/epoch_finder', data: {folder: item.ownerFolder, operation: 'delete',
-          criteria: {campaignId: item.storageId}}};
-    }
-    if (deletion) {
-      var deleteButton = document.createElement('button');
-      deleteButton.type = 'button'; deleteButton.className = 'review-captions-btn';
-      text(deleteButton, deletion.label);
-      deleteButton.addEventListener('click', function () {
-        if (!window.confirm('Delete the ' + deletion.description + '? This cannot be undone.')) return;
-        deleteButton.disabled = true;
-        fetch(deletion.url, {method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify(deletion.data)})
-          .then(function (response) { return response.json().then(function (payload) {
-            if (!response.ok || !payload || !payload.ok)
-              throw new Error(payload && payload.error || 'Could not delete generated media.');
-            return payload;
-          }); })
-          .then(function () { selected.clear(); active = -1; artifact = ''; selectItem(-1); load(true); })
-          .catch(report).finally(function () { deleteButton.disabled = false; });
-      });
-      destructive.appendChild(deleteButton);
-    }
-    if (item.source === 'external') {
-      var copy = document.createElement('button'); copy.type = 'button'; copy.className = 'review-captions-btn';
-      copy.textContent = 'Copy to Set';
-      copy.onclick = function () {
-        var choices = items.filter(function (candidate) { return selected.has(candidate.id); });
-        chooseExport(choices.length ? choices : [item]);
-      }; actions.appendChild(copy);
-      function externalInspectorAction(label, action) {
-        var button = document.createElement('button');
-        button.type = 'button'; button.className = 'review-captions-btn';
-        text(button,label); button.addEventListener('click',action); actions.appendChild(button);
-      }
-      externalInspectorAction('Edit Tags…',function () { editMediaTags(item); });
-      externalInspectorAction('Rename…',function () { renameExternalFile(item); });
-      externalInspectorAction('Move to Folder…',function () { externalMutation(item,'move'); });
-      if (['.png','.jpg','.jpeg','.webp','.bmp'].some(function (ext) { return item.fileName.toLowerCase().endsWith(ext); }))
-        externalInspectorAction('Crop image…',function () { cropExternalImage(item); });
-      if (item.mediaKind === 'video') {
-        var clip = document.createElement('button'); clip.type = 'button'; clip.className = 'review-captions-btn';
-        clip.textContent = 'Edit video (Clip to Set)…'; clip.onclick = function () { openExternalClipEditor(item); };
-        actions.appendChild(clip);
-      }
-    }
     if (item.source==='external' ||
         (item.source==='generate' && item.role==='generated' && item.storageId) ||
         (item.source==='test' && item.ownerFolder && item.storageId) ||
@@ -1678,6 +1513,172 @@
       text(tagOwned,'Edit tags…');
       tagOwned.addEventListener('click',function () {editMediaTags(item);});
       actions.appendChild(tagOwned);
+    }
+    if (item.source === 'generate' && item.role === 'generated' && item.storageId) {
+      var copyGenerated = document.createElement('button');
+      copyGenerated.type='button';copyGenerated.className='review-captions-btn';
+      copyGenerated.textContent='Copy to Set';
+      copyGenerated.addEventListener('click',function () {chooseExport([item]);});
+      actions.appendChild(copyGenerated);
+      var tagButton = document.createElement('button');
+      tagButton.type = 'button';tagButton.className='review-captions-btn';
+      tagButton.textContent='Edit tags…';
+      tagButton.addEventListener('click',function () {editMediaTags(item);});
+      actions.appendChild(tagButton);
+      var ratingRow = document.createElement('div');
+      ratingRow.className = 'media-explorer-rating';
+      var ratingLabel = document.createElement('span');
+      text(ratingLabel, 'Rate generation');
+      ratingRow.appendChild(ratingLabel);
+      for (var score = 0; score <= 5; score++) {
+        (function (value) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'review-captions-btn';
+          text(button, value === 0 ? 'Clear' : String(value) + '★');
+          button.setAttribute('aria-label', value === 0 ? 'Clear rating' : 'Rate ' + value + ' out of 5');
+          button.setAttribute('aria-pressed', Number(item.rating || 0) === value ? 'true' : 'false');
+          button.addEventListener('click', function () {
+            Array.prototype.forEach.call(ratingRow.querySelectorAll('button'), function (node) { node.disabled = true; });
+            fetch('/fs/generate/result/rating', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({storageId: item.storageId, rating: value})
+            }).then(function (response) {
+              return response.json().then(function (payload) {
+                if (!response.ok || !payload || payload.ok === false) {
+                  throw new Error(payload && payload.error || 'Could not update rating.');
+                }
+                return payload;
+              });
+            }).then(function (payload) {
+              item.rating = payload.rating;
+              if (visible && active >= 0 && items[active] === item) {
+                Array.prototype.forEach.call(ratingRow.querySelectorAll('button'), function (node, score) {
+                  node.setAttribute('aria-pressed', Number(item.rating || 0) === score ? 'true' : 'false');
+                });
+                dl.querySelectorAll('dt').forEach(function (node) { if (node.textContent === 'Rating') text(node.nextElementSibling, item.rating ? item.rating + ' / 5' : 'Unrated'); });
+              }
+              var card = el('media-explorer-grid').children[items.indexOf(item)];
+              if (card) {
+                var sub = card.querySelector('.media-explorer-card-sub');
+                text(sub, isExternal() ? externalCardSummary(item) : cardSummary(item));
+              }
+              if (visible && (curation || el('media-explorer-rating').value || el('media-explorer-sort').value === 'rating')) load(true);
+            }).catch(report).finally(function () {
+              Array.prototype.forEach.call(ratingRow.querySelectorAll('button'), function (node) { node.disabled = false; });
+            });
+          });
+          ratingRow.appendChild(button);
+        })(score);
+      }
+      management.appendChild(ratingRow);
+    }
+    if (item.source === 'test' && item.ownerFolder && item.storageId && item.fileName) {
+      var testRating = document.createElement('div');
+      testRating.className = 'media-explorer-rating';
+      var testRatingLabel = document.createElement('span');
+      text(testRatingLabel, 'Rate Test result');
+      testRating.appendChild(testRatingLabel);
+      for (var testScore = 0; testScore <= 5; testScore++) {
+        (function (value) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'review-captions-btn';
+          text(button, value === 0 ? 'Clear' : String(value) + '★');
+          button.setAttribute('aria-label', value === 0 ? 'Clear Test rating' : 'Rate Test result ' + value + ' out of 5');
+          button.setAttribute('aria-pressed', String(Number(item.rating || 0) === value));
+          button.addEventListener('click', function () {
+            testRating.querySelectorAll('button').forEach(function (node) { node.disabled = true; });
+            fetch('/fs/test_generations', {
+              method: 'POST', headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({folder: item.ownerFolder, operation: 'test_rate_result',
+                criteria: {session: item.storageId, mediaFile: item.fileName, rating: value}})
+            }).then(function (response) {
+              return response.json().then(function (payload) {
+                if (!response.ok || !payload || !payload.ok) throw new Error(payload && payload.error || 'Could not rate Test result.');
+                return payload;
+              });
+            }).then(function (payload) {
+              item.rating = payload.rating;
+              testRating.querySelectorAll('button').forEach(function (node, score) {
+                node.setAttribute('aria-pressed', String(Number(item.rating || 0) === score));
+              });
+              if (host.dataset.id === item.id) renderDetails(item, host);
+              var card = el('media-explorer-grid').children[items.indexOf(item)];
+              if (card) text(card.querySelector('.media-explorer-card-sub'), isExternal() ? ((item.metadata && item.metadata.resolution) || 'Metadata unknown') : cardSummary(item));
+              if (visible && (curation || el('media-explorer-rating').value || el('media-explorer-sort').value === 'rating')) load(true);
+            }).catch(report).finally(function () {
+              testRating.querySelectorAll('button').forEach(function (node) { node.disabled = false; });
+            });
+          });
+          testRating.appendChild(button);
+        })(testScore);
+      }
+      management.appendChild(testRating);
+    }
+    if (item.source === 'generate' && item.role === 'generated' && item.storageId) {
+      var trashButton = document.createElement('button');
+      trashButton.type = 'button'; trashButton.className = 'review-captions-btn';
+      text(trashButton, 'Move to Trash');
+      trashButton.addEventListener('click', function () { trashGenerations(item); });
+      trashButton.classList.add('media-explorer-trash-action');
+      destructive.appendChild(trashButton);
+    }
+    var deletion = null;
+    if (item.source === 'generate' && item.role === 'generated' && item.storageId) {
+      deletion = {label: 'Delete generation', description: 'generation and its stored references',
+        url: '/fs/generate/result/delete', data: {storageId: item.storageId}};
+    } else if (item.source === 'test' && item.ownerFolder && item.storageId) {
+      deletion = {label: 'Delete Test session', description: 'entire Test session and all its generated results',
+        url: '/fs/test_generations', data: {folder: item.ownerFolder, operation: 'test_delete_session',
+          criteria: {session: item.storageId}}};
+    } else if (item.source === 'epoch' && item.ownerFolder && item.storageId) {
+      deletion = {label: 'Delete campaign', description: 'entire campaign and its generated results',
+        url: '/fs/epoch_finder', data: {folder: item.ownerFolder, operation: 'delete',
+          criteria: {campaignId: item.storageId}}};
+    }
+    if (deletion) {
+      var deleteButton = document.createElement('button');
+      deleteButton.type = 'button'; deleteButton.className = 'review-captions-btn';
+      text(deleteButton, deletion.label);
+      deleteButton.addEventListener('click', function () {
+        if (!window.confirm('Delete the ' + deletion.description + '? This cannot be undone.')) return;
+        deleteButton.disabled = true;
+        fetch(deletion.url, {method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(deletion.data)})
+          .then(function (response) { return response.json().then(function (payload) {
+            if (!response.ok || !payload || !payload.ok)
+              throw new Error(payload && payload.error || 'Could not delete generated media.');
+            return payload;
+          }); })
+          .then(function () { selected.clear(); active = -1; artifact = ''; selectItem(-1); load(true); })
+          .catch(report).finally(function () { deleteButton.disabled = false; });
+      });
+      destructive.appendChild(deleteButton);
+    }
+    if (item.source === 'external') {
+      var copy = document.createElement('button'); copy.type = 'button'; copy.className = 'review-captions-btn';
+      copy.textContent = 'Copy to Set';
+      copy.onclick = function () {
+        var choices = items.filter(function (candidate) { return selected.has(candidate.id); });
+        chooseExport(choices.length ? choices : [item]);
+      }; actions.appendChild(copy);
+      function externalInspectorAction(label, action) {
+        var button = document.createElement('button');
+        button.type = 'button'; button.className = 'review-captions-btn';
+        text(button,label); button.addEventListener('click',action); actions.appendChild(button);
+      }
+      externalInspectorAction('Edit Tags…',function () { editMediaTags(item); });
+      externalInspectorAction('Rename…',function () { renameExternalFile(item); });
+      externalInspectorAction('Move to Folder…',function () { externalMutation(item,'move'); });
+      if (['.png','.jpg','.jpeg','.webp','.bmp'].some(function (ext) { return item.fileName.toLowerCase().endsWith(ext); }))
+        externalInspectorAction('Crop image…',function () { cropExternalImage(item); });
+      if (item.mediaKind === 'video') {
+        var clip = document.createElement('button'); clip.type = 'button'; clip.className = 'review-captions-btn';
+        clip.textContent = 'Edit video (Clip to Set)…'; clip.onclick = function () { openExternalClipEditor(item); };
+        actions.appendChild(clip);
+      }
     }
     if (item.source==='external' ||
         (item.source==='generate' && item.role==='generated' && item.storageId) ||

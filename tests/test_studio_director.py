@@ -25,7 +25,8 @@ def test_creative_role_is_concise_and_separate_from_technical_h3_reference(monke
     assert "Empirical observation about lip sync." in reference
     assert "integrated_multimodal_description:" in reference
     assert "[Shot 1]" in reference
-    assert len(system) < 4000
+    # Includes the shared creative-development and detailed Overview definitions.
+    assert len(system) < 6000
 
 
 @pytest.mark.parametrize("profile", ["classic", "current", "imaginative", "render"])
@@ -45,7 +46,8 @@ def test_all_profiles_share_core_expertise_without_automatic_event_bias(profile)
     assert "H3 PROMPT AUTHORING REFERENCE" not in system
     assert "integrated_multimodal_description:" not in system
     assert "studio_scenes_draft" not in system
-    assert len(system) < 4000
+    # Includes the shared creative-development and detailed Overview definitions.
+    assert len(system) < 6000
 
 
 def test_profiles_have_distinct_stances_but_same_project_scope():
@@ -56,7 +58,7 @@ def test_profiles_have_distinct_stances_but_same_project_scope():
     roles = {item["id"]: guidance(profile=item["id"])["system"] for item in PROFILES}
     assert len(set(roles.values())) == 4
     for role in roles.values():
-        assert "Concept expresses the premise" in role
+        assert "Premise: what the production depicts." in role
         assert "Invariants describe deliberately stable recurring subjects" in role
         assert "individual Scenes carry their own actions" in role
     assert "versatile creative partner" in roles["classic"]
@@ -452,7 +454,7 @@ def test_studio_creative_profile_endpoint_and_unknown_id():
     assert "Unknown Studio Director creative profile" in unknown.json["error"]
 
 
-def test_structured_chat_uses_reviewed_xml_and_shared_rulebook_once(monkeypatch):
+def test_structured_chat_preserves_unaffected_xml_and_shares_overview_with_write(monkeypatch):
     import json
     import xml.etree.ElementTree as ET
     from pathlib import Path
@@ -484,12 +486,43 @@ def test_structured_chat_uses_reviewed_xml_and_shared_rulebook_once(monkeypatch)
     )
     role = llm_guidance_text("studio.chat")
     reference = llm_guidance_text("h3.authoring")
-    assert role == expected
-    assert ET.fromstring(role).tag == "director_guidance"
+    root = ET.fromstring(role)
+    original_root = ET.fromstring(expected)
+    assert root.tag == "director_guidance"
+    # The existing conversational guidance and detailed Scene/field knowledge
+    # remain intact. The historical experiment package is not a runtime source.
+    for selector in ("role", "response_guidance", "scene_definition",
+                     "project_parameters/definition"):
+        assert ET.tostring(root.find(selector)) == ET.tostring(original_root.find(selector))
+    for name in ("Title", "Visual / atmosphere", "Invariants"):
+        selector = f"project_parameters/fields/field[@name='{name}']"
+        assert ET.tostring(root.find(selector)) == ET.tostring(original_root.find(selector))
+
+    development = root.find("creative_development")
+    assert development is not None
+    assert [node.text for node in development.findall("instruction")] == [
+        "Generally develop a precise overall creative vision through the Project Parameters before developing individual Scenes. Exercise coherent creative judgment on details the user leaves open.",
+        "Prioritize motivated actions, believable human behavior, natural dialogue, causality, spatial and temporal continuity, physical plausibility, visual storytelling, purposeful editing and meaningful progression.",
+    ]
+    overview = root.find("project_parameters/fields/field[@name='Concept / overview']")
+    assert overview is not None
+    assert "substantial, multi-paragraph creative blueprint" in overview.findtext("purpose")
+    assert [node.text.split(":", 1)[0] for node in overview.findall("contents/element")] == [
+        "Premise", "Appeal", "Content", "Structure", "Progression", "Pacing", "Consistency and variation",
+    ]
+    assert root.find("criteria") is None
+
+    from tool.server.studio_guidance_defaults import PROFILES, _CREATIVE_DEVELOPMENT, _OVERVIEW_FIELD
     payload = chat_guidance()
-    assert payload["system"] == expected.strip() + "\n\n" + reference.strip()
+    assert payload["system"] == role.strip() + "\n\n" + reference.strip()
     assert payload["system"].count(reference) == 1
     assert payload["promptContract"] == ""
+    for block in (_CREATIVE_DEVELOPMENT, _OVERVIEW_FIELD):
+        assert payload["system"].count(block) == 1
+        for profile in PROFILES:
+            for include_prompt_contract in (False, True):
+                written = guidance(profile=profile["id"], include_prompt_contract=include_prompt_contract)
+                assert written["system"].count(block) == 1
 
 
 def test_chat_guidance_is_independent_of_existing_write_selection(monkeypatch):

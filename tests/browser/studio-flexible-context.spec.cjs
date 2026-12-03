@@ -40,12 +40,14 @@ test('Cross-Project Read sources inform explicit Write but never redirect its de
   await openDirector(page);
   await openProject(page,b.id);
   await reopenDirectorIfClosed(page);
-  const share=page.locator('#director-chat-context-approve');
   const readPanel=page.locator('#studio-dw-read-panel');
   const readProject=page.locator('#studio-dw-read-project');
   const messages=page.locator('#director-chat-messages');
   async function openRead() {
-    if (!(await readPanel.isVisible())) await share.click();
+    if (!(await readPanel.isVisible())) {
+      await page.locator('#director-studio-actions-toggle').click();
+      await page.locator('[data-studio-tool="read"]').click();
+    }
     await expect(readPanel).toBeVisible();
   }
   async function sendRead(expectedText) {

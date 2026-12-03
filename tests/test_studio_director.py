@@ -79,7 +79,7 @@ def test_h3_toolkit_is_capability_knowledge_not_fixed_shot_structure():
     for phrase in ("up to 15 seconds", "rapid 1–2-second montage",
                    "continuous fixed or moving shot", "dialogue-led coverage",
                    "visually rich tableaux", "the exact spoken words",
-                   "speaker", "language", "vocal identity", "emotional delivery",
+                   "speaker", "language", "vocal identity", "vocal delivery",
                    "ambience", "music", "silence", "unambiguously",
                    "continuity where an unintended variation"):
         assert phrase.casefold() in toolkit.casefold()
@@ -464,7 +464,7 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
     original = next(p["role"] for p in packages if p["id"] == "structured-v1")
     original = original.replace(
         "Audio: spoken words, speakers, language, vocal delivery, synchronized sounds, ambience and music.",
-        "Audio: synchronized sounds, ambience and music. When dialogue matters, give the exact spoken words, speakers, language, vocal identity, emotional delivery and timing attention.",
+        "Audio: synchronized sounds, ambience and music. Whenever dialogue is included, specify the exact spoken words, speakers, language, vocal identity, vocal delivery and timing.",
     ).replace(
         "Preserve established creative decisions and applicable invariants. Explicitly associate actions, interactions and dialogue with their respective subjects.",
         "Preserve established creative decisions, explicitly supplied dialogue verbatim, and applicable invariants. Explicitly associate actions, interactions and dialogue with their respective subjects.",

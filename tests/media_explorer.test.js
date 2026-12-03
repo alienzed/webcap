@@ -882,7 +882,7 @@ test('Inspector provides owned media Copy to Set and tag actions', async () => {
 test('Inspector groups provenance, utilities, management, content and technical data for an exact Storyboard Take', async () => {
   const f = fixture();
   const calls = [];
-  f.window.openStoryboardActivity = target => calls.push(target);
+  f.window.openStoryboardActivity = target => calls.push(JSON.parse(JSON.stringify(target)));
   f.window.openMediaExplorerActivity();
   const item = {...media('take','video'),source:'storyboard',storageId:'story-a',
     fileName:'take.mp4',contextLabel:'Story / Scene A',selectedTake:true,
@@ -916,11 +916,24 @@ test('Inspector groups provenance, utilities, management, content and technical 
   assert.equal(host.querySelector('.media-explorer-technical'),technical);
   assert.equal(technical.open,true);
   assert.equal(host.querySelector('.media-explorer-provenance'),provenance);
+  const firstLink=provenance.querySelector('button');
+  f.nodes['media-explorer-refresh'].click();
+  await f.settle(f.pending.at(-1),[{...item}]);
+  assert.equal(provenance.querySelector('button'),firstLink,'unchanged provenance keeps its DOM identity');
+  const addedUse={source:'storyboard',storageId:'scene-b',takeId:'take-b',role:'take-b',label:'Scene B'};
+  f.nodes['media-explorer-refresh'].click();
+  await f.settle(f.pending.at(-1),[{...item,uses:[...item.uses,addedUse]}]);
+  assert.equal(host.querySelector('.media-explorer-provenance'),provenance);
+  assert.equal(host.querySelector('.media-explorer-technical'),technical);
+  assert.equal(technical.open,true);
+  assert.deepEqual(labels(provenance),['Scene A · take-a','Scene B · take-b','Show media from this Storyboard']);
+  provenance.querySelectorAll('button')[1].click();
+  assert.deepEqual(calls.at(-1),{storyId:'story-a',sceneId:'scene-b',takeId:'take-b'});
 });
 
 test('Inspector keeps all exact owner links for shared Storyboard media', async () => {
   const f=fixture(), calls=[];
-  f.window.openStoryboardActivity=target=>calls.push(target);
+  f.window.openStoryboardActivity=target=>calls.push(JSON.parse(JSON.stringify(target)));
   f.window.openMediaExplorerActivity();
   await f.settle(f.pending[0],[{...media('shared'),source:'storyboard',storageId:'story',
     uses:[{source:'storyboard',storageId:'one',takeId:'take-one',role:'take-one',label:'Scene One'},
@@ -937,8 +950,8 @@ test('Inspector keeps all exact owner links for shared Storyboard media', async 
 
 test('Inspector uses the same provenance location for Generate, Test, Campaign and external media', async () => {
   const f=fixture(), calls=[];
-  f.window.openGenerateActivity=target=>calls.push(target);
-  f.window.openTestBenchActivity=target=>calls.push(target);
+  f.window.openGenerateActivity=target=>calls.push(JSON.parse(JSON.stringify(target)));
+  f.window.openTestBenchActivity=target=>calls.push(JSON.parse(JSON.stringify(target)));
   f.window.openMediaExplorerActivity();
   const items=[
     {...media('gen'),storageId:'generation',rating:3,tags:[]},

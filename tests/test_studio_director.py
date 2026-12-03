@@ -484,6 +484,10 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
         "Generally develop a precise overall creative vision through the Project Parameters "
         "before developing individual Scenes. Exercise coherent creative judgment on details the user leaves open."
     )
+    assert root.findall("creative_development/instruction")[1].text == (
+        "When developing and authoring Scenes, apply the supplied generation model capabilities, "
+        "limitations and prompt-authoring requirements to realize the intended audiovisual experience."
+    )
     assert "Prioritize motivated actions" in root.findtext("directorial_judgment")
     assert "only when explicitly requested" in role
     assert "substantial, multi-paragraph creative blueprint" in _OVERVIEW_FIELD
@@ -502,7 +506,7 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
         assert ET.tostring(root.find(path)) == ET.tostring(frozen.find(path))
     reference = llm_guidance_text("h3.authoring")
     payload = chat_guidance()
-    assert payload["system"] == role.strip() + "\n\n" + reference.strip()
+    assert payload["system"] == "\n\n".join((role.strip(), llm_guidance_text("h3.toolkit").strip(), reference.strip()))
     assert payload["system"].count(reference) == 1
     assert payload["promptContract"] == ""
 
@@ -522,7 +526,8 @@ def test_chat_guidance_is_independent_of_existing_write_selection(monkeypatch):
     for profile in ("classic", "current", "imaginative", "render"):
         response = client.get("/fs/studio/director/guidance?operation=studio_chat&profile=" + profile)
         assert response.status_code == 200
-        assert response.json["system"] == "Custom Chat.\n\nCustom Rulebook."
+        assert response.json["system"] == ("Custom Chat.\n\nCustom toolkit.\n\nCustom Rulebook."
+                                           "\n\nUSER'S H3 PRODUCTION PLAYBOOK (empirical methods):\nWrite playbook.")
         assert response.json["promptContract"] == ""
     project = client.get("/fs/studio/director/guidance?profile=classic&includePromptContract=0").json
     scene = client.get("/fs/studio/director/guidance?profile=classic&includePromptContract=1").json

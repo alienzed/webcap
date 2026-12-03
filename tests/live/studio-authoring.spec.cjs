@@ -65,7 +65,8 @@ test('Live Flow 4 — explicit Read snapshots reach chat unchanged and do not sa
   await sendLive(page,'Discuss the previously read setting briefly. Do not write or save.');
   expect(JSON.stringify(observed.requests[0].messages)).toContain(project.concept);
   expect(JSON.stringify(observed.requests[0].messages)).not.toContain(scene.prompt);
-  await page.locator('#director-chat-context-approve').click();
+  await page.locator('#director-studio-actions-toggle').click();
+  await page.locator('[data-studio-tool="read"]').click();
   await page.locator('#studio-dw-read-project').selectOption(project.id);
   const selection=page.locator('#studio-dw-read-selection');
   if(await selection.getAttribute('open')===null) await selection.locator('summary').click();

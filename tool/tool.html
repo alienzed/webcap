@@ -2276,7 +2276,15 @@
                         </button>
                         <div class="director-chat-header-copy">
                             <span class="studio-director-breadcrumb">Projects / Director</span>
-                            <strong id="director-chat-title">Assistant</strong>
+                            <div class="director-chat-title-row">
+                                <strong id="director-chat-title">Assistant</strong>
+                                <span id="director-studio-read-indicator" class="director-studio-read-indicator" role="img" aria-label="No Project snapshot in conversation" title="No Project snapshot in conversation">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                                        <path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z M14 3v5h5"/>
+                                        <path class="director-studio-read-check" d="m8 14 3 3 5-5"/>
+                                    </svg>
+                                </span>
+                            </div>
                             <span id="director-chat-mode-description">Assistant conversation</span>
                             <span id="director-chat-save-status" aria-live="polite"></span>
                         </div>
@@ -2372,12 +2380,6 @@
                     <div class="director-chat-progress-track" aria-hidden="true"><span></span></div>
                 </div>
                 <div id="studio-dw-suggestions" class="studio-dw-suggestions hidden" aria-label="Suggested next action"></div>
-                <div class="director-studio-contextbar">
-                    <span id="director-studio-context-note">No Project snapshot in conversation</span>
-                    <button id="director-chat-context-approve" type="button" class="review-captions-btn hidden" title="Choose and explicitly read saved Project/Scene details">Read Project</button>
-                </div>
-
-
                 <div id="director-chat-messages" class="director-chat-messages" aria-live="polite"></div>
                 <div id="director-chat-empty" class="director-chat-empty">
                     <strong id="director-chat-empty-title">Your creative workshop</strong>

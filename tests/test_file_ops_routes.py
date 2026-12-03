@@ -1414,6 +1414,35 @@ def test_superset_search_matches_current_folder_and_subfolders_with_filters(tmp_
     ]
 
 
+def test_superset_captioned_filter_matches_only_nonblank_captions(tmp_path, monkeypatch):
+    fs_root = tmp_path / "fs_root"
+    source_dir = fs_root / "sets" / "captions"
+    child_dir = source_dir / "child"
+    child_dir.mkdir(parents=True)
+    write_image(source_dir / "captioned.png")
+    write_text(source_dir / "captioned.txt", "front dragon")
+    write_image(child_dir / "captioned.png")
+    write_text(child_dir / "captioned.txt", "side dragon")
+    write_image(source_dir / "blank.png")
+    write_text(source_dir / "blank.txt", "   ")
+    write_image(child_dir / "missing.png")
+    monkeypatch.setattr(smart_set_module.app_config, "FS_ROOT", fs_root)
+    monkeypatch.setattr(app_module.app_config, "FS_ROOT", fs_root)
+
+    client = app_module.app.test_client()
+    for filters, expected in (
+        ({"captioned_only": True}, {"sets/captions/captioned.png", "sets/captions/child/captioned.png"}),
+        ({"missing_captions_only": True}, {"sets/captions/blank.png", "sets/captions/child/missing.png"}),
+        ({"captioned_only": True, "missing_captions_only": True}, set()),
+    ):
+        response = client.post(
+            "/fs/superset_search",
+            json={"criteria": {"source_folder": "sets/captions", **filters}},
+        )
+        assert response.status_code == 200
+        assert {row["source_media_rel"] for row in response.get_json()["results"]} == expected
+
+
 def test_superset_search_uses_scoped_tags_for_search_and_mismatch(tmp_path, monkeypatch):
     monkeypatch.setattr(smart_set_module.app_config, "get_config_snapshot", lambda: {"requirements": {}})
     fs_root = tmp_path / "fs_root"

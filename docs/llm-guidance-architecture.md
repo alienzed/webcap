@@ -22,7 +22,7 @@ The existing `generation_model_guidance` remains the empirical playbook in app c
 
 ## Ownership
 
-- `tool/server/studio_guidance_defaults.py` contains the single structured Chat default and the four existing versioned Write profile defaults. Classic v3 retains D plus the [checked coherence sentence](studio-director-creative-charter-results.md); Current, Imaginative and Render-focused retain their previous wording and versions.
+- `tool/server/studio_guidance_defaults.py` contains the structured Chat default and four versioned Write profile defaults. All five built-in defaults reuse the same creative-development, directorial-judgment and Overview definition blocks. Role/profile and response guidance remain separate; existing full-module overrides still replace their respective defaults.
 - `tool/server/llm_guidance.py` owns the catalog, H3 creative toolkit, standalone specialist role defaults, and replacement lookup.
 - `docs/mmh3-prompt-runtime-context.txt` remains the canonical H3 prompt reference default. `docs/storyboard-director-context.txt` remains the Storyboard Director default.
 - `config.json.llm_guidance` contains only sparse text overrides, validated against known IDs.
@@ -68,7 +68,7 @@ After the v4 rewrite, the production Classic v3 role and H3 toolkit were restore
 
 ## Studio guidance consolidation — 2026-12-03
 
-Chat composes `studio.chat` with `h3.authoring`; Project Write composes the selected existing profile with `h3.toolkit`, and Scene Write additionally receives `h3.authoring` and the user's playbook. The [consolidation](studio-director-guidance-consolidation.md) restores brief creative conversation versus requested complete authoring, locates the seven creative criteria within Overview development, consolidates directorial judgment, and recovers compression guidance. The shared H3 reference is explicitly scoped to Scene authoring. Request paths, schemas, saving, module IDs and saved override precedence remain intact. Historical experimental packages are unchanged; the rejected December 3 bundle is not used at runtime. These defaults reach only modules without a saved override.
+Chat composes `studio.chat` with `h3.authoring`; Project Write composes the selected existing profile with `h3.toolkit`, and Scene Write additionally receives `h3.authoring` and the user's playbook. The [consolidation](studio-director-guidance-consolidation.md) restores brief creative conversation versus requested complete authoring, locates the seven creative criteria within Overview development, consolidates directorial judgment, and recovers compression guidance. The shared H3 reference is explicitly scoped to Scene authoring. The final reconciliation shares the identical Overview and directorial/development blocks across built-in Chat and Write defaults rather than maintaining paraphrases. Request paths, schemas, saving, module IDs and saved override precedence remain intact. Historical experimental packages are unchanged; the rejected December 3 bundle is not used at runtime. These defaults reach only modules without a saved override.
 
 ## Related AI research
 

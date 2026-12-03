@@ -25,7 +25,7 @@ def test_creative_role_is_concise_and_separate_from_technical_h3_reference(monke
     assert "Empirical observation about lip sync." in reference
     assert "integrated_multimodal_description:" in reference
     assert "[Shot 1]" in reference
-    assert len(system) < 5000
+    assert len(system) < 6500
 
 
 @pytest.mark.parametrize("profile", ["classic", "current", "imaginative", "render"])
@@ -45,7 +45,7 @@ def test_all_profiles_share_core_expertise_without_automatic_event_bias(profile)
     assert "H3 PROMPT AUTHORING REFERENCE" not in system
     assert "integrated_multimodal_description:" not in system
     assert "studio_scenes_draft" not in system
-    assert len(system) < 5000
+    assert len(system) < 6500
 
 
 def test_profiles_have_distinct_stances_but_same_project_scope():
@@ -56,7 +56,7 @@ def test_profiles_have_distinct_stances_but_same_project_scope():
     roles = {item["id"]: guidance(profile=item["id"])["system"] for item in PROFILES}
     assert len(set(roles.values())) == 4
     for role in roles.values():
-        assert "Concept expresses the premise" in role
+        assert '<criterion name="Premise">What the production depicts.</criterion>' in role
         assert "Invariants describe deliberately stable recurring subjects" in role
         assert "individual Scenes carry their own actions" in role
     assert "versatile creative partner" in roles["classic"]
@@ -476,6 +476,22 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
     criteria = root.findall("project_parameters/fields/field[@name='Concept / overview']/criteria/criterion")
     assert [node.get("name") for node in criteria] == [
         "Premise", "Appeal", "Content", "Structure", "Progression", "Pacing", "Consistency and Variation"]
+    from tool.server.studio_guidance_defaults import (
+        PROFILES, _CREATIVE_DEVELOPMENT, _DIRECTORIAL_JUDGMENT, _OVERVIEW_FIELD,
+    )
+    assert root.findtext("creative_development/instruction") == (
+        "Generally develop a precise overall creative vision through the Project Parameters "
+        "before developing individual Scenes. Exercise coherent creative judgment on details the user leaves open."
+    )
+    assert "Prioritize motivated actions" in root.findtext("directorial_judgment")
+    assert "only when explicitly requested" in role
+    assert "substantial, multi-paragraph creative blueprint" in _OVERVIEW_FIELD
+    for block in (_CREATIVE_DEVELOPMENT, _DIRECTORIAL_JUDGMENT, _OVERVIEW_FIELD):
+        assert role.count(block) == 1
+        for profile in PROFILES:
+            for include_prompt_contract in (False, True):
+                written = guidance(profile=profile["id"], include_prompt_contract=include_prompt_contract)
+                assert written["system"].count(block) == 1
     # Collaboration changes must preserve complete independent Scene specs,
     # verbatim dialogue and the established ownership of other Project fields.
     for path in ("scene_definition", "project_parameters/fields/field[@name='Title']",

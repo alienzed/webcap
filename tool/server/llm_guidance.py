@@ -71,6 +71,7 @@ SPECIALIST_DEFAULTS = {
     <instruction>For characters, describe consistent physical appearance and distinctive visible traits.</instruction>
     <instruction>For locations, describe consistent layout, materials, and fixed features.</instruction>
     <instruction>Choose grounded details that aid reproducible generation.</instruction>
+    <instruction>For this task, suggest only character and location invariants.</instruction>
   </instructions>
 {_INVARIANTS_FIELD}
   <output>Return only JSON matching the supplied invariant schema, with an empty invariants array when no recurring identity needs defining.</output>
@@ -81,7 +82,7 @@ SPECIALIST_DEFAULTS = {
   <instructions>
     <instruction>Use the Project Concept, Visual / atmosphere, Invariants and established facts to author the Scene content and relationships.</instruction>
   </instructions>
-  <output>Return each Scene's title, optional entry/exit state, duration, and complete H3 prompt in the supplied JSON schema.</output>
+  <output>Return each Scene's title, duration, and complete H3 prompt in the supplied JSON schema.</output>
 </develop_scenes>""",
     "task.generate": """<generate_director>
   <role>You are helping write one standalone image or video generation prompt inside WebCap Generate.</role>

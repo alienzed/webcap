@@ -369,6 +369,7 @@ function sanitizeFolderState(data) {
     media_filters: {
       text: String(mediaFilters.text || ''),
       missing_captions_only: !!mediaFilters.missing_captions_only,
+      captioned_only: !!mediaFilters.captioned_only,
       reviewed_only: !!mediaFilters.reviewed_only,
       unreviewed_only: !!mediaFilters.unreviewed_only,
       tag_mismatch_only: !!mediaFilters.tag_mismatch_only,
@@ -631,6 +632,7 @@ function snapshotFolderStateFromDom() {
   var mediaFilters = {
     text: String((ui.filterEl && ui.filterEl.value) || ''),
     missing_captions_only: !!(ui.advancedFilterMissingCaptionsEl && ui.advancedFilterMissingCaptionsEl.checked),
+    captioned_only: !!(ui.advancedFilterCaptionedEl && ui.advancedFilterCaptionedEl.checked),
     reviewed_only: !!(ui.advancedFilterReviewedEl && ui.advancedFilterReviewedEl.checked),
     unreviewed_only: !!(ui.advancedFilterUnreviewedEl && ui.advancedFilterUnreviewedEl.checked),
     tag_mismatch_only: !!(ui.advancedFilterUntaggedEl && ui.advancedFilterUntaggedEl.checked),
@@ -743,6 +745,9 @@ function applyFolderStateToDom(folderState) {
   }
   if (ui.advancedFilterMissingCaptionsEl) {
     ui.advancedFilterMissingCaptionsEl.checked = !!(clean.media_filters && clean.media_filters.missing_captions_only);
+  }
+  if (ui.advancedFilterCaptionedEl) {
+    ui.advancedFilterCaptionedEl.checked = !!(clean.media_filters && clean.media_filters.captioned_only);
   }
   if (ui.advancedFilterReviewedEl) {
     ui.advancedFilterReviewedEl.checked = !!(clean.media_filters && clean.media_filters.reviewed_only);

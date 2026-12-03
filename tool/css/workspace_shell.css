@@ -4281,24 +4281,31 @@ html[data-theme="dark"] .app-frame > #console-panel .console-panel-header {
 .director-chat-drawer.studio-director .director-chat-conversation {
   max-width: 1000px;
 }
-.director-studio-contextbar {display: none;}
-.director-chat-drawer.studio-director:not(.studio-revision-mode) .director-studio-contextbar {
+.director-chat-title-row {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 14px 28px 0;
+  gap: 8px;
+  min-width: 0;
+}
+.director-chat-title-row strong {min-width: 0;}
+.director-studio-read-indicator {display: none;}
+.director-chat-drawer.studio-director:not(.studio-revision-mode) .director-studio-read-indicator {
+  display: inline-flex;
+  flex: 0 0 20px;
+  align-items: center;
   color: var(--muted);
-  font-size: 15px;
 }
-.director-chat-drawer.studio-director .director-studio-contextbar button {
-  width: auto;
-  flex: 0 0 auto;
-  min-height: 36px;
-  padding: 6px 14px;
-  font-size: 16px;
-  border-radius: 24px;
+.director-chat-drawer.studio-director .director-studio-read-indicator.has-read {color: var(--accent);}
+.director-studio-read-indicator svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
+.director-studio-read-indicator:not(.has-read) .director-studio-read-check {display: none;}
 .director-chat-drawer.studio-director .director-chat-composer {
   padding: 14px 28px 22px;
 }
@@ -4455,7 +4462,6 @@ html[data-theme="dark"] .app-frame > #console-panel .console-panel-header {
     border-top: 1px solid var(--border);
   }
   .director-chat-drawer.studio-director .studio-director-workbench {padding: 16px;}
-  .director-chat-drawer.studio-director .director-studio-contextbar {padding: 10px 16px 0;}
   .director-chat-drawer.studio-director .director-chat-composer {padding: 12px 16px 16px;}
 }
 

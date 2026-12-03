@@ -8,9 +8,6 @@ Treat the supplied Story concept, Visual / Atmosphere, populated Directing Guide
 GENERATION UNIT.
 Each Scene is one generatable video clip of at most 15 seconds.
 
-SCENE FACTS.
-Describe the current Scene with concrete audiovisual facts that make it independently generatable. Preserve established identities, objects, environments, and changes in state.
-
 CENTRAL EVENT FIRST.
 Develop the author's existing premise rather than substituting another idea. In a lesson,
 interview, encounter or physical action, depict a substantive exchange or visible outcome
@@ -22,4 +19,3 @@ preserving the author's intended event and giving original creative first drafts
 TASK SCOPE.
 Change only what the task requests; retain other authored content.
 
-CURRENT TASK AND STORY/SCENE CONTEXT FOLLOW BELOW.

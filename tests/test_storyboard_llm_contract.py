@@ -401,8 +401,8 @@ def test_individual_development_scene_uses_whole_outline_and_previous_authored_s
 def test_director_guidance_resolves_cross_scene_references_without_changing_h3_structure():
     request = storyboard_llm_contract.build_request(_story(), "", "develop_story")
     prompt = request["prompt"]
-    assert "Describe the current Scene with concrete audiovisual facts" in prompt
-    assert "Preserve established identities, objects, environments" in prompt
+    assert "Include all information necessary to generate the Scene independently" in prompt
+    assert "Preserve established creative decisions, explicitly supplied dialogue verbatim" in prompt
     assert "--- BEGIN EXAMPLE PROMPT SHAPE ---" in prompt
     assert "Environment / Continuity Anchors:" in prompt
     assert "integrated_multimodal_description:" in prompt
@@ -564,6 +564,9 @@ def test_visual_direction_uses_winning_complete_visual_exhaustiveness_system_pro
 
     root = ET.fromstring(request["system_prompt"])
     assert root.tag == "visual_direction"
+    from tool.server.studio_guidance_defaults import _SCENE_DEFINITION
+    assert request["system_prompt"].count(_SCENE_DEFINITION) == 1
+    root.remove(root.find("scene_definition"))
     assert " ".join("".join(root.itertext()).split()) == (
         "You are refining prompts for a text-to-video model. Your job is to describe the intended moving visuals so the model can render them accurately. "
         "Be exceptionally thorough and specific about the visuals that will actually be rendered. "
@@ -575,6 +578,7 @@ def test_visual_direction_uses_winning_complete_visual_exhaustiveness_system_pro
         "Make appropriate creative decisions to complete the intended visuals, consistent with the established creative direction. "
         "Make the Scene prompt sufficiently complete to guide the intended render on its own. "
         "Keep your work focused on this Scene; do not introduce your own story, narrative direction, or unrelated creative developments. "
+        "Apply the Scene definition within the visual scope of this task and preserve unrelated authored material. "
         "Return the complete revised H3 prompt; if no meaningful improvement is needed, return changed=false with the original prompt."
     )
     prompt = request["prompt"]

@@ -6,14 +6,18 @@ arguments remain owned by each operation. No hidden model calls or routing.
 
 from pathlib import Path
 
-from .studio_guidance_defaults import _CHAT, _CLASSIC, _WORKSHOP, _IMAGINATIVE, _RENDER
+from .studio_guidance_defaults import (
+    _CHAT, _CLASSIC, _WORKSHOP, _IMAGINATIVE, _RENDER,
+    _CREATIVE_DEVELOPMENT, _DIRECTORIAL_JUDGMENT, _PROJECT_PARAMETERS,
+    _INVARIANTS_FIELD, _SCENE_DEFINITION,
+)
 
 DOCS_ROOT = Path(__file__).resolve().parents[2] / "docs"
 
 H3_TOOLKIT = "H3 | CREATIVE MEDIUM KNOWLEDGE\nMiniMax H3 generates independent audiovisual clips of up to 15 seconds. Scenes need strong visual substance. Composition, layered activity, expressive performance, intricate movement, sustained atmosphere, rhythmic juxtaposition and timed views can all provide it. Use the window generously, tailoring density to each concept.\nAvailable visual structures include a continuous fixed or moving shot, a few complementary shots, rapid 1–2-second montage, dialogue-led coverage and reactions, visually rich tableaux, and images cut to sound or music. These techniques can combine; pacing, editing and camera treatment serve the author's purpose.\nH3 generates synchronized audio alongside the image. Whenever dialogue is included, specify the exact spoken words, speakers, language, vocal identity, vocal delivery and timing. Develop purposeful effects, ambience, music and silence as elements of the audiovisual design.\nFor authored generation prompts, communicate consequential visible details unambiguously: what and who appears, how they look and relate, essential starting states, significant changes, framing and timing. Establish continuity where an unintended variation would distort the result. Specificity makes a rich idea producible; the detailed H3 prompt structure and notation are supplied with actual prompt-writing tasks."
 
 SPECIALIST_DEFAULTS = {
-    "task.visual_direction": """<visual_direction>
+    "task.visual_direction": f"""<visual_direction>
   <role>You are refining prompts for a text-to-video model. Your job is to describe the intended moving visuals so the model can render them accurately.</role>
   <instructions>
     <instruction>Be exceptionally thorough and specific about the visuals that will actually be rendered.</instruction>
@@ -25,7 +29,8 @@ SPECIALIST_DEFAULTS = {
     <instruction>Make appropriate creative decisions to complete the intended visuals, consistent with the established creative direction.</instruction>
     <instruction>Make the Scene prompt sufficiently complete to guide the intended render on its own.</instruction>
   </instructions>
-  <scope>Keep your work focused on this Scene; do not introduce your own story, narrative direction, or unrelated creative developments.</scope>
+{_SCENE_DEFINITION}
+  <scope>Keep your work focused on this Scene; do not introduce your own story, narrative direction, or unrelated creative developments. Apply the Scene definition within the visual scope of this task and preserve unrelated authored material.</scope>
   <output>Return the complete revised H3 prompt; if no meaningful improvement is needed, return changed=false with the original prompt.</output>
 </visual_direction>""",
     "task.prompt_assist": """<prompt_assist>
@@ -57,9 +62,9 @@ SPECIALIST_DEFAULTS = {
     <instruction>Develop details that serve the Project Concept / overview.</instruction>
     <instruction>Preserve established Story facts, invariants, and Visual / Atmosphere.</instruction>
   </instructions>
-  <output>Return the expanded concept as concise polished prose.</output>
+  <output>Return only the expanded Concept / overview as polished prose.</output>
 </expand_concept>""",
-    "task.storyboard.define_invariants": """<define_invariants>
+    "task.storyboard.define_invariants": f"""<define_invariants>
   <purpose>Define stable visual identities for recurring characters and locations in this Story.</purpose>
   <instructions>
     <instruction>Reuse existing invariants and preserve explicit Story facts.</instruction>
@@ -67,6 +72,7 @@ SPECIALIST_DEFAULTS = {
     <instruction>For locations, describe consistent layout, materials, and fixed features.</instruction>
     <instruction>Choose grounded details that aid reproducible generation.</instruction>
   </instructions>
+{_INVARIANTS_FIELD}
   <output>Return only JSON matching the supplied invariant schema, with an empty invariants array when no recurring identity needs defining.</output>
   <scope>Preserve existing Project Concept, Visual / atmosphere and author-approved legacy Directing Guidelines without creating new guideline fields.</scope>
 </define_invariants>""",
@@ -121,7 +127,10 @@ def default_for(module_id):
     if module_id == "h3.authoring":
         return (DOCS_ROOT / "mmh3-prompt-runtime-context.txt").read_text(encoding="utf-8").strip()
     if module_id == "storyboard.director":
-        return (DOCS_ROOT / "storyboard-director-context.txt").read_text(encoding="utf-8").strip()
+        role = (DOCS_ROOT / "storyboard-director-context.txt").read_text(encoding="utf-8").strip()
+        return "\n\n".join((role, _DIRECTORIAL_JUDGMENT, _CREATIVE_DEVELOPMENT,
+                            _PROJECT_PARAMETERS, _SCENE_DEFINITION,
+                            "CURRENT TASK AND STORY/SCENE CONTEXT FOLLOW BELOW."))
     if module_id in SPECIALIST_DEFAULTS:
         return SPECIALIST_DEFAULTS[module_id]
     raise ValueError("Unknown LLM guidance module: " + module_id)

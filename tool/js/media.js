@@ -352,6 +352,7 @@ function getFilteredMediaItems(ignoreFocusSet) {
   var textMatchMode = 'all';
   var mediaItems = Array.isArray(state.items) ? state.items.slice() : [];
   var missingCaptionsOnly = !!(ui.advancedFilterMissingCaptionsEl && ui.advancedFilterMissingCaptionsEl.checked);
+  var captionedOnly = !!(ui.advancedFilterCaptionedEl && ui.advancedFilterCaptionedEl.checked);
   var reviewedOnly = !!(ui.advancedFilterReviewedEl && ui.advancedFilterReviewedEl.checked);
   var unreviewedOnly = !!(ui.advancedFilterUnreviewedEl && ui.advancedFilterUnreviewedEl.checked);
   var tagMismatchOnly = !!(ui.advancedFilterUntaggedEl && ui.advancedFilterUntaggedEl.checked);
@@ -368,6 +369,9 @@ function getFilteredMediaItems(ignoreFocusSet) {
   // Cheap state filters shrink the set before caption/tag matching.
   if (missingCaptionsOnly) {
     mediaItems = mediaItems.filter(function (item) { return !item.hasCaption; });
+  }
+  if (captionedOnly) {
+    mediaItems = mediaItems.filter(function (item) { return !!item.hasCaption; });
   }
   if (reviewedOnly) {
     mediaItems = mediaItems.filter(function (item) { return !!(state.reviewedSet && state.reviewedSet.has(item.key)); });
@@ -421,6 +425,7 @@ function hasAnyActiveMediaFilter() {
   var q = (ui.filterEl && ui.filterEl.value) ? String(ui.filterEl.value).trim() : '';
   if (q) return true;
   if (ui.advancedFilterMissingCaptionsEl && ui.advancedFilterMissingCaptionsEl.checked) return true;
+  if (ui.advancedFilterCaptionedEl && ui.advancedFilterCaptionedEl.checked) return true;
   if (ui.advancedFilterReviewedEl && ui.advancedFilterReviewedEl.checked) return true;
   if (ui.advancedFilterUnreviewedEl && ui.advancedFilterUnreviewedEl.checked) return true;
   if (ui.advancedFilterUntaggedEl && ui.advancedFilterUntaggedEl.checked) return true;

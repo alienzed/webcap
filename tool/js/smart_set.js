@@ -21,6 +21,7 @@ function buildSuperSetCriteriaFromDom() {
     source_folder: String(state.folder || ''),
     filter_text: String((ui.filterEl && ui.filterEl.value) || '').trim(),
     missing_captions_only: !!(ui.advancedFilterMissingCaptionsEl && ui.advancedFilterMissingCaptionsEl.checked),
+    captioned_only: !!(ui.advancedFilterCaptionedEl && ui.advancedFilterCaptionedEl.checked),
     reviewed_only: !!(ui.advancedFilterReviewedEl && ui.advancedFilterReviewedEl.checked),
     unreviewed_only: !!(ui.advancedFilterUnreviewedEl && ui.advancedFilterUnreviewedEl.checked),
     tag_mismatch_only: !!(ui.advancedFilterUntaggedEl && ui.advancedFilterUntaggedEl.checked),

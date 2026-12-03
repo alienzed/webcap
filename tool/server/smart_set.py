@@ -478,6 +478,7 @@ def _collect_superset_matches(criteria: dict) -> list[dict]:
     if text_match_mode not in ("all", "any"):
         text_match_mode = "all"
     missing_captions_only = bool(criteria.get("missing_captions_only"))
+    captioned_only = bool(criteria.get("captioned_only"))
     reviewed_only = bool(criteria.get("reviewed_only"))
     unreviewed_only = bool(criteria.get("unreviewed_only"))
     tag_mismatch_only = bool(criteria.get("tag_mismatch_only") or criteria.get("untagged_only"))
@@ -539,6 +540,8 @@ def _collect_superset_matches(criteria: dict) -> list[dict]:
             if not _matches_filter_query(match, query, text_match_mode):
                 continue
             if missing_captions_only and has_caption:
+                continue
+            if captioned_only and not has_caption:
                 continue
             if reviewed_only and not reviewed:
                 continue

@@ -258,6 +258,7 @@ function openAdvancedFilterHelpInPreview() {
     '<h4 style="margin:12px 0 6px 0;font-size:14px;">Checkbox Filters</h4>' +
     '<ul style="margin:0 0 8px 18px;padding:0;">' +
     '<li style="margin:0 0 6px 0;"><strong>Captionless</strong>: items without captions.</li>' +
+    '<li style="margin:0 0 6px 0;"><strong>Captioned</strong>: items with captions.</li>' +
     '<li style="margin:0 0 6px 0;"><strong>Reviewed</strong>: items marked reviewed.</li>' +
     '<li style="margin:0 0 6px 0;"><strong>Unreviewed</strong>: items not marked reviewed yet.</li>' +
     '<li style="margin:0 0 6px 0;"><strong>Invalid AR</strong>: items with unsupported aspect buckets.</li>' +
@@ -297,6 +298,7 @@ function openSuperSetHelpInPreview() {
 function clearCaptionFilterInputs() {
   if (ui.filterEl) ui.filterEl.value = '';
   if (ui.advancedFilterMissingCaptionsEl) ui.advancedFilterMissingCaptionsEl.checked = false;
+  if (ui.advancedFilterCaptionedEl) ui.advancedFilterCaptionedEl.checked = false;
   if (ui.advancedFilterReviewedEl) ui.advancedFilterReviewedEl.checked = false;
   if (ui.advancedFilterUnreviewedEl) ui.advancedFilterUnreviewedEl.checked = false;
   if (ui.advancedFilterUntaggedEl) ui.advancedFilterUntaggedEl.checked = false;
@@ -591,6 +593,9 @@ if (ui.filterEl) {
 }
 if (ui.advancedFilterMissingCaptionsEl) {
   ui.advancedFilterMissingCaptionsEl.addEventListener('change', handleMediaFilterChanged);
+}
+if (ui.advancedFilterCaptionedEl) {
+  ui.advancedFilterCaptionedEl.addEventListener('change', handleMediaFilterChanged);
 }
 if (ui.advancedFilterReviewedEl) {
   ui.advancedFilterReviewedEl.addEventListener('change', handleMediaFilterChanged);

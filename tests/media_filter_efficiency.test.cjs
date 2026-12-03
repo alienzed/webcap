@@ -26,6 +26,7 @@ function fixture() {
   const ui = {
     filterEl: {value: ''},
     advancedFilterMissingCaptionsEl: {checked: false},
+    advancedFilterCaptionedEl: {checked: false},
     advancedFilterReviewedEl: {checked: false},
     advancedFilterUnreviewedEl: {checked: false},
     advancedFilterUntaggedEl: {checked: false},
@@ -55,9 +56,10 @@ function fixture() {
   };
 }
 
-test('captionless, review state, stars, flags, mismatch, and invalid aspect filters retain results', () => {
+test('captionless, captioned, review state, stars, flags, mismatch, and invalid aspect filters retain results', () => {
   const cases = [
     ['advancedFilterMissingCaptionsEl', ['b']],
+    ['advancedFilterCaptionedEl', ['a', 'c', 'd']],
     ['advancedFilterReviewedEl', ['a', 'd']],
     ['advancedFilterUnreviewedEl', ['b', 'c']],
     ['advancedFilterUntaggedEl', ['b', 'c']],
@@ -78,6 +80,15 @@ test('captionless, review state, stars, flags, mismatch, and invalid aspect filt
   assert.deepEqual(f.keys(), ['c'], 'blue flag');
   f.setFlags(['no_flag']);
   assert.deepEqual(f.keys(), ['b'], 'no flag');
+});
+
+test('Captioned composes with other filters using existing AND semantics', () => {
+  const f = fixture();
+  f.ui.advancedFilterCaptionedEl.checked = true;
+  f.ui.advancedFilterUnreviewedEl.checked = true;
+  assert.deepEqual(f.keys(), ['c']);
+  f.ui.advancedFilterMissingCaptionsEl.checked = true;
+  assert.deepEqual(f.keys(), []);
 });
 
 test('search preserves caption, filename, tag, scoped-term, negative, boundary and AND semantics', () => {

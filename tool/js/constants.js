@@ -91,6 +91,7 @@ ui = {
   advancedFilterPanel: document.getElementById('advanced-filter-panel'),
   advancedFilterInfoBtn: document.getElementById('advanced-filter-info-btn'),
   advancedFilterMissingCaptionsEl: document.getElementById('advanced-filter-missing-captions'),
+  advancedFilterCaptionedEl: document.getElementById('advanced-filter-captioned'),
   advancedFilterReviewedEl: document.getElementById('advanced-filter-reviewed'),
   advancedFilterUnreviewedEl: document.getElementById('advanced-filter-unreviewed'),
   advancedFilterStarsEl: document.getElementById('advanced-filter-stars'),

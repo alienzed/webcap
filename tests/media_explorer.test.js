@@ -879,6 +879,105 @@ test('Inspector provides owned media Copy to Set and tag actions', async () => {
   assert.ok(labels.includes('Add to collection…'));
 });
 
+test('Inspector groups provenance, utilities, management, content and technical data for an exact Storyboard Take', async () => {
+  const f = fixture();
+  const calls = [];
+  f.window.openStoryboardActivity = target => calls.push(JSON.parse(JSON.stringify(target)));
+  f.window.openMediaExplorerActivity();
+  const item = {...media('take','video'),source:'storyboard',storageId:'story-a',
+    fileName:'take.mp4',contextLabel:'Story / Scene A',selectedTake:true,
+    uses:[{source:'storyboard',storageId:'scene-a',takeId:'take-a',role:'take-a',label:'Scene A'}],
+    prompt:'A prompt',workflow:'h3',seed:123,loras:[{name:'lora-a',strength:0.9}],
+    resolution:'736 × 1120',duration:15,fileSize:6291456,tags:['keeper']};
+  await f.settle(f.pending[0],[item]);
+  f.nodes['media-explorer-grid'].children[0].click();
+  const host=f.nodes['media-explorer-inspector-body'];
+  const provenance=host.querySelector('.media-explorer-provenance');
+  const management=host.querySelector('.media-explorer-inspector-management');
+  const utilities=host.querySelector('.media-explorer-inspector-utilities');
+  const technical=host.querySelector('.media-explorer-technical');
+  const facts=host.querySelector('.media-explorer-facts');
+  const labels=element=>element.querySelectorAll('button').map(button=>button.textContent);
+  assert.deepEqual(labels(provenance),['Manage in Storyboard','Show media from this Storyboard']);
+  provenance.querySelector('button').click();
+  assert.deepEqual(calls,[{storyId:'story-a',sceneId:'scene-a',takeId:'take-a'}]);
+  assert.deepEqual(labels(management),['Copy to Set','Edit tags…','Add to collection…']);
+  assert.deepEqual(labels(utilities),['View full size']);
+  assert.equal(utilities.querySelector('a').download,'take.mp4');
+  assert.equal(technical.open,false);
+  assert.ok(technical.querySelectorAll('dd').some(node=>node.textContent==='lora-a × 0.9'));
+  assert.ok(facts.querySelectorAll('dd').some(node=>node.textContent==='736 × 1120 · 0:15 · 6.0 MB'));
+  assert.deepEqual(labels(host.querySelector('.media-explorer-content-tags')),['keeper']);
+  assert.equal(host.querySelector('.media-explorer-inspector-content').querySelector('details').open,true);
+  assert.ok(host.children.indexOf(provenance)<host.children.indexOf(management));
+  assert.ok(host.children.indexOf(management)<host.children.indexOf(technical));
+  technical.open=true;
+  f.nodes['media-explorer-grid'].children[0].click();
+  assert.equal(host.querySelector('.media-explorer-technical'),technical);
+  assert.equal(technical.open,true);
+  assert.equal(host.querySelector('.media-explorer-provenance'),provenance);
+  const firstLink=provenance.querySelector('button');
+  f.nodes['media-explorer-refresh'].click();
+  await f.settle(f.pending.at(-1),[{...item}]);
+  assert.equal(provenance.querySelector('button'),firstLink,'unchanged provenance keeps its DOM identity');
+  const addedUse={source:'storyboard',storageId:'scene-b',takeId:'take-b',role:'take-b',label:'Scene B'};
+  f.nodes['media-explorer-refresh'].click();
+  await f.settle(f.pending.at(-1),[{...item,uses:[...item.uses,addedUse]}]);
+  assert.equal(host.querySelector('.media-explorer-provenance'),provenance);
+  assert.equal(host.querySelector('.media-explorer-technical'),technical);
+  assert.equal(technical.open,true);
+  assert.deepEqual(labels(provenance),['Scene A · take-a','Scene B · take-b','Show media from this Storyboard']);
+  provenance.querySelectorAll('button')[1].click();
+  assert.deepEqual(calls.at(-1),{storyId:'story-a',sceneId:'scene-b',takeId:'take-b'});
+});
+
+test('Inspector keeps all exact owner links for shared Storyboard media', async () => {
+  const f=fixture(), calls=[];
+  f.window.openStoryboardActivity=target=>calls.push(JSON.parse(JSON.stringify(target)));
+  f.window.openMediaExplorerActivity();
+  await f.settle(f.pending[0],[{...media('shared'),source:'storyboard',storageId:'story',
+    uses:[{source:'storyboard',storageId:'one',takeId:'take-one',role:'take-one',label:'Scene One'},
+      {source:'storyboard',storageId:'two',takeId:'take-two',role:'take-two',label:'Scene Two'},
+      {source:'storyboard',storageId:'one',takeId:'take-one',role:'take-one',label:'Scene One'}]}]);
+  f.nodes['media-explorer-grid'].children[0].click();
+  const p=f.nodes['media-explorer-inspector-body'].querySelector('.media-explorer-provenance');
+  const links=p.querySelectorAll('button');
+  assert.equal(p.querySelector('.media-explorer-provenance-label').textContent,'Choose owning scene · 2');
+  assert.deepEqual(links.map(b=>b.textContent),['Scene One · take-one','Scene Two · take-two','Show media from this Storyboard']);
+  links[0].click(); links[1].click();
+  assert.deepEqual(calls,[{storyId:'story',sceneId:'one',takeId:'take-one'},{storyId:'story',sceneId:'two',takeId:'take-two'}]);
+});
+
+test('Inspector uses the same provenance location for Generate, Test, Campaign and external media', async () => {
+  const f=fixture(), calls=[];
+  f.window.openGenerateActivity=target=>calls.push(JSON.parse(JSON.stringify(target)));
+  f.window.openTestBenchActivity=target=>calls.push(JSON.parse(JSON.stringify(target)));
+  f.window.openMediaExplorerActivity();
+  const items=[
+    {...media('gen'),storageId:'generation',rating:3,tags:[]},
+    {...media('test'),source:'test',ownerFolder:'sets/a',storageId:'session',model:'h3',uses:[{source:'test',storageId:'session',role:'test result'}],rating:2},
+    {...media('epoch'),source:'epoch',ownerFolder:'sets/a',storageId:'campaign',model:'h3',uses:[{source:'epoch',storageId:'campaign',role:'Campaign'}]},
+    {...media('ref'),role:'reference',storageId:'generation',uses:[{source:'generate',storageId:'generation',role:'image'}]},
+    {...media('file'),source:'external',relativePath:'folder/file.png'}
+  ];
+  await f.settle(f.pending[0],items);
+  const host=f.nodes['media-explorer-inspector-body'];
+  const expected=['Open in Generate','Open Test session','Open Campaign','generation · image','Show in file browser'];
+  items.forEach((item,index)=>{
+    f.nodes['media-explorer-grid'].children[index].click();
+    const p=host.querySelector('.media-explorer-provenance');
+    assert.equal(p.querySelector('button').textContent,expected[index]);
+    if (index<4) p.querySelector('button').click();
+    if(index<3) assert.equal(p.querySelectorAll('button').length,2);
+    if(index===0) {
+      assert.ok(host.querySelector('.media-explorer-rating'));
+      assert.deepEqual(host.querySelector('.media-explorer-danger-actions').querySelectorAll('button').map(b=>b.textContent),['Move to Trash','Delete generation']);
+    }
+    if(index===1) assert.ok(host.querySelector('.media-explorer-rating'));
+  });
+  assert.deepEqual(calls,[{storageId:'generation'},{folder:'sets/a',sessionId:'session',modelId:'h3'},{folder:'sets/a',campaignId:'campaign',modelId:'h3'},{storageId:'generation'}]);
+});
+
 test('collection choice reuses existing view tag instead of creating another view', async () => {
   const f=fixture();
   f.window.openMediaExplorerActivity();

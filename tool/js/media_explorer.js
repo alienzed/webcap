@@ -761,7 +761,7 @@
           folder:item.ownerFolder,campaignId:use.storageId,modelId:item.model || ''
         });};
       }
-      if (run) links.push({label:label+' · '+(use.role || use.source),run:run});
+      if (run) links.push({key:key,label:label+' · '+(use.role || use.source),run:run});
     });
     return links;
   }
@@ -838,38 +838,46 @@
       showContextMenu(box.left,box.bottom,options);
     }).catch(report);
   }
+  function ownerNavigation(item) {
+    if (item.source === 'generate' && item.storageId) {
+      return {key:['generate',item.storageId,''].join(':'),label:'Open in Generate',run:function () {
+        window.openGenerateActivity({storageId:item.storageId});
+      }};
+    }
+    if (item.source === 'test' && item.ownerFolder && item.storageId) {
+      return {key:['test',item.storageId,''].join(':'),label:'Open Test session',run:function () {
+        window.openTestBenchActivity({folder:item.ownerFolder,sessionId:item.storageId,
+          modelId:item.model || ''});
+      }};
+    }
+    if (item.source === 'epoch' && item.ownerFolder && item.storageId) {
+      return {key:['epoch',item.storageId,''].join(':'),label:'Open Campaign',run:function () {
+        window.openTestBenchActivity({folder:item.ownerFolder,campaignId:item.storageId,
+          modelId:item.model || ''});
+      }};
+    }
+    if (item.source === 'storyboard' && item.storageId && (item.uses || []).length === 1) {
+      var use=item.uses[0];
+      return {key:['storyboard',use.storageId,use.takeId || ''].join(':'),label:'Manage in Storyboard',run:function () {
+        window.openStoryboardActivity({storyId:item.storageId,sceneId:use.storageId,
+          takeId:use.takeId || ''});
+      }};
+    }
+    if (item.source === 'external') {
+      return {label:'Show in file browser',run:function () {
+        externalAction('reveal',{path:externalPath,file:item.relativePath});
+      }};
+    }
+    return null;
+  }
   function itemActions(item) {
     var current = function () { return items.findIndex(function (candidate) {return candidate.id===item.id;}); };
     var actions = [
       {label:'View full size',run:function () {openLoupe(current());}},
       {label:'Show details',run:function () {selectItem(current());}}
     ];
-    if (item.source === 'generate' && item.storageId) {
-      actions.push({label:'Open in Generate',run:function () {
-        window.openGenerateActivity({storageId:item.storageId});
-      }});
-    } else if (item.source === 'test' && item.ownerFolder && item.storageId) {
-      actions.push({label:'Open Test session',run:function () {
-        window.openTestBenchActivity({folder:item.ownerFolder,sessionId:item.storageId,
-          modelId:item.model || ''});
-      }});
-    } else if (item.source === 'epoch' && item.ownerFolder && item.storageId) {
-      actions.push({label:'Open Campaign',run:function () {
-        window.openTestBenchActivity({folder:item.ownerFolder,campaignId:item.storageId,
-          modelId:item.model || ''});
-      }});
-    } else if (item.source === 'storyboard' && item.storageId &&
-               (item.uses || []).length === 1) {
-      actions.push({label:'Manage in Storyboard',run:function () {
-        var use=item.uses[0];
-        window.openStoryboardActivity({storyId:item.storageId,sceneId:use.storageId,
-          takeId:use.takeId || ''});
-      }});
-    } else if (item.source === 'external') {
-      actions.push({label:'Show in file browser',run:function () {
-        externalAction('reveal',{path:externalPath,file:item.relativePath});
-      }});
-    }
+    var ownerAction = ownerNavigation(item);
+    if (ownerAction) actions.push(ownerAction);
     var provenanceActions = provenanceLinks(item);
     if (provenanceActions.length) {
       actions.push({label:'Used by · '+provenanceActions.length,children:provenanceActions});
@@ -1299,18 +1307,24 @@
     if (value == null) return '';
     return value >= 1048576 ? (value / 1048576).toFixed(1) + ' MB' : Math.ceil(value / 1024) + ' KB';
   }
-  function renderDetails(item, dl) {
+  function renderMediaFacts(item, dl) {
     dl.replaceChildren();
     var facts = mediaFacts.get(item.id) || {};
     detail('Roles', (item.roles || [item.role]).map(function (role) { return roleNames[role] || role; }).join(' · '), dl);
     if (item.source === 'storyboard' && item.selectedTake) detail('Storyboard', 'Selected Take', dl);
-    detail('Producer', sourceNames[item.source], dl); detail('Model', item.model, dl);
+    var dimensions = facts.resolution || (item.metadata && item.metadata.resolution) || item.resolution;
+    var length = item.mediaKind === 'video' ? duration(Number.isFinite(facts.duration) ? facts.duration : (item.metadata && item.metadata.duration != null ? item.metadata.duration : item.duration)) : '';
+    detail('Media', [dimensions, length, bytes(item.fileSize)].filter(Boolean).join(' · '), dl);
+  }
+  function renderDetails(item, host) {
+    renderMediaFacts(item, host.querySelector('.media-explorer-facts'));
+    var dl = host.querySelector('.media-explorer-detail');
+    dl.replaceChildren();
+    detail('Model', item.model, dl);
     detail('Workflow', item.workflow, dl);
-    detail('Set', item.ownerFolder, dl);
-    detail('Path', item.relativePath, dl);
-    detail('Dimensions', facts.resolution || (item.metadata && item.metadata.resolution) || item.resolution, dl);
     if (item.metadata && item.metadata.resolution) { var wh = item.metadata.resolution.split('x').map(Number); detail('Megapixels', (wh[0] * wh[1] / 1000000).toFixed(2) + ' MP', dl); }
-    if (item.mediaKind === 'video') detail('Duration', duration(Number.isFinite(facts.duration) ? facts.duration : (item.metadata && item.metadata.duration != null ? item.metadata.duration : item.duration)), dl);
+    detail('Set', item.ownerFolder, dl);
+    if (item.source !== 'external') detail('Path', item.relativePath, dl);
     if (item.metadata && item.metadata.quality && item.metadata.quality.version === 1 &&
         item.metadata.quality.method === 'multiscale-detail') {
       var quality = item.metadata.quality;
@@ -1324,9 +1338,13 @@
         }).join(' · '), dl);
       }
     }
-    detail('File size', bytes(item.fileSize), dl);
     detail('Seed', item.seed, dl); detail('Epoch', item.epoch, dl);
     if (item.rating !== null) detail('Rating', item.rating ? item.rating + ' / 5' : 'Unrated', dl);
+    detail('Date', item.createdAt ? new Date(item.createdAt).toLocaleString() : '', dl);
+    detail('LoRAs', (item.loras || []).map(function (lora) { return lora.name + (lora.strength != null ? ' × ' + lora.strength : ''); }).join(', '), dl);
+    host.querySelector('.media-explorer-technical').classList.toggle('hidden', !dl.children.length);
+    dl = host.querySelector('.media-explorer-content-tags');
+    dl.replaceChildren();
     if (item.tags && item.tags.length) {
       var term=document.createElement('dt');text(term,'Tags');dl.appendChild(term);
       var tags=document.createElement('dd');tags.className='media-explorer-tag-links';
@@ -1340,8 +1358,6 @@
       });
       dl.appendChild(tags);
     }
-    detail('Date', item.createdAt ? new Date(item.createdAt).toLocaleString() : '', dl);
-    detail('LoRAs', (item.loras || []).map(function (lora) { return lora.name + (lora.strength != null ? ' × ' + lora.strength : ''); }).join(', '), dl);
   }
   function mediaElement(item, controls) {
     var media = document.createElement(item.mediaKind === 'video' ? 'video' : 'img');
@@ -1352,7 +1368,8 @@
       var width = media.videoWidth || media.naturalWidth, height = media.videoHeight || media.naturalHeight;
       mediaFacts.set(item.id, {resolution: width && height ? width + ' × ' + height : '', duration: media.duration});
       if (visible && items[active] && items[active].id === item.id) {
-        renderDetails(items[active], el('media-explorer-inspector-body').querySelector('.media-explorer-detail'));
+        var host = el('media-explorer-inspector-body');
+        if (host.dataset.id === item.id) renderMediaFacts(items[active], host.querySelector('.media-explorer-facts'));
       }
       if (!controls && item.mediaKind === 'video') text(media.parentElement.querySelector('.media-explorer-card-badge'), badgeText(item));
     });
@@ -1389,6 +1406,53 @@
       card.querySelector('.media-explorer-card-check').checked = selected.has(items[i].id);
     });
   }
+  function renderProvenance(item, provenance) {
+    var signature = JSON.stringify([item.source, item.storageId, item.role, item.ownerFolder,
+      item.model, item.relativePath, item.contextLabel, item.uses]);
+    if (provenance.dataset.signature === signature) return;
+    provenance.dataset.signature = signature;
+    provenance.replaceChildren();
+    var sourceLabel = document.createElement('div'); sourceLabel.className = 'media-explorer-provenance-source';
+    text(sourceLabel, (item.source === 'external' ? 'Location · ' : 'Owned by · ') + (sourceNames[item.source] || item.source));
+    var context = document.createElement('div'); context.className = 'media-explorer-provenance-context';
+    text(context, item.source === 'external' ? item.relativePath : (item.contextLabel || item.storageId));
+    provenance.appendChild(sourceLabel); provenance.appendChild(context);
+    function appendSourceLink(link) {
+      var button = document.createElement('button');
+      button.type = 'button'; button.className = 'media-explorer-use-link';
+      text(button, link.label); button.addEventListener('click', link.run);
+      provenance.appendChild(button);
+    }
+    var links = provenanceLinks(item);
+    var ownerAction = ownerNavigation(item);
+    if (ownerAction && !(item.source === 'generate' && item.role === 'reference' && links.length)) {
+      appendSourceLink(ownerAction);
+      links = links.filter(function (link) { return link.key !== ownerAction.key; });
+    }
+    if (links.length) {
+      var useLabel = document.createElement('div'); useLabel.className = 'media-explorer-provenance-label';
+      text(useLabel, item.source === 'storyboard' && !ownerAction ? 'Choose owning scene · ' + links.length : 'Used by · ' + links.length);
+      provenance.appendChild(useLabel);
+      links.forEach(appendSourceLink);
+    }
+    if (item.storageId) {
+      var related = document.createElement('button');
+      related.type = 'button';
+      related.className = 'media-explorer-use-link media-explorer-related-link';
+      text(related, 'Show media from this ' + (sourceNames[item.source] || 'source'));
+      related.addEventListener('click', function () {
+        owner = item.storageId; source = item.source; role = ''; artifact = '';
+        el('media-explorer-search').value = '';
+        facetIds.forEach(function (id) { el('media-explorer-' + id).value = ''; });
+        el('media-explorer-storyboard-type').value = '';
+        sourceButtons.forEach(function (button) {
+          button.classList.toggle('active', button.dataset.mediaSource === source);
+        });
+        load(true);
+      });
+      provenance.appendChild(related);
+    }
+  }
   function selectItem(index) {
     active = index;
     syncSideListSelection();
@@ -1401,7 +1465,8 @@
     });
     var inspector = el('media-explorer-inspector'), host = el('media-explorer-inspector-body');
     if (items[index] && host.dataset.id === items[index].id && !inspector.classList.contains('hidden')) {
-      renderDetails(items[index], host.querySelector('.media-explorer-detail'));
+      renderDetails(items[index], host);
+      renderProvenance(items[index], host.querySelector('.media-explorer-provenance'));
       host.querySelectorAll('.media-explorer-rating button').forEach(function (button, score) {
         button.setAttribute('aria-pressed', Number(items[index].rating || 0) === score ? 'true' : 'false');
       });
@@ -1413,55 +1478,37 @@
     var item = items[index];
     text(el('media-explorer-inspector-name'), item.fileName);
     el('media-explorer-inspector-name').title = item.fileName;
-    var provenance = document.createElement('div'); provenance.className = 'media-explorer-provenance';
-    text(provenance, item.source === 'external' ? 'External · ' + item.relativePath : 'Owned by · ' + sourceNames[item.source] + ' › ' + (item.contextLabel || item.storageId)); host.appendChild(provenance);
-    var actions = document.createElement('div'); actions.className = 'media-explorer-inspector-actions'; host.appendChild(actions);
-    if (item.storageId) {
-      var related = document.createElement('button');
-      related.type = 'button';
-      related.className = 'review-captions-btn';
-      text(related, 'Show media from this ' + (sourceNames[item.source] || 'source'));
-      related.addEventListener('click', function () {
-        owner = item.storageId; source = item.source; role = ''; artifact = '';
-        el('media-explorer-search').value = '';
-        facetIds.forEach(function (id) { el('media-explorer-' + id).value = ''; });
-        el('media-explorer-storyboard-type').value = '';
-        sourceButtons.forEach(function (button) {
-          button.classList.toggle('active', button.dataset.mediaSource === source);
-        });
-        load(true);
-      });
-      actions.appendChild(related);
-    }
+    var utilities = document.createElement('div'); utilities.className = 'media-explorer-inspector-utilities';
+    host.appendChild(utilities);
+    var facts = document.createElement('dl'); facts.className = 'media-explorer-facts';
+    host.appendChild(facts);
+    var provenance = document.createElement('section'); provenance.className = 'media-explorer-provenance';
+    provenance.setAttribute('aria-label', 'Provenance');
+    renderProvenance(item, provenance);
+    host.appendChild(provenance);
+    var management = document.createElement('section'); management.className = 'media-explorer-inspector-management';
+    var managementTitle = document.createElement('h3'); text(managementTitle, 'Manage media');
+    management.appendChild(managementTitle);
+    var actions = document.createElement('div'); actions.className = 'media-explorer-inspector-actions';
+    management.appendChild(actions);
+    var content = document.createElement('div'); content.className = 'media-explorer-inspector-content';
+    var tags = document.createElement('dl'); tags.className = 'media-explorer-content-tags';
+    content.appendChild(tags);
+    var technical = document.createElement('details'); technical.className = 'media-explorer-inspector-section media-explorer-technical';
+    var technicalTitle = document.createElement('summary'); text(technicalTitle, 'Technical details');
+    technical.appendChild(technicalTitle);
     var dl = document.createElement('dl'); dl.className = 'media-explorer-detail';
-    renderDetails(item, dl);
-    host.appendChild(dl);
+    technical.appendChild(dl);
+    var destructive = document.createElement('div'); destructive.className = 'media-explorer-danger-actions';
     function section(title, value, expanded) {
       if (!value) return;
-      var group = document.createElement('details'), summary = document.createElement('summary'), content = document.createElement('p');
+      var group = document.createElement('details'), summary = document.createElement('summary'), paragraph = document.createElement('p');
       group.className = 'media-explorer-inspector-section'; group.open = !!expanded;
-      text(summary, title); text(content, value); group.appendChild(summary); group.appendChild(content); host.appendChild(group);
+      text(summary, title); text(paragraph, value); group.appendChild(summary); group.appendChild(paragraph); content.appendChild(group);
     }
     section('Prompt', item.prompt, true);
     if (item.sourcePrompt !== item.prompt) section('Original prompt', item.sourcePrompt, false);
     if (item.assessment) section(item.assessment.label + (item.assessment.model ? ' · ' + item.assessment.model : ''), item.assessment.text, false);
-    var uses = Array.from(new Map((item.uses || []).map(function (use) { return [use.source + ':' + use.storageId + ':' + (use.takeId || '') + ':' + use.role, use]; })).values());
-    if (uses.length) {
-      var relationships = document.createElement('details'), relationshipsTitle = document.createElement('summary');
-      relationships.className = 'media-explorer-inspector-section'; relationships.open = true;
-      text(relationshipsTitle, 'Used by · ' + uses.length); relationships.appendChild(relationshipsTitle);
-      provenanceLinks(item).forEach(function (link) {
-        var button=document.createElement('button');
-        button.type='button';button.className='media-explorer-use-link';
-        text(button,link.label);
-        button.addEventListener('click',link.run);
-        relationships.appendChild(button);
-      });
-      host.appendChild(relationships);
-      if (item.source === 'storyboard' && uses.length > 1) {
-        text(relationshipsTitle, 'Choose owning scene · ' + uses.length);
-      }
-    }
     if ((item.source==='test' && item.ownerFolder && item.storageId) ||
         (item.source==='epoch' && item.ownerFolder && item.storageId) ||
         (item.source==='storyboard' && item.storageId)) {
@@ -1475,17 +1522,6 @@
       text(tagOwned,'Edit tags…');
       tagOwned.addEventListener('click',function () {editMediaTags(item);});
       actions.appendChild(tagOwned);
-    }
-    if (item.source==='external' ||
-        (item.source==='generate' && item.role==='generated' && item.storageId) ||
-        (item.source==='test' && item.ownerFolder && item.storageId) ||
-        (item.source==='epoch' && item.ownerFolder && item.storageId) ||
-        (item.source==='storyboard' && item.storageId)) {
-      var collect = document.createElement('button');
-      collect.type='button';collect.className='review-captions-btn';
-      text(collect,'Add to collection…');
-      collect.addEventListener('click',function () {chooseCollection([item]);});
-      actions.appendChild(collect);
     }
     if (item.source === 'generate' && item.role === 'generated' && item.storageId) {
       var copyGenerated = document.createElement('button');
@@ -1545,7 +1581,7 @@
           ratingRow.appendChild(button);
         })(score);
       }
-      actions.appendChild(ratingRow);
+      management.appendChild(ratingRow);
     }
     if (item.source === 'test' && item.ownerFolder && item.storageId && item.fileName) {
       var testRating = document.createElement('div');
@@ -1577,7 +1613,7 @@
               testRating.querySelectorAll('button').forEach(function (node, score) {
                 node.setAttribute('aria-pressed', String(Number(item.rating || 0) === score));
               });
-              renderDetails(item, dl);
+              if (host.dataset.id === item.id) renderDetails(item, host);
               var card = el('media-explorer-grid').children[items.indexOf(item)];
               if (card) text(card.querySelector('.media-explorer-card-sub'), isExternal() ? ((item.metadata && item.metadata.resolution) || 'Metadata unknown') : cardSummary(item));
               if (visible && (curation || el('media-explorer-rating').value || el('media-explorer-sort').value === 'rating')) load(true);
@@ -1588,46 +1624,15 @@
           testRating.appendChild(button);
         })(testScore);
       }
-      host.appendChild(testRating);
-    }
-    if (item.source === 'test' && item.ownerFolder && item.storageId) {
-      var back = document.createElement('button');
-      back.type = 'button';
-      back.className = 'review-captions-btn';
-      text(back, 'Open Test session');
-      back.addEventListener('click', function () {
-        window.openTestBenchActivity({folder: item.ownerFolder, sessionId: item.storageId, modelId: item.model || ''});
-      });
-      actions.appendChild(back);
-    }
-    if (item.source === 'storyboard' && item.storageId) {
-      var storyBtn = document.createElement('button');
-      storyBtn.type = 'button'; storyBtn.className = 'review-captions-btn';
-      text(storyBtn, (item.uses || []).length > 1 ? 'Choose owning scene in Used by' : 'Manage in Storyboard');
-      storyBtn.disabled = (item.uses || []).length !== 1;
-      storyBtn.addEventListener('click', function () {
-        var scene = item.uses && item.uses[0] && item.uses[0].storageId || '';
-        window.openStoryboardActivity({storyId: item.storageId, sceneId: scene, takeId: item.uses && item.uses[0] && item.uses[0].takeId || ''});
-      });
-      actions.appendChild(storyBtn);
-    }
-    if (item.source === 'generate') {
-      var generate = document.createElement('button'); generate.type = 'button'; generate.className = 'review-captions-btn';
-      text(generate, item.role === 'reference' ? 'Open using generation' : 'Open in Generate');
-      generate.addEventListener('click', function () { window.openGenerateActivity({storageId: item.storageId}); }); actions.appendChild(generate);
-    }
-    if (item.source === 'epoch' && item.ownerFolder && item.model) {
-      var epoch = document.createElement('button'); epoch.type = 'button'; epoch.className = 'review-captions-btn';
-      text(epoch, 'Open Campaign'); epoch.addEventListener('click', function () {
-        window.openTestBenchActivity({folder: item.ownerFolder, modelId: item.model, campaignId: item.storageId});
-      }); actions.appendChild(epoch);
+      management.appendChild(testRating);
     }
     if (item.source === 'generate' && item.role === 'generated' && item.storageId) {
       var trashButton = document.createElement('button');
       trashButton.type = 'button'; trashButton.className = 'review-captions-btn';
       text(trashButton, 'Move to Trash');
       trashButton.addEventListener('click', function () { trashGenerations(item); });
-      actions.appendChild(trashButton);
+      trashButton.classList.add('media-explorer-trash-action');
+      destructive.appendChild(trashButton);
     }
     var deletion = null;
     if (item.source === 'generate' && item.role === 'generated' && item.storageId) {
@@ -1659,8 +1664,7 @@
           .then(function () { selected.clear(); active = -1; artifact = ''; selectItem(-1); load(true); })
           .catch(report).finally(function () { deleteButton.disabled = false; });
       });
-      var destructive = document.createElement('div'); destructive.className = 'media-explorer-danger-actions';
-      destructive.appendChild(deleteButton); host.appendChild(destructive);
+      destructive.appendChild(deleteButton);
     }
     if (item.source === 'external') {
       var copy = document.createElement('button'); copy.type = 'button'; copy.className = 'review-captions-btn';
@@ -1685,18 +1689,33 @@
         actions.appendChild(clip);
       }
     }
+    if (item.source==='external' ||
+        (item.source==='generate' && item.role==='generated' && item.storageId) ||
+        (item.source==='test' && item.ownerFolder && item.storageId) ||
+        (item.source==='epoch' && item.ownerFolder && item.storageId) ||
+        (item.source==='storyboard' && item.storageId)) {
+      var collect = document.createElement('button');
+      collect.type='button';collect.className='review-captions-btn';
+      text(collect,'Add to collection…');
+      collect.addEventListener('click',function () {chooseCollection([item]);});
+      actions.appendChild(collect);
+    }
     if (item.mediaUrl) {
       var download = document.createElement('a');
-      download.className = 'review-captions-btn';
+      download.className = 'media-explorer-inspector-utility';
       download.href = item.mediaUrl;
       download.download = item.fileName || 'media';
       download.textContent = 'Download original';
-      actions.appendChild(download);
+      utilities.appendChild(download);
     }
     var open = document.createElement('button'); open.type = 'button';
-    open.className = 'review-captions-btn'; text(open, 'View full size');
-    open.addEventListener('click', function () { openLoupe(); }); actions.appendChild(open);
-    if (typeof related !== 'undefined') actions.appendChild(related);
+    open.className = 'media-explorer-inspector-utility'; text(open, 'View full size');
+    open.addEventListener('click', function () { openLoupe(); }); utilities.prepend(open);
+    if (actions.children.length) host.appendChild(management);
+    host.appendChild(content);
+    host.appendChild(technical);
+    if (destructive.children.length) host.appendChild(destructive);
+    renderDetails(item, host);
     inspector.classList.remove('hidden'); renderMainPreview();
   }
   function openLoupe(index) {

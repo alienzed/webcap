@@ -66,6 +66,10 @@ Automation/live LLM tests may require the author's configured runtime and cannot
 
 After the v4 rewrite, the production Classic v3 role and H3 toolkit were restored verbatim from `c801959ec3c5bb7f1ffa89e9faa671b963a9aac1`, matching the frozen `classic-v3` package in `experiments/studio_guidance/unified_final/packages.json`. The other profile defaults, H3 and Storyboard references, and original Studio delivery (role plus toolkit for Chat and Write, technical reference and playbook for prompt-writing tasks only) were also restored from that commit. The operation-scoped Storyboard lookup and system-message diagnostics from #1102 remain. No new prompt wording or changes to user overrides are introduced. Subsequent refinements should be isolated against this baseline.
 
+## Studio guidance consolidation — 2026-12-03
+
+Chat composes `studio.chat` with `h3.authoring`; Project Write composes the selected existing profile with `h3.toolkit`, and Scene Write additionally receives `h3.authoring` and the user's playbook. The [consolidation](studio-director-guidance-consolidation.md) restores brief creative conversation versus requested complete authoring, locates the seven creative criteria within Overview development, consolidates directorial judgment, and recovers compression guidance. The shared H3 reference is explicitly scoped to Scene authoring. Request paths, schemas, saving, module IDs and saved override precedence remain intact. Historical experimental packages are unchanged; the rejected December 3 bundle is not used at runtime. These defaults reach only modules without a saved override.
+
 ## Related AI research
 
 See the [AI research index](ai-research/README.md) (R01 R02 R03 R04 R06 R07 R08 R10 R14 R18) for candidate publications and future research questions. See [R01 evidence notes](ai-research/R01-prompt-structure.md) for initial findings and limitations on prompt structure and instruction hierarchy. These references do not change the feature contract or establish evidence for its current implementation.

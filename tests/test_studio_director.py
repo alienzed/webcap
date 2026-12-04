@@ -564,3 +564,79 @@ def test_studio_thinking_is_explicit_and_operation_scoped(monkeypatch, operation
     response = server.app.test_client().post("/fs/director/chat", json=data)
     assert response.status_code == 202
     assert captured == ({"thinking": True} if thinking is True and operation.startswith("studio_") and operation != "studio_action_advisor" else {})
+
+
+@pytest.mark.parametrize("operation, fields, enabled, expected", [
+    ("studio_chat", [], True, False),
+    ("studio_project_draft", [], True, False),
+    ("studio_scenes_draft", [], False, False),
+    ("studio_scenes_draft", [], True, True),
+    ("studio_scene_field_draft", ["title"], True, False),
+    ("studio_scene_field_draft", ["durationSeconds"], True, False),
+    ("studio_scene_field_draft", ["prompt"], True, True),
+])
+def test_editorial_opt_in_scope(monkeypatch, operation, fields, enabled, expected):
+    from tool.server import app as server
+    captured = {}
+    def enqueue(client, model, contract, context, label):
+        captured.update(context)
+        return {"jobId": "editorial-test"}
+    monkeypatch.setattr(server, "enqueue_llm", enqueue)
+    response = server.app.test_client().post("/fs/director/chat", json={
+        "model": "test", "operation": operation, "requiredFields": fields,
+        "messages": [{"role": "user", "content": "Write a Scene."}],
+        "editorialPass": enabled, "editorialScene": {"title": "Original", "durationSeconds": 12},
+    })
+    assert response.status_code == 202
+    assert (captured.get("editorialPass") is True) == expected
+
+
+def test_editorial_write_preserves_partial_results_and_metadata(monkeypatch):
+    import json
+    from tool.server import llm_runner
+    calls = []
+    def edit(job_id, model_id, messages, scene, gpu_reserved, thinking):
+        calls.append(scene.copy())
+        if scene["title"] == "Second":
+            return scene["prompt"], {"warning": "Editorial Pass failed"}
+        return "Edited", {"rawResponse": '{"prompt":"Edited"}'}
+    monkeypatch.setattr(llm_runner, "_editorial_prompt", edit)
+    monkeypatch.setattr(llm_runner, "execution_get_job", lambda job: {"status": "running"})
+    source = {"scenes": [
+        {"title": "First", "prompt": "Original", "durationSeconds": 15},
+        {"title": "Second", "prompt": "Retain", "durationSeconds": 12},
+        {"title": "Incomplete", "durationSeconds": 15},
+    ]}
+    original = json.dumps(source)
+    try:
+        result = llm_runner._editorial_write("job", "model",
+            {"operation": "studio_scenes_draft", "messages": []}, {},
+            {"text": original}, False)
+    finally:
+        llm_runner._revision_progress.pop("job", None)
+    assert len(calls) == 2
+    assert result["editorial"]["originalResponse"] == original
+    assert result["editorial"]["scenes"][1]["warning"] == "Editorial Pass failed"
+    source["scenes"][0]["prompt"] = "Edited"
+    assert json.loads(result["text"]) == source
+
+
+def test_editorial_prompt_only_write_uses_saved_duration(monkeypatch):
+    import json
+    from tool.server import llm_runner
+    calls = []
+    def edit(job_id, model_id, messages, scene, gpu_reserved, thinking):
+        calls.append(scene)
+        return "Edited", {"rawResponse": '{"prompt":"Edited"}'}
+    monkeypatch.setattr(llm_runner, "_editorial_prompt", edit)
+    monkeypatch.setattr(llm_runner, "execution_get_job", lambda job: {"status": "running"})
+    try:
+        result = llm_runner._editorial_write("job", "model",
+            {"operation": "studio_scene_field_draft", "messages": [],
+             "response_schema": {"required": ["prompt"]}},
+            {"editorialScene": {"title": "Saved", "durationSeconds": 10}},
+            {"text": '{"prompt":"Original","durationSeconds":15}'}, False)
+    finally:
+        llm_runner._revision_progress.pop("job", None)
+    assert calls == [{"title": "Saved", "prompt": "Original", "durationSeconds": 10}]
+    assert json.loads(result["text"]) == {"prompt": "Edited", "durationSeconds": 15}

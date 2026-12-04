@@ -640,3 +640,29 @@ def test_editorial_prompt_only_write_uses_saved_duration(monkeypatch):
         llm_runner._revision_progress.pop("job", None)
     assert calls == [{"title": "Saved", "prompt": "Original", "durationSeconds": 10}]
     assert json.loads(result["text"]) == {"prompt": "Edited", "durationSeconds": 15}
+
+
+@pytest.mark.parametrize("response", [
+    {"text": "not JSON"},
+    {"text": '{"prompt":""}'},
+    {"text": '{"prompt":"Partial"}', "finishReason": "length"},
+])
+def test_editorial_failure_keeps_authored_prompt(monkeypatch, response):
+    from tool.server import llm_runner, storyboard_llm_runtime, studio_director
+    monkeypatch.setattr(llm_runner, "execution_get_job", lambda job: {"status": "running"})
+    monkeypatch.setattr(studio_director, "editorial_messages", lambda messages, scene: messages)
+    monkeypatch.setattr(storyboard_llm_runtime, "run_freeform_chat", lambda *args, **kwargs: response)
+    prompt, receipt = llm_runner._editorial_prompt(
+        "job", "model", [], {"prompt": "Original"}, False, False)
+    assert prompt == "Original"
+    assert receipt["rawResponse"] == response["text"]
+    assert "warning" in receipt
+
+
+def test_editorial_stopped_job_does_not_call_model(monkeypatch):
+    from tool.server import llm_runner, storyboard_llm_runtime
+    monkeypatch.setattr(llm_runner, "execution_get_job", lambda job: {"status": "stopping"})
+    def unexpected(*args, **kwargs):
+        pytest.fail("Stopped job must not start editorial inference")
+    monkeypatch.setattr(storyboard_llm_runtime, "run_freeform_chat", unexpected)
+    assert llm_runner._editorial_prompt("job", "model", [], {"prompt": "Original"}, False, False) == ("Original", None)

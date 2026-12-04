@@ -666,9 +666,9 @@ def _editorial_prompt(job_id, model_id, messages, scene, gpu_reserved, thinking)
 
     if execution_get_job(job_id).get("status") == "stopping":
         return scene["prompt"], None
-    request = editorial_messages(messages, scene)
     evidence = {"originalPrompt": scene["prompt"]}
     try:
+        request = editorial_messages(messages, scene)
         result = run_freeform_chat(
             model_id, request, gpu_reserved=bool(gpu_reserved), thinking=thinking,
             response_schema={
@@ -706,13 +706,20 @@ def _editorial_write(job_id, model_id, contract, context, result, gpu_reserved):
             break
         if not isinstance(record, dict) or not isinstance(record.get("prompt"), str) or not record["prompt"].strip():
             continue
-        scene = {**context.get("editorialScene", {}), **record}
+        scene = {key: record[key] for key in ("title", "durationSeconds", "prompt") if key in record}
         # The initial Project Scene brief and selected field scope own metadata.
         if contract["operation"] == "studio_scene_field_draft":
             required = contract["response_schema"]["required"]
+            baseline = context.get("editorialScene", {})
             for key in ("title", "durationSeconds"):
-                if key not in required and key in context.get("editorialScene", {}):
-                    scene[key] = context["editorialScene"][key]
+                value = scene.get(key)
+                usable = (isinstance(value, str) if key == "title" else
+                          isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0)
+                if (key not in required or not usable) and key in baseline:
+                    scene[key] = baseline[key]
+        duration = scene.get("durationSeconds")
+        if not isinstance(duration, (int, float)) or isinstance(duration, bool) or not 0 < duration < float("inf"):
+            continue
         with _revision_progress_lock:
             _revision_progress[job_id] = {"phase": "Editorial Pass", "completed": index, "total": len(records)}
         record["prompt"], receipt = _editorial_prompt(
@@ -1027,7 +1034,10 @@ def _execute_claimed(job_id, gpu_reserved):
                                 editorial_warnings.append({"sceneId": scene_id, "title": scene.get("title") or scene_id,
                                                            "warning": receipt["warning"]})
                             if corrected != candidate:
-                                result = {**result, "data": {**data, "prompt": corrected, "changed": True}}
+                                revised_data = {**data, "prompt": corrected, "changed": True}
+                                if data.get("changed") is False:
+                                    revised_data.pop("durationSeconds", None)
+                                result = {**result, "data": revised_data}
                     with _enqueue_lock:
                         if execution_get_job(job_id).get("status") == "stopping":
                             return execution_finish_job_transient(job_id, status="stopped",

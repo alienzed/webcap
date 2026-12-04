@@ -1343,7 +1343,8 @@
       var checking = operation === 'check_coherence_sequence';
       var label = developing ? 'developed' : checking ? 'checked' : 'revised';
       var verb = developing ? 'developing' : checking ? 'checking' : 'revising';
-      if (progress.phase === 'Applying Scenes') phase.textContent = 'Director is applying developed Scenes…';
+      if (progress.phase === 'Editorial Pass') phase.textContent = 'Editorial Pass · Scene ' + (completed + 1) + ' of ' + total + '…';
+      else if (progress.phase === 'Applying Scenes') phase.textContent = 'Director is applying developed Scenes…';
       else if (progress.phase === 'Queuing fresh Takes') phase.textContent = 'Director is queuing fresh Takes…';
       else if (completed < total) phase.textContent = 'Director is ' + verb + ' Scene ' + (completed + 1) + ' of ' + total + '…';
       else phase.textContent = 'Director finished ' + verb + ' ' + total + ' Scenes…';
@@ -2103,7 +2104,7 @@
       if (editorialWarnings.length) {
         var editorialMessage = editorialWarnings.map(function (item) {return item.title + ': ' + item.warning;}).join('; ');
         summary += ' ' + editorialMessage;
-        reportError(new Error(editorialMessage));
+        reportError(new Error(editorialMessage), false);
       }
       if (Number(result.freshTakesQueued || 0) > 0)
         summary += ' Queued ' + String(result.freshTakesQueued) + ' fresh Takes.';

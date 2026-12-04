@@ -489,7 +489,11 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
         "limitations and prompt-authoring requirements to realize the intended audiovisual experience."
     )
     assert "Prioritize motivated actions" in root.findtext("directorial_judgment")
-    assert "only when explicitly requested" in role
+    assert root.findtext("response_guidance/instruction") == (
+        "Collaborate through natural conversational exchanges, generally developing one creative aspect at a time. "
+        "When discussing Scenes, explore their creative content and treatment conversationally. "
+        "Reserve complete Project fields and Scene specifications for explicit requests."
+    )
     assert "substantial, multi-paragraph creative blueprint" in _OVERVIEW_FIELD
     for block in (_CREATIVE_DEVELOPMENT, _DIRECTORIAL_JUDGMENT, _OVERVIEW_FIELD,
                   _PROJECT_PARAMETERS, _SCENE_DEFINITION):

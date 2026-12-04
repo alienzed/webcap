@@ -671,6 +671,7 @@ def _editorial_prompt(job_id, model_id, messages, scene, gpu_reserved, thinking)
         request = editorial_messages(messages, scene)
         result = run_freeform_chat(
             model_id, request, gpu_reserved=bool(gpu_reserved), thinking=thinking,
+            sampling_profile="studio_chat",
             response_schema={
                 "type": "object", "additionalProperties": False,
                 "required": ["prompt"],
@@ -719,6 +720,7 @@ def _editorial_write(job_id, model_id, contract, context, result, gpu_reserved):
                     scene[key] = baseline[key]
         duration = scene.get("durationSeconds")
         if not isinstance(duration, (int, float)) or isinstance(duration, bool) or not 0 < duration < float("inf"):
+            evidence.append({"sceneIndex": index, "warning": "Editorial Pass skipped; authored Scene has no usable duration."})
             continue
         with _revision_progress_lock:
             _revision_progress[job_id] = {"phase": "Editorial Pass", "completed": index, "total": len(records)}

@@ -686,7 +686,7 @@ def _editorial_prompt(job_id, model_id, messages, scene, gpu_reserved, thinking)
                 or not corrected["prompt"].strip()):
             raise ValueError("Editorial Pass returned no complete prompt.")
         return corrected["prompt"], evidence
-    except (RuntimeError, ValueError, TypeError, KeyError, OSError) as exc:
+    except Exception as exc:
         evidence["warning"] = "Editorial Pass failed; authored prompt retained: " + str(exc)
         _logger.warning("Studio Editorial Pass failed: %s", type(exc).__name__)
         return scene["prompt"], evidence
@@ -1129,8 +1129,8 @@ def _execute_claimed(job_id, gpu_reserved):
             "failedScenes": failures,
             "freshTakesQueued": generated,
             "requestedSceneCount": len(scene_ids),
-            "editorialWarnings": editorial_warnings,
-            "editorialEvidence": editorial_evidence,
+            **({"editorialWarnings": editorial_warnings, "editorialEvidence": editorial_evidence}
+               if context.get("editorialPass") is True else {}),
         })
     try:
         if client in {"chat", "caption"}:

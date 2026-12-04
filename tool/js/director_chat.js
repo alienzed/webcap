@@ -1935,14 +1935,14 @@
     return state.activeMode === 'storyboard' && el('director-chat-editorial').checked;
   }
 
-  function recordEditorialResult(result) {
+  function recordEditorialResult(result, projectId) {
     var editorial = result && result.editorial;
     if (!editorial) return [];
     var at = new Date().toISOString();
-    state.studioWriteIo.push({operation:'Before Editorial Pass',at:at,rawResponse:editorial.originalResponse});
+    state.studioWriteIo.push({operation:'studio_editorial_original',projectId:projectId,at:at,rawResponse:editorial.originalResponse});
     var warnings = [];
     (editorial.scenes || []).forEach(function (receipt) {
-      if (receipt.rawResponse) state.studioWriteIo.push({operation:'Editorial Pass · Scene ' + (receipt.sceneIndex+1),at:at,rawResponse:receipt.rawResponse});
+      if (receipt.rawResponse) state.studioWriteIo.push({operation:'studio_editorial_revision',projectId:projectId,at:at,rawResponse:receipt.rawResponse});
       if (receipt.warning) {
         warnings.push('Scene ' + (receipt.sceneIndex+1) + ': ' + receipt.warning);
         window.reportConsoleError('Studio Editorial Pass', new Error(receipt.warning));
@@ -2420,7 +2420,9 @@
         }).then(function (job) {
           var raw = String(job.result && job.result.text || '');
           state.lastStudioIoRaw = raw;
-          recordEditorialResult(job.result).forEach(function (warning) {outcome.reportingErrors.push(label + ': ' + warning);});
+          recordEditorialResult(job.result, story.id).forEach(function (warning) {outcome.reportingErrors.push(label + ': ' + warning);});
+          state.studioWriteIo.push({operation:'studio_scene_field_draft',projectId:story.id,at:new Date().toISOString(),rawResponse:raw});
+          scheduleSessionSave();
           var authored;
           try { authored = JSON.parse(raw); }
           catch (error) { throw new Error('Director returned invalid Scene JSON.\\nRaw response:\\n' + raw); }
@@ -4017,7 +4019,8 @@
     var dialog = el('studio-director-io-dialog'), chooser = el('studio-director-io-exchange');
     var responses = currentMessages().filter(function(m){return m.role === 'assistant';});
     (state.studioWriteIo || []).forEach(function(entry) {
-      responses.push({content:'Write · ' + entry.operation + ' · ' + entry.at,
+      var label = {studio_editorial_original:'Before Editorial Pass',studio_editorial_revision:'Editorial Pass'}[entry.operation] || entry.operation;
+      responses.push({content:'Write · ' + label + ' · ' + entry.at,
         rawResponse:entry.rawResponse});
     });
     if (state.lastStudioIoRaw && !responses.some(function(message) {
@@ -5189,7 +5192,7 @@
       }).then(function (job) {
         var result = job.result || {};
         if (!String(result.text || '').trim()) throw new Error('Director returned no draft.');
-        state.lastStudioEditorialWarnings = recordEditorialResult(result);
+        state.lastStudioEditorialWarnings = recordEditorialResult(result, navigationSnapshot.projectId);
         finishProgress(null);
         return String(result.text);
       }).catch(function (err) {

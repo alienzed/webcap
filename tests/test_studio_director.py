@@ -538,3 +538,23 @@ def test_chat_guidance_is_independent_of_existing_write_selection(monkeypatch):
     assert project["system"] == scene["system"] == "Custom Classic.\n\nCustom toolkit."
     assert project["promptContract"] == ""
     assert scene["promptContract"] == "Custom Rulebook.\n\nUSER'S H3 PRODUCTION PLAYBOOK (empirical methods):\nWrite playbook."
+
+
+@pytest.mark.parametrize("operation", ["studio_chat", "studio_project_draft", "studio_brief_draft", "studio_scene_field_draft", "studio_scenes_draft", "freeform_chat", "studio_action_advisor"])
+@pytest.mark.parametrize("thinking", [True, False, None])
+def test_studio_thinking_is_explicit_and_operation_scoped(monkeypatch, operation, thinking):
+    from tool.server import app as server
+    captured = {}
+
+    def enqueue(client, model, contract, context, label):
+        captured.update(context)
+        return {"jobId": "thinking-test"}
+
+    monkeypatch.setattr(server, "enqueue_llm", enqueue)
+    data = {"model": "test", "operation": operation,
+            "messages": [{"role": "user", "content": "Develop an idea."}]}
+    if thinking is not None:
+        data["thinking"] = thinking
+    response = server.app.test_client().post("/fs/director/chat", json=data)
+    assert response.status_code == 202
+    assert captured == ({"thinking": True} if thinking is True and operation.startswith("studio_") and operation != "studio_action_advisor" else {})

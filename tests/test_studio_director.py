@@ -494,7 +494,13 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
         "When discussing Scenes, explore their creative content and treatment conversationally. "
         "Reserve complete Project fields and Scene specifications for explicit requests."
     )
-    assert "substantial, multi-paragraph creative blueprint" in _OVERVIEW_FIELD
+    assert root.findtext("project_parameters/fields/field[@name='Concept / overview']/quality_criteria") == (
+        "When developing the Overview, integrate these considerations into a coherent creative blueprint "
+        "that establishes the overall creative vision and provides sufficient direction for subsequent "
+        "Scene development while preserving creative freedom."
+    )
+    assert "concrete Scene map" not in role
+    assert all("concrete Scene map" not in guidance(profile=profile["id"])["system"] for profile in PROFILES)
     for block in (_CREATIVE_DEVELOPMENT, _DIRECTORIAL_JUDGMENT, _OVERVIEW_FIELD,
                   _PROJECT_PARAMETERS, _SCENE_DEFINITION):
         assert role.count(block) == 1

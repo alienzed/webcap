@@ -78,6 +78,23 @@ def guidance(target_model="minimax_h3", profile="classic", include_prompt_contra
     }
 
 
+def editorial_messages(messages, scene):
+    """One direct revision, with metadata fixed by the original authoring operation."""
+    import json
+    from .studio_guidance_defaults import _SCENE_DEFINITION
+
+    return [
+        {"role": "system", "content": "\n\n".join((
+            _SCENE_DEFINITION, llm_guidance_text("h3.toolkit"),
+            _h3_prompt_contract("minimax_h3"),
+        ))},
+        *[message for message in messages if message.get("role") != "system"],
+        {"role": "user", "content": llm_guidance_text("task.studio_editorial")
+         + "\n\nPreserve the Scene title and duration as supplied. Return JSON containing only the complete corrected prompt."
+         + "\n\n[AUTHORED SCENE]\n" + json.dumps(scene, ensure_ascii=False)},
+    ]
+
+
 def read_story_scope(story, field, scene_id=""):
     """Read one authoritative, bounded field group for an explicitly granted Story.
 

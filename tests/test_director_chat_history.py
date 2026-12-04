@@ -634,7 +634,8 @@ def test_editorial_io_roundtrip_is_separate_from_conversation(sessions):
         {"operation": "studio_editorial_revision", "projectId": "story-one",
          "at": "2026-12-04T00:00:00Z", "rawResponse": '{"prompt":"Edited"}'},
     ]
-    history.save_chat(created["id"], {"expectedRevision": 0, "writeIo": records})
+    history.save_chat(created["id"], {"expectedRevision": 0, "title": created["title"],
+                                      "draft": "", "messages": [], "writeIo": records})
     saved = history.open_chat(created["id"])
     assert saved["writeIo"] == records
     assert saved["messages"] == []

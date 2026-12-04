@@ -1320,6 +1320,7 @@ def list_models(reload=False, probe_local_runtime=False):
             model["runtimeId"] = "local"
             model["runtimeName"] = "Local"
             model["modelId"] = model["id"]
+            model["thinkingControlSupported"] = True
             model["id"] = _model_ref("local", model["id"])
         models.extend(local_models)
     except Exception as exc:
@@ -1330,7 +1331,9 @@ def list_models(reload=False, probe_local_runtime=False):
         try:
             with _use_runtime(endpoint["id"]):
                 remote_models = _list_models_for_current_runtime(reload=reload)
+                thinking_control_supported = _remote_is_ollama()
             for model in remote_models:
+                model["thinkingControlSupported"] = thinking_control_supported
                 model["runtimeId"] = endpoint["id"]
                 model["runtimeName"] = endpoint["name"]
                 model["modelId"] = model["id"]

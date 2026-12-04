@@ -489,7 +489,8 @@
       projectId:scope.projectId,
       selectedSceneIds:preset === 'coherence' ? undefined : selectedSceneIds,
       generateFreshTakes:el('director-studio-revision-fresh').checked
-    })).then(function () {
+    })).then(function (outcome) {
+      if (outcome && outcome.result) recordRevisionEditorial(outcome.result, scope.projectId);
       status.textContent = preset === 'coherence'
         ? 'Coherence review completed.' : 'Scene revision completed.';
       if (studioRevisionActive()) {
@@ -497,6 +498,7 @@
         studioComposerMode = 'conversation';
       }
     }).catch(function (error) {
+      if (error.result) recordRevisionEditorial(error.result, scope.projectId);
       status.textContent = 'Revision: ' + String(error.message || error);
       window.reportConsoleError('Studio revision', error);
     }).finally(function () {
@@ -1932,6 +1934,19 @@
 
   function studioEditorial() {
     return state.activeMode === 'storyboard' && el('director-chat-editorial').checked;
+  }
+
+  function recordRevisionEditorial(result, projectId) {
+    var receipts = result.editorialEvidence || [];
+    if (!receipts.length) return;
+    var at = new Date().toISOString();
+    receipts.forEach(function (receipt) {
+      state.studioWriteIo.push({operation:'studio_editorial_original',projectId:projectId,at:at,
+        rawResponse:JSON.stringify({sceneId:receipt.sceneId,prompt:receipt.originalPrompt})});
+      if (receipt.rawResponse) state.studioWriteIo.push({operation:'studio_editorial_revision',projectId:projectId,
+        at:at,rawResponse:receipt.rawResponse});
+    });
+    scheduleSessionSave();
   }
 
   function recordEditorialResult(result, projectId) {

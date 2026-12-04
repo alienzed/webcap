@@ -90,3 +90,11 @@ See the [AI research index](ai-research/README.md) (R01 R02 R03 R04 R06 R07 R08 
 See [R02 — Context engineering](ai-research/R02-context-engineering.md) for published evidence, limits, and applicability questions. The research note does not change this feature's contract or runtime behavior.
 
 See [R03 — Structured outputs and schema design](ai-research/R03-structured-outputs.md) for published evidence, limits, and questions about schema meaning, decoding and output quality. This research reference does not change the feature contract.
+
+
+## Studio native thinking — implementation and verification
+
+1. Reuse the existing model discovery `assessment.thinking` signal and existing checkbox styling. Studio owns its selection; unsupported or undiscovered models and providers without an explicit reasoning-control adapter hide the control. Default unchecked; no automatic assessment or model call.
+2. Pass the checked state through Studio Chat, Project Write, Scene Write and Revise/Coherence requests. Only explicit true is forwarded for Studio chat-route operations; unchecked keeps the prior runtime default. Storyboard revision requests honor an explicitly supplied value rather than replacing it with the separate Storyboard checkbox.
+3. Reuse the existing queue, provider payload and diagnostics in `llm_runner.py` and `storyboard_llm_runtime.py`. No new provider flags, sampling changes, persistence, schemas or model calls. The separate Storyboard control and unrelated assistants retain their behavior.
+4. Audit request paths and manually verify supported/unsupported model selection, checked/unchecked Chat and Write, and a revision with the separate Storyboard checkbox in the opposite state. Inspect runtime request diagnostics for reasoning_effort and enable_thinking where applicable. Existing assessment evidence is a capability signal, not proof of current model behavior or quality improvement. Generic remote providers currently have no explicit reasoning adapter; no claim of support is made for them. R01 and R02 discuss instruction adherence and context limits; neither establishes improved Scene writing from native reasoning. Compare one authoring case before expanding the experiment.

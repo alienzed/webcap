@@ -4,6 +4,7 @@
     pinned: false,
     pending: false,
     modelsLoaded: false,
+    models: [],
     modelId: getDirectorModelPreference('webcap.directorChat.model'),
     studioProfile: localStorage.getItem('webcap.studioDirector.profile') || 'classic',
     activeMode: 'chat',
@@ -483,7 +484,7 @@
     status.textContent = 'Starting ' + (preset === 'coherence' ? 'coherence review' : 'revision') + '…';
     syncControls();
     Promise.resolve(window.startStudioRevision({
-      instruction:instruction,preset:preset,modelId:state.modelId,
+      instruction:instruction,preset:preset,modelId:state.modelId,thinking:studioThinking(),
       projectId:scope.projectId,
       selectedSceneIds:preset === 'coherence' ? undefined : selectedSceneIds,
       generateFreshTakes:el('director-studio-revision-fresh').checked
@@ -1915,6 +1916,17 @@
     else if (restoreFocus && !button.classList.contains('hidden')) button.focus();
   }
 
+  function studioThinkingSupported() {
+    return state.models.some(function (model) {
+      return String(model.id) === state.modelId && model.thinkingControlSupported === true &&
+        model.assessment && model.assessment.thinking === true;
+    });
+  }
+
+  function studioThinking() {
+    return state.activeMode === 'storyboard' && studioThinkingSupported() && el('director-chat-thinking').checked;
+  }
+
   function syncControls() {
     var send = el('director-chat-send');
     var inspect = el('studio-director-inspect');
@@ -1931,6 +1943,11 @@
     profile.disabled = state.pending;
     var clear = el('director-chat-clear');
     var revising = studioRevisionActive();
+    var thinking = el('director-chat-thinking');
+    var thinkingSupported = studioThinkingSupported();
+    thinking.parentElement.classList.toggle('hidden', !studio || !thinkingSupported);
+    thinking.disabled = !studio || !thinkingSupported || state.pending || studioRevisionRunning;
+    if (!thinkingSupported) thinking.checked = false;
     var revisionInput = el('director-studio-revision-input');
     var revisionPreset = el('director-studio-revision-preset');
     if (send) {
@@ -1986,6 +2003,7 @@
 
     return requestJson('/fs/storyboard/director').then(function (payload) {
       var models = Array.isArray(payload.models) ? payload.models : [];
+      state.models = payload.available ? models : [];
       select.innerHTML = '';
       if (!payload.available || !models.length) {
         var unavailable = document.createElement('option');
@@ -2004,6 +2022,7 @@
       syncControls();
     }).catch(function (err) {
       state.modelsLoaded = true;
+      state.models = [];
       // A transient discovery failure does not invalidate the existing model choice.
       if (state.modelId) {
         select.innerHTML = '';
@@ -2280,7 +2299,7 @@
       window.studioDirectorWorkbench.showSentWriteContext('studio_project_draft', messages);
       return requestJson('/fs/director/chat', {
         method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({model:state.modelId,operation:'studio_project_draft',messages:messages})
+        body:JSON.stringify({model:state.modelId,operation:'studio_project_draft',messages:messages,thinking:studioThinking()})
       });
     }).then(function (payload) {
       if (!payload.job || !payload.job.jobId) throw new Error('Project Write did not queue a job.');
@@ -2361,7 +2380,7 @@
           return requestJson('/fs/director/chat', {
             method:'POST',headers:{'Content-Type':'application/json'},
             body:JSON.stringify({model:state.modelId,operation:'studio_scene_field_draft',
-              messages:messages})
+              messages:messages,thinking:studioThinking()})
           });
         }).then(function (payload) {
           if (!payload.job || !payload.job.jobId)
@@ -2756,7 +2775,7 @@
       return requestJson('/fs/director/chat',{
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({model:state.modelId,operation:'studio_brief_draft',
-          messages:messages,requiredFields:requestedFields})
+          messages:messages,requiredFields:requestedFields,thinking:studioThinking()})
       });
     }).then(function (payload) {
       if (!payload.job || !payload.job.jobId) throw new Error('Project Write did not queue.');
@@ -3824,6 +3843,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ model: state.modelId,
             operation: activeChatMode === 'storyboard' ? 'studio_chat' : 'freeform_chat',
+            thinking: activeChatMode === 'storyboard' && studioThinking(),
             messages: outboundMessages })
         });
       }).then(function (payload) {
@@ -4738,7 +4758,7 @@
       startProgress();
       return requestJson('/fs/storyboard/director', {
         method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({storyId:storyId,operation:'check_coherence_sequence',model:state.modelId})
+        body:JSON.stringify({storyId:storyId,operation:'check_coherence_sequence',model:state.modelId,thinking:studioThinking()})
       }).then(function (payload) {
         if (!payload.job || !payload.job.jobId) throw new Error('Coherence check did not queue a job.');
         state.jobId = String(payload.job.jobId);
@@ -5120,7 +5140,7 @@
         return requestJson('/fs/director/chat', {
           method:'POST',headers:{'Content-Type':'application/json'},
           body:JSON.stringify({model:state.modelId,operation:operation || 'studio_scene_field_draft',
-            messages:messages,requiredFields:requiredFields || []})
+            messages:messages,requiredFields:requiredFields || [],thinking:studioThinking()})
         });
       }).then(function (payload) {
         if (!payload.job || !payload.job.jobId) throw new Error('Director did not queue a draft.');

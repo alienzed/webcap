@@ -695,7 +695,7 @@
   }
 
   function directorRequest(payload) {
-    if (payload && !payload.previewOnly && payload.model && selectedDirectorModel() &&
+    if (payload && payload.thinking === undefined && !payload.previewOnly && payload.model && selectedDirectorModel() &&
         String(payload.model) === String(storyState.director.modelId)) {
       var brain = el('storyboard-director-thinking');
       payload.thinking = !!(brain && brain.checked && !brain.disabled);
@@ -2027,7 +2027,7 @@
     );
   }
 
-  function reviseScenesWithOptions(instruction, modelId, generateFreshTakes, continuityContext, sourceInput, selectedSceneIds, passType) {
+  function reviseScenesWithOptions(instruction, modelId, generateFreshTakes, continuityContext, sourceInput, selectedSceneIds, passType, thinking) {
     if (!storyState.story) return Promise.reject(new Error('Choose a Story first.'));
     var storyId = storyState.story.id;
     var directorTarget = { kind: 'repair', storyId: storyId };
@@ -2069,7 +2069,8 @@
         sceneIds: sceneIds,
         passType: passType || 'standard',
         generateFreshTakes: generateFreshTakes === true,
-        continuityContext: continuityContext === true
+        continuityContext: continuityContext === true,
+        thinking: thinking
       }).then(function (payload) {
         return flushPendingSaves().then(function () { return request(null, 'story=' + encodeURIComponent(storyId)); }).then(function (fresh) {
           if (storyState.story && storyState.story.id === storyId) {
@@ -6674,7 +6675,7 @@
     dialog.showModal();
   }
 
-  function runDirectorToolsCoherence(modelOverride) {
+  function runDirectorToolsCoherence(modelOverride, thinking) {
     var storyId = storyState.story && storyState.story.id;
     var modelId = modelOverride || storyState.director.modelId;
     var target = {kind: 'repair', storyId: storyId};
@@ -6690,7 +6691,7 @@
       setDirectorPending(target, true);
       startDirectorActivity();
       return directorRequest({
-        storyId: storyId, operation: 'check_coherence_sequence', model: modelId
+        storyId: storyId, operation: 'check_coherence_sequence', model: modelId, thinking: thinking
       });
     }).then(function (result) {
       showCoherenceReview(storyId, result.scenes || [], modelId);
@@ -6715,11 +6716,11 @@
     if (!options || !options.modelId) return Promise.reject(new Error('Choose a Director model.'));
     if (!storyState.story || storyState.story.id !== options.projectId)
       return Promise.reject(new Error('Revision destination changed. Reopen Revise Scenes.'));
-    if (options.preset === 'coherence') return runDirectorToolsCoherence(options.modelId);
+    if (options.preset === 'coherence') return runDirectorToolsCoherence(options.modelId, options.thinking);
     return reviseScenesWithOptions(options.instruction, options.modelId,
       options.generateFreshTakes === true, options.preset === 'continuity',
       el('director-studio-revision-input'), options.selectedSceneIds,
-      options.preset === 'visual_direction' ? 'visual_direction' : 'standard');
+      options.preset === 'visual_direction' ? 'visual_direction' : 'standard', options.thinking);
   };
 
   function projectReplaceText(text, find, replacement, caseSensitive) {

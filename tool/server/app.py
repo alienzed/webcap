@@ -2547,7 +2547,10 @@ def director_chat_route():
             "chat",
             str(data.get("model") or "").strip(),
             contract,
-            context={},
+            context={"thinking": True} if data.get("thinking") is True and operation in {
+                "studio_chat", "studio_project_draft", "studio_brief_draft",
+                "studio_scene_field_draft", "studio_scenes_draft",
+            } else {},
             label={"storyboard_workshop_shots": "Storyboard Shot Proposal", "studio_project_draft": "Studio: Prepare Project", "studio_brief_draft": "Studio: Propose Brief"}.get(operation, "Director Chat"),
         )
         return jsonify({"ok": True, "job": job}), 202

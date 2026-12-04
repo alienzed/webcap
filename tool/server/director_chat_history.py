@@ -243,7 +243,8 @@ def _validate_write_io(records):
     for record in records:
         if (not isinstance(record, dict)
                 or set(record) != {"operation", "projectId", "at", "rawResponse"}
-                or record["operation"] not in {"studio_scenes_draft", "studio_scene_field_draft"}
+                or record["operation"] not in {"studio_scenes_draft", "studio_scene_field_draft",
+                                               "studio_editorial_original", "studio_editorial_revision"}
                 or not all(isinstance(record[key], str) for key in record)):
             raise ValueError("Studio Write I/O record is invalid.")
     return [dict(record) for record in records]

@@ -1918,7 +1918,8 @@
 
   function studioThinkingSupported() {
     return state.models.some(function (model) {
-      return String(model.id) === state.modelId && model.assessment && model.assessment.thinking === true;
+      return String(model.id) === state.modelId && model.thinkingControlSupported === true &&
+        model.assessment && model.assessment.thinking === true;
     });
   }
 

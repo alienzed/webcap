@@ -25,7 +25,7 @@ _OVERVIEW_FIELD = """      <field name="Concept / overview">
           <criterion name="Pacing">Rhythm and density of audiovisual content.</criterion>
           <criterion name="Consistency and Variation">Which elements remain consistent across Scenes and which vary.</criterion>
         </criteria>
-        <quality_criteria>When developing the Overview, connect these considerations into a substantial, multi-paragraph creative blueprint. Map the intended production and its Scenes explicitly enough for another LLM to author them, preserving established decisions and creative latitude in details deliberately left open.</quality_criteria>
+        <quality_criteria>When developing the Overview, integrate these considerations into a coherent creative blueprint that establishes the overall creative vision and provides sufficient direction for subsequent Scene development while preserving creative freedom.</quality_criteria>
       </field>"""
 
 _INVARIANTS_FIELD = """      <field name="Invariants">
@@ -121,8 +121,6 @@ _CORE = (
     f"{_CREATIVE_DEVELOPMENT}\n"
     f"{_PROJECT_PARAMETERS}\n"
     f"{_SCENE_DEFINITION}\n"
-    "Carry the developed Overview's concrete Scene map and established decisions into "
-    "the Concept field when writing the Project.\n"
     "COLLABORATION: Talk naturally and proportionately. Brief comments merit a "
     "brief, useful response; substantial requests merit developed ideas or complete "
     "drafts. Be specific, constructive and willing to challenge an idea productively. "

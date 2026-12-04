@@ -624,3 +624,17 @@ def test_conversational_write_action_is_only_assistant_metadata():
             "kind": "write_scenes", "instruction": "Do something"}}
     ])
     assert "writeAction" not in result[0]
+
+
+def test_editorial_io_roundtrip_is_separate_from_conversation(sessions):
+    created = history.create_chat("storyboard")
+    records = [
+        {"operation": "studio_editorial_original", "projectId": "story-one",
+         "at": "2026-12-04T00:00:00Z", "rawResponse": '{"prompt":"Original"}'},
+        {"operation": "studio_editorial_revision", "projectId": "story-one",
+         "at": "2026-12-04T00:00:00Z", "rawResponse": '{"prompt":"Edited"}'},
+    ]
+    history.save_chat(created["id"], {"expectedRevision": 0, "writeIo": records})
+    saved = history.open_chat(created["id"])
+    assert saved["writeIo"] == records
+    assert saved["messages"] == []

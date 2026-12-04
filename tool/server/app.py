@@ -2547,10 +2547,21 @@ def director_chat_route():
             "chat",
             str(data.get("model") or "").strip(),
             contract,
-            context={"thinking": True} if data.get("thinking") is True and operation in {
-                "studio_chat", "studio_project_draft", "studio_brief_draft",
-                "studio_scene_field_draft", "studio_scenes_draft",
-            } else {},
+            context={
+                **({"thinking": True} if data.get("thinking") is True and operation in {
+                    "studio_chat", "studio_project_draft", "studio_brief_draft",
+                    "studio_scene_field_draft", "studio_scenes_draft",
+                } else {}),
+                **({"editorialPass": True, "editorialScene": {
+                    key: data["editorialScene"][key] for key in ("title", "durationSeconds")
+                    if key in data["editorialScene"]
+                } if isinstance(data.get("editorialScene"), dict) else {}}
+                   if data.get("editorialPass") is True and (
+                       operation == "studio_scenes_draft" or
+                       (operation == "studio_scene_field_draft" and "prompt" in
+                        contract["response_schema"]["required"])
+                   ) else {}),
+            },
             label={"storyboard_workshop_shots": "Storyboard Shot Proposal", "studio_project_draft": "Studio: Prepare Project", "studio_brief_draft": "Studio: Propose Brief"}.get(operation, "Director Chat"),
         )
         return jsonify({"ok": True, "job": job}), 202
@@ -2749,6 +2760,7 @@ def storyboard_director_route():
                     **job_display_context,
                     "sceneIds": scene_ids, "sourceInstruction": instruction,
                     "passType": pass_type,
+                    **({"editorialPass": True} if data.get("editorialPass") is True else {}),
                     "continuityContext": data.get("continuityContext") is True,
                     "generateFreshTakes": data.get("generateFreshTakes") is True,
                     "thinking": data.get("thinking") is True,

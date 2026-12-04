@@ -185,6 +185,7 @@ def _client_result(client, context, llm_result, job_id="", frozen_contract=None)
             "timings": llm_result.get("timings"),
             "contextSize": llm_result.get("contextSize"),
             "requestSeconds": llm_result.get("requestSeconds"),
+            **({"editorial": llm_result["editorial"]} if "editorial" in llm_result else {}),
         }
         operation = str((frozen_contract or {}).get("operation") or "").strip()
         if client == "caption" and operation == "caption_vision_validate":
@@ -658,6 +659,83 @@ def _client_result(client, context, llm_result, job_id="", frozen_contract=None)
     raise RuntimeError("Unsupported Storyboard LLM operation: " + (operation or "empty"))
 
 
+def _editorial_prompt(job_id, model_id, messages, scene, gpu_reserved, thinking):
+    """Return one corrected prompt, or retain the authored prompt with a visible warning."""
+    from .studio_director import editorial_messages
+    from .storyboard_llm_runtime import run_freeform_chat
+
+    if execution_get_job(job_id).get("status") == "stopping":
+        return scene["prompt"], None
+    evidence = {"originalPrompt": scene["prompt"]}
+    try:
+        request = editorial_messages(messages, scene)
+        result = run_freeform_chat(
+            model_id, request, gpu_reserved=bool(gpu_reserved), thinking=thinking,
+            sampling_profile="studio_chat",
+            response_schema={
+                "type": "object", "additionalProperties": False,
+                "required": ["prompt"],
+                "properties": {"prompt": {"type": "string", "minLength": 1}},
+            },
+        )
+        evidence.update(rawResponse=result.get("text"), requestSeconds=result.get("requestSeconds"))
+        corrected = json.loads(result["text"])
+        if (str(result.get("finishReason") or "").lower() in {"length", "max_tokens"}
+                or not isinstance(corrected, dict)
+                or not isinstance(corrected.get("prompt"), str)
+                or not corrected["prompt"].strip()):
+            raise ValueError("Editorial Pass returned no complete prompt.")
+        return corrected["prompt"], evidence
+    except Exception as exc:
+        evidence["warning"] = "Editorial Pass failed; authored prompt retained: " + str(exc)
+        _logger.warning("Studio Editorial Pass failed: %s", type(exc).__name__)
+        return scene["prompt"], evidence
+
+
+def _editorial_write(job_id, model_id, contract, context, result, gpu_reserved):
+    """Edit each usable prompt independently; never replace titles, durations or record order."""
+    try:
+        draft = json.loads(result["text"])
+    except (TypeError, ValueError):
+        return result
+    if not isinstance(draft, dict):
+        return result
+    records = draft.get("scenes") if isinstance(draft.get("scenes"), list) else [draft]
+    evidence = []
+    for index, record in enumerate(records):
+        if execution_get_job(job_id).get("status") == "stopping":
+            break
+        if not isinstance(record, dict) or not isinstance(record.get("prompt"), str) or not record["prompt"].strip():
+            continue
+        scene = {key: record[key] for key in ("title", "durationSeconds", "prompt") if key in record}
+        # The initial Project Scene brief and selected field scope own metadata.
+        if contract["operation"] == "studio_scene_field_draft":
+            required = contract["response_schema"]["required"]
+            baseline = context.get("editorialScene", {})
+            for key in ("title", "durationSeconds"):
+                value = scene.get(key)
+                usable = (isinstance(value, str) if key == "title" else
+                          isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0)
+                if (key not in required or not usable) and key in baseline:
+                    scene[key] = baseline[key]
+        duration = scene.get("durationSeconds")
+        if not isinstance(duration, (int, float)) or isinstance(duration, bool) or not 0 < duration < float("inf"):
+            evidence.append({"sceneIndex": index, "warning": "Editorial Pass skipped; authored Scene has no usable duration."})
+            continue
+        with _revision_progress_lock:
+            _revision_progress[job_id] = {"phase": "Editorial Pass", "completed": index, "total": len(records)}
+        record["prompt"], receipt = _editorial_prompt(
+            job_id, model_id, contract["messages"], scene, gpu_reserved,
+            context.get("thinking") is True,
+        )
+        if receipt is not None:
+            evidence.append({"sceneIndex": index, **receipt})
+    if not evidence:
+        return result
+    return {**result, "text": json.dumps(draft, ensure_ascii=False),
+            "editorial": {"originalResponse": result["text"], "scenes": evidence}}
+
+
 def _execute_claimed(job_id, gpu_reserved):
     stored = execution_get_job(job_id, include_payload=True)
     metadata = stored.get("metadata") if isinstance(stored.get("metadata"), dict) else {}
@@ -901,6 +979,8 @@ def _execute_claimed(job_id, gpu_reserved):
         succeeded_scenes = []
         changed_scene_ids = []
         failures = []
+        editorial_warnings = []
+        editorial_evidence = []
         with _revision_progress_lock:
             _revision_progress[job_id] = {"completed": 0, "total": len(scene_ids), "phase": "Revising Scenes"}
         try:
@@ -917,6 +997,8 @@ def _execute_claimed(job_id, gpu_reserved):
                                 "succeededScenes": succeeded_scenes,
                                 "changedSceneIds": changed_scene_ids,
                                 "failedScenes": failures,
+                                "editorialWarnings": editorial_warnings,
+                                "editorialEvidence": editorial_evidence,
                                 "stopped": True,
                             })
                 with _revision_progress_lock:
@@ -936,6 +1018,33 @@ def _execute_claimed(job_id, gpu_reserved):
                         continuity_context=context.get("continuityContext") is True,
                     )
                     result = run_contract(model_id, scene_contract, gpu_reserved=bool(gpu_reserved), thinking=context.get("thinking") is True)
+                    data = result.get("data")
+                    if context.get("editorialPass") is True and isinstance(data, dict):
+                        candidate = scene.get("prompt") if data.get("changed") is False else data.get("prompt")
+                        if isinstance(candidate, str) and candidate.strip():
+                            with _revision_progress_lock:
+                                _revision_progress[job_id] = {
+                                    "completed": completed, "total": len(scene_ids),
+                                    "phase": "Editorial Pass", "sceneId": scene_id,
+                                }
+                            duration = (data.get("durationSeconds") if scene_operation == "refine_prompt"
+                                        and data.get("changed") is not False else None)
+                            corrected, receipt = _editorial_prompt(
+                                job_id, model_id, [{"role": "user", "content": scene_contract["prompt"]}],
+                                {"title": scene.get("title"), "durationSeconds": duration or scene.get("durationSeconds"),
+                                 "prompt": candidate, "projectOverview": story.get("concept")},
+                                gpu_reserved, context.get("thinking") is True,
+                            )
+                            if receipt:
+                                editorial_evidence.append({"sceneId": scene_id, **receipt})
+                            if receipt and receipt.get("warning"):
+                                editorial_warnings.append({"sceneId": scene_id, "title": scene.get("title") or scene_id,
+                                                           "warning": receipt["warning"]})
+                            if corrected != candidate:
+                                revised_data = {**data, "prompt": corrected, "changed": True}
+                                if data.get("changed") is False:
+                                    revised_data.pop("durationSeconds", None)
+                                result = {**result, "data": revised_data}
                     with _enqueue_lock:
                         if execution_get_job(job_id).get("status") == "stopping":
                             return execution_finish_job_transient(job_id, status="stopped",
@@ -948,6 +1057,8 @@ def _execute_claimed(job_id, gpu_reserved):
                                     "succeededScenes": succeeded_scenes,
                                     "changedSceneIds": changed_scene_ids,
                                     "failedScenes": failures,
+                                    "editorialWarnings": editorial_warnings,
+                                    "editorialEvidence": editorial_evidence,
                                     "stopped": True,
                                 })
                         applied = _client_result("storyboard", {
@@ -1018,6 +1129,8 @@ def _execute_claimed(job_id, gpu_reserved):
             "failedScenes": failures,
             "freshTakesQueued": generated,
             "requestedSceneCount": len(scene_ids),
+            **({"editorialWarnings": editorial_warnings, "editorialEvidence": editorial_evidence}
+               if context.get("editorialPass") is True else {}),
         })
     try:
         if client in {"chat", "caption"}:
@@ -1079,6 +1192,13 @@ def _execute_claimed(job_id, gpu_reserved):
         raise RuntimeError(
             "Director/model stage failed before WebCap ingest: " + str(exc)
         ) from exc
+
+    if client == "chat" and context.get("editorialPass") is True:
+        try:
+            llm_result = _editorial_write(job_id, model_id, contract, context, llm_result, gpu_reserved)
+        finally:
+            with _revision_progress_lock:
+                _revision_progress.pop(job_id, None)
 
     # Sight shares the media lock with potentially lengthy supporting analysis.
     # Wait for that lock before entering the existing cancellation/ingest boundary.

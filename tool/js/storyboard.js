@@ -1343,7 +1343,8 @@
       var checking = operation === 'check_coherence_sequence';
       var label = developing ? 'developed' : checking ? 'checked' : 'revised';
       var verb = developing ? 'developing' : checking ? 'checking' : 'revising';
-      if (progress.phase === 'Applying Scenes') phase.textContent = 'Director is applying developed Scenes…';
+      if (progress.phase === 'Editorial Pass') phase.textContent = 'Editorial Pass · Scene ' + (completed + 1) + ' of ' + total + '…';
+      else if (progress.phase === 'Applying Scenes') phase.textContent = 'Director is applying developed Scenes…';
       else if (progress.phase === 'Queuing fresh Takes') phase.textContent = 'Director is queuing fresh Takes…';
       else if (completed < total) phase.textContent = 'Director is ' + verb + ' Scene ' + (completed + 1) + ' of ' + total + '…';
       else phase.textContent = 'Director finished ' + verb + ' ' + total + ' Scenes…';
@@ -2027,7 +2028,7 @@
     );
   }
 
-  function reviseScenesWithOptions(instruction, modelId, generateFreshTakes, continuityContext, sourceInput, selectedSceneIds, passType, thinking) {
+  function reviseScenesWithOptions(instruction, modelId, generateFreshTakes, continuityContext, sourceInput, selectedSceneIds, passType, thinking, editorialPass) {
     if (!storyState.story) return Promise.reject(new Error('Choose a Story first.'));
     var storyId = storyState.story.id;
     var directorTarget = { kind: 'repair', storyId: storyId };
@@ -2070,7 +2071,8 @@
         passType: passType || 'standard',
         generateFreshTakes: generateFreshTakes === true,
         continuityContext: continuityContext === true,
-        thinking: thinking
+        thinking: thinking,
+        editorialPass: editorialPass === true
       }).then(function (payload) {
         return flushPendingSaves().then(function () { return request(null, 'story=' + encodeURIComponent(storyId)); }).then(function (fresh) {
           if (storyState.story && storyState.story.id === storyId) {
@@ -2097,6 +2099,12 @@
         summary += ' Failed: ' + failures.map(function (failure) {
           return String(failure.title || failure.sceneId || 'Scene') + ' (' + String(failure.error || 'unknown error') + ')';
         }).join('; ');
+      }
+      var editorialWarnings = Array.isArray(result.editorialWarnings) ? result.editorialWarnings : [];
+      if (editorialWarnings.length) {
+        var editorialMessage = editorialWarnings.map(function (item) {return item.title + ': ' + item.warning;}).join('; ');
+        summary += ' ' + editorialMessage;
+        reportError(new Error(editorialMessage), false);
       }
       if (Number(result.freshTakesQueued || 0) > 0)
         summary += ' Queued ' + String(result.freshTakesQueued) + ' fresh Takes.';
@@ -2636,7 +2644,7 @@
     if (!job || job.client !== 'storyboard' || job.operation !== 'revise_scenes_sequence' ||
         job.status !== 'running') return;
     var progress = job.revisionProgress;
-    if (!progress || progress.phase !== 'Revising Scenes' || !progress.sceneId) return;
+    if (!progress || !['Revising Scenes','Editorial Pass'].includes(progress.phase) || !progress.sceneId) return;
     followVisibleWorkingScene(job.storyId, progress.sceneId, true);
   }
 
@@ -6720,7 +6728,7 @@
     return reviseScenesWithOptions(options.instruction, options.modelId,
       options.generateFreshTakes === true, options.preset === 'continuity',
       el('director-studio-revision-input'), options.selectedSceneIds,
-      options.preset === 'visual_direction' ? 'visual_direction' : 'standard', options.thinking);
+      options.preset === 'visual_direction' ? 'visual_direction' : 'standard', options.thinking, options.editorialPass);
   };
 
   function projectReplaceText(text, find, replacement, caseSensitive) {

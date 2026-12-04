@@ -17,6 +17,7 @@ DOCS_ROOT = Path(__file__).resolve().parents[2] / "docs"
 H3_TOOLKIT = "H3 | CREATIVE MEDIUM KNOWLEDGE\nMiniMax H3 generates independent audiovisual clips of up to 15 seconds. Scenes need strong visual substance. Composition, layered activity, expressive performance, intricate movement, sustained atmosphere, rhythmic juxtaposition and timed views can all provide it. Use the window generously, tailoring density to each concept.\nAvailable visual structures include a continuous fixed or moving shot, a few complementary shots, rapid 1–2-second montage, dialogue-led coverage and reactions, visually rich tableaux, and images cut to sound or music. These techniques can combine; pacing, editing and camera treatment serve the author's purpose.\nH3 generates synchronized audio alongside the image. Whenever dialogue is included, specify the exact spoken words, speakers, language, vocal identity, vocal delivery and timing. Develop purposeful effects, ambience, music and silence as elements of the audiovisual design.\nFor authored generation prompts, communicate consequential visible details unambiguously: what and who appears, how they look and relate, essential starting states, significant changes, framing and timing. Establish continuity where an unintended variation would distort the result. Specificity makes a rich idea producible; the detailed H3 prompt structure and notation are supplied with actual prompt-writing tasks."
 
 SPECIALIST_DEFAULTS = {
+    "task.studio_editorial": "Review the Scene against the established creative intent, Scene quality criteria and generation-model authoring requirements. Correct consequential inconsistencies, omissions, ambiguities and implausibilities while preserving creative decisions, audiovisual substance and descriptive specificity. Return the complete corrected Scene.",
     "task.visual_direction": f"""<visual_direction>
   <role>You are refining prompts for a text-to-video model. Your job is to describe the intended moving visuals so the model can render them accurately.</role>
   <instructions>
@@ -99,6 +100,7 @@ MODULES = (
     ("h3.toolkit", "H3 creative toolkit", "Model expertise", "Audiovisual capabilities and possible techniques. Included in H3 creative authoring."),
     ("h3.authoring", "H3 prompt reference", "Model expertise", "Technical H3 prompt structure and dialogue notation; used by Director Chat and Scene/prompt writing."),
     ("storyboard.director", "Storyboard Director context", "Specialist roles", "Shared context for Storyboard planning and Scene development."),
+    ("task.studio_editorial", "Editorial Pass", "Specialist roles", "Experimental single-call correction of an authored Scene before saving."),
     ("task.visual_direction", "Visual Direction", "Specialist roles", "Scene-focused visual completeness pass."),
     ("task.prompt_assist", "Prompt Assist", "Specialist roles", "Text-only targeted Scene suggestions."),
     ("task.project_deep_qa", "Project Deep QA", "Specialist roles", "Text-only Project-wide Scene prompt inspection."),

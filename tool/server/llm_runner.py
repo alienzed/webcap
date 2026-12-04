@@ -980,6 +980,7 @@ def _execute_claimed(job_id, gpu_reserved):
         changed_scene_ids = []
         failures = []
         editorial_warnings = []
+        editorial_evidence = []
         with _revision_progress_lock:
             _revision_progress[job_id] = {"completed": 0, "total": len(scene_ids), "phase": "Revising Scenes"}
         try:
@@ -996,6 +997,8 @@ def _execute_claimed(job_id, gpu_reserved):
                                 "succeededScenes": succeeded_scenes,
                                 "changedSceneIds": changed_scene_ids,
                                 "failedScenes": failures,
+                                "editorialWarnings": editorial_warnings,
+                                "editorialEvidence": editorial_evidence,
                                 "stopped": True,
                             })
                 with _revision_progress_lock:
@@ -1032,6 +1035,8 @@ def _execute_claimed(job_id, gpu_reserved):
                                  "prompt": candidate, "projectOverview": story.get("concept")},
                                 gpu_reserved, context.get("thinking") is True,
                             )
+                            if receipt:
+                                editorial_evidence.append({"sceneId": scene_id, **receipt})
                             if receipt and receipt.get("warning"):
                                 editorial_warnings.append({"sceneId": scene_id, "title": scene.get("title") or scene_id,
                                                            "warning": receipt["warning"]})
@@ -1052,6 +1057,8 @@ def _execute_claimed(job_id, gpu_reserved):
                                     "succeededScenes": succeeded_scenes,
                                     "changedSceneIds": changed_scene_ids,
                                     "failedScenes": failures,
+                                    "editorialWarnings": editorial_warnings,
+                                    "editorialEvidence": editorial_evidence,
                                     "stopped": True,
                                 })
                         applied = _client_result("storyboard", {
@@ -1123,6 +1130,7 @@ def _execute_claimed(job_id, gpu_reserved):
             "freshTakesQueued": generated,
             "requestedSceneCount": len(scene_ids),
             "editorialWarnings": editorial_warnings,
+            "editorialEvidence": editorial_evidence,
         })
     try:
         if client in {"chat", "caption"}:

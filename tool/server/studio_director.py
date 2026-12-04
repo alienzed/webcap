@@ -89,9 +89,9 @@ def editorial_messages(messages, scene):
             _h3_prompt_contract("minimax_h3"),
         ))},
         *[message for message in messages if message.get("role") != "system"],
+        {"role": "assistant", "content": json.dumps(scene, ensure_ascii=False)},
         {"role": "user", "content": llm_guidance_text("task.studio_editorial")
-         + "\n\nPreserve the Scene title and duration as supplied. Return JSON containing only the complete corrected prompt."
-         + "\n\n[AUTHORED SCENE]\n" + json.dumps(scene, ensure_ascii=False)},
+         + "\n\nPreserve the Scene title and duration as supplied. Return JSON containing only the complete corrected prompt."},
     ]
 
 

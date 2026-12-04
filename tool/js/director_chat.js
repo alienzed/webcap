@@ -26,6 +26,7 @@
     metricsByAssistantIndex: {},
     modeMetricsByAssistantIndex: {},
     progressTimer: 0,
+    editorialProgress: null,
     requestStartedAt: 0,
     generationStartedAt: 0,
     lastGeneratedTokens: 0,
@@ -54,6 +55,7 @@
     studioBriefProposal: null,
     studioOperations: [],
     studioWriteIo: [],
+    lastStudioEditorialWarnings: [],
     sceneRead: null,
     studioReadiness: {checks:[], readHints:[], writeHint:'', writeFields:[], sceneId:'', sceneNumber:0}
   };
@@ -484,7 +486,7 @@
     status.textContent = 'Starting ' + (preset === 'coherence' ? 'coherence review' : 'revision') + '…';
     syncControls();
     Promise.resolve(window.startStudioRevision({
-      instruction:instruction,preset:preset,modelId:state.modelId,thinking:studioThinking(),
+      instruction:instruction,preset:preset,modelId:state.modelId,thinking:studioThinking(),editorialPass:studioEditorial(),
       projectId:scope.projectId,
       selectedSceneIds:preset === 'coherence' ? undefined : selectedSceneIds,
       generateFreshTakes:el('director-studio-revision-fresh').checked
@@ -1420,7 +1422,8 @@
 
     phaseEl.textContent = directorPhaseLabel(phase);
     if (state.activeMode === 'storyboard') {
-      phaseEl.textContent = 'Director · ' + directorPhaseLabel(phase);
+      var editorialProgress = state.editorialProgress;
+      phaseEl.textContent = editorialProgress ? 'Editorial Pass · ' + (editorialProgress.completed+1) + '/' + editorialProgress.total + ' · ' + directorPhaseLabel(phase) : 'Director · ' + directorPhaseLabel(phase);
       // The request inspector retains runtime identity; the live surface leads
       // with the phase and measured activity rather than backend routing IDs.
       if (phase === 'loading_model') detail = loadDetail || '';
@@ -1454,6 +1457,7 @@
 
   function startProgress() {
     state.requestStartedAt = performance.now();
+    state.editorialProgress = null;
     state.generationStartedAt = 0;
     state.lastGeneratedTokens = 0;
     state.requestDiagnostic = null;
@@ -1927,6 +1931,27 @@
     return state.activeMode === 'storyboard' && studioThinkingSupported() && el('director-chat-thinking').checked;
   }
 
+  function studioEditorial() {
+    return state.activeMode === 'storyboard' && el('director-chat-editorial').checked;
+  }
+
+  function recordEditorialResult(result) {
+    var editorial = result && result.editorial;
+    if (!editorial) return [];
+    var at = new Date().toISOString();
+    state.studioWriteIo.push({operation:'Before Editorial Pass',at:at,rawResponse:editorial.originalResponse});
+    var warnings = [];
+    (editorial.scenes || []).forEach(function (receipt) {
+      if (receipt.rawResponse) state.studioWriteIo.push({operation:'Editorial Pass · Scene ' + (receipt.sceneIndex+1),at:at,rawResponse:receipt.rawResponse});
+      if (receipt.warning) {
+        warnings.push('Scene ' + (receipt.sceneIndex+1) + ': ' + receipt.warning);
+        window.reportConsoleError('Studio Editorial Pass', new Error(receipt.warning));
+      }
+    });
+    scheduleSessionSave();
+    return warnings;
+  }
+
   function syncControls() {
     var send = el('director-chat-send');
     var inspect = el('studio-director-inspect');
@@ -1948,6 +1973,9 @@
     thinking.parentElement.classList.toggle('hidden', !studio || !thinkingSupported);
     thinking.disabled = !studio || !thinkingSupported || state.pending || studioRevisionRunning;
     if (!thinkingSupported) thinking.checked = false;
+    var editorial = el('director-chat-editorial');
+    editorial.parentElement.classList.toggle('hidden', !studio);
+    editorial.disabled = !studio || state.pending || studioRevisionRunning;
     var revisionInput = el('director-studio-revision-input');
     var revisionPreset = el('director-studio-revision-preset');
     if (send) {
@@ -2380,7 +2408,8 @@
           return requestJson('/fs/director/chat', {
             method:'POST',headers:{'Content-Type':'application/json'},
             body:JSON.stringify({model:state.modelId,operation:'studio_scene_field_draft',
-              messages:messages,thinking:studioThinking()})
+              messages:messages,thinking:studioThinking(),editorialPass:studioEditorial(),
+              editorialScene:{title:brief.title,durationSeconds:brief.durationSeconds}})
           });
         }).then(function (payload) {
           if (!payload.job || !payload.job.jobId)
@@ -2391,6 +2420,7 @@
         }).then(function (job) {
           var raw = String(job.result && job.result.text || '');
           state.lastStudioIoRaw = raw;
+          recordEditorialResult(job.result).forEach(function (warning) {outcome.reportingErrors.push(label + ': ' + warning);});
           var authored;
           try { authored = JSON.parse(raw); }
           catch (error) { throw new Error('Director returned invalid Scene JSON.\\nRaw response:\\n' + raw); }
@@ -3342,6 +3372,10 @@
     return requestJson('/fs/director/job?job=' + encodeURIComponent(jobId) + '&consume=1').then(function (payload) {
       if (!payload.job) throw new Error('Assistant job response is missing its job.');
       trackTransientLlmJob(payload.job);
+      if (String(payload.job.jobId) === String(state.jobId)) {
+        var progress = payload.job.revisionProgress;
+        state.editorialProgress = progress && progress.phase === 'Editorial Pass' ? progress : null;
+      }
       if (['completed', 'failed', 'cancelled', 'stopped', 'interrupted'].indexOf(String(payload.job.status || '')) !== -1) {
         reportTransientLlmTiming(payload.job);
       }
@@ -4941,7 +4975,7 @@
             throw new Error('Director returned zero Scenes.\\nRaw response:\\n' + raw);
           // Preserve source order and report incomplete items explicitly. Only
           // fields actually returned can be saved; never fabricate a duration.
-          var creations = [], incomplete = [], notMapped = [];
+          var creations = [], incomplete = (state.lastStudioEditorialWarnings || []).slice(), notMapped = [];
           records.forEach(function (item, index) {
             if (!item || typeof item !== 'object' || Array.isArray(item)) {
               incomplete.push('Scene ' + (index + 1) + ': expected an object');
@@ -5063,7 +5097,7 @@
         return window.studioDirectorBridge.makeProposal(instruction, 'studio_scene_field_draft', wantsPrompt,
           {projectId:storyId,projectTitle:story.title,sceneId:sceneId,
             sceneNumber:story.sceneOrder.indexOf(sceneId)+1,sceneOrder:story.sceneOrder.slice()},
-          requestedFields)
+          requestedFields, {title:original.title,durationSeconds:original.durationSeconds})
           .then(function (raw) {
             state.lastStudioIoRaw = raw;
             state.studioWriteIo.push({operation:'studio_scene_field_draft',projectId:storyId,
@@ -5075,6 +5109,7 @@
             if (!proposed || typeof proposed !== 'object' || Array.isArray(proposed))
               throw new Error('Director returned no usable Scene fields.\nRaw response:\n' + raw);
             var extras = {}, missing = [];
+            var editorialWarnings = (state.lastStudioEditorialWarnings || []).slice();
             if (wantsTitle) {
               if (typeof proposed.title === 'string')
                 extras.title = proposed.title.trim();
@@ -5099,7 +5134,8 @@
                 (!Object.hasOwn(extras,'durationSeconds') || extras.durationSeconds === original.durationSeconds)) {
               forgetSavedStudioSceneFields(storyId,sceneId,original);
               studioActionStatus('Director returned no Scene changes.' +
-                (missing.length ? ' Requested ' + missing.join(' and ') + ' not supplied.' : ''),!!missing.length);
+                (missing.length ? ' Requested ' + missing.join(' and ') + ' not supplied.' : '') +
+                (editorialWarnings.length ? ' ' + editorialWarnings.join('; ') : ''),!!(missing.length || editorialWarnings.length));
               return null;
             }
             state.pending = true;
@@ -5107,7 +5143,8 @@
             return window.studioDirectorWorkbench.applyScenePrompt(story, sceneId, prompt, extras)
               .then(function (savedResult) {
                 studioActionStatus('Scene ' + (story.sceneOrder.indexOf(sceneId)+1) + ' saved.' +
-                   (missing.length ? ' Requested ' + missing.join(' and ') + ' not supplied; inspect raw I/O.' : ''),!!missing.length);
+                   (missing.length ? ' Requested ' + missing.join(' and ') + ' not supplied; inspect raw I/O.' : '') +
+                   (editorialWarnings.length ? ' ' + editorialWarnings.join('; ') : ''),!!(missing.length || editorialWarnings.length));
                 return savedResult;
               });
           });
@@ -5130,9 +5167,10 @@
         syncControls();
       });
     },
-    makeProposal: function (instruction, operation, includePromptContract, navigationSnapshot, requiredFields) {
+    makeProposal: function (instruction, operation, includePromptContract, navigationSnapshot, requiredFields, editorialScene) {
       if (!this.isReady()) return Promise.reject(new Error('Director must be ready to draft.'));
       state.pending = true;
+      state.lastStudioEditorialWarnings = [];
       syncControls();
       startProgress();
       return studioDirectorRequestMessages((state.modeMessages && state.modeMessages.storyboard || []).concat([{role:'user',content:instruction}]), includePromptContract, true, navigationSnapshot).then(function (messages) {
@@ -5140,7 +5178,8 @@
         return requestJson('/fs/director/chat', {
           method:'POST',headers:{'Content-Type':'application/json'},
           body:JSON.stringify({model:state.modelId,operation:operation || 'studio_scene_field_draft',
-            messages:messages,requiredFields:requiredFields || [],thinking:studioThinking()})
+            messages:messages,requiredFields:requiredFields || [],thinking:studioThinking(),
+            editorialPass:includePromptContract && studioEditorial(),editorialScene:editorialScene || {}})
         });
       }).then(function (payload) {
         if (!payload.job || !payload.job.jobId) throw new Error('Director did not queue a draft.');
@@ -5150,6 +5189,7 @@
       }).then(function (job) {
         var result = job.result || {};
         if (!String(result.text || '').trim()) throw new Error('Director returned no draft.');
+        state.lastStudioEditorialWarnings = recordEditorialResult(result);
         finishProgress(null);
         return String(result.text);
       }).catch(function (err) {

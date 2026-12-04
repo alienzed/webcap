@@ -26,7 +26,6 @@
     metricsByAssistantIndex: {},
     modeMetricsByAssistantIndex: {},
     progressTimer: 0,
-    editorialProgress: null,
     requestStartedAt: 0,
     generationStartedAt: 0,
     lastGeneratedTokens: 0,
@@ -1357,6 +1356,7 @@
     }
     return Object.assign({}, activity || {}, {
       jobStatus: status,
+      revisionProgress: job.revisionProgress,
       model: job.modelId || (activity && activity.model) || state.modelId,
       operation: job.operation || (activity && activity.operation) || 'freeform_chat'
     });
@@ -1422,7 +1422,7 @@
 
     phaseEl.textContent = directorPhaseLabel(phase);
     if (state.activeMode === 'storyboard') {
-      var editorialProgress = state.editorialProgress;
+      var editorialProgress = activity && activity.revisionProgress && activity.revisionProgress.phase === 'Editorial Pass' ? activity.revisionProgress : null;
       phaseEl.textContent = editorialProgress ? 'Editorial Pass · ' + (editorialProgress.completed+1) + '/' + editorialProgress.total + ' · ' + directorPhaseLabel(phase) : 'Director · ' + directorPhaseLabel(phase);
       // The request inspector retains runtime identity; the live surface leads
       // with the phase and measured activity rather than backend routing IDs.
@@ -1457,7 +1457,6 @@
 
   function startProgress() {
     state.requestStartedAt = performance.now();
-    state.editorialProgress = null;
     state.generationStartedAt = 0;
     state.lastGeneratedTokens = 0;
     state.requestDiagnostic = null;
@@ -3374,10 +3373,6 @@
     return requestJson('/fs/director/job?job=' + encodeURIComponent(jobId) + '&consume=1').then(function (payload) {
       if (!payload.job) throw new Error('Assistant job response is missing its job.');
       trackTransientLlmJob(payload.job);
-      if (String(payload.job.jobId) === String(state.jobId)) {
-        var progress = payload.job.revisionProgress;
-        state.editorialProgress = progress && progress.phase === 'Editorial Pass' ? progress : null;
-      }
       if (['completed', 'failed', 'cancelled', 'stopped', 'interrupted'].indexOf(String(payload.job.status || '')) !== -1) {
         reportTransientLlmTiming(payload.job);
       }

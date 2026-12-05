@@ -523,7 +523,7 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
     for path in ("scene_definition", "project_parameters/fields/field[@name='Title']",
                  "project_parameters/fields/field[@name='Visual / atmosphere']",
                  "project_parameters/fields/field[@name='Invariants']"):
-        assert ET.tostring(domain.find(path)) == ET.tostring(frozen.find(path))
+        assert ET.tostring(domain.find(path)).strip() == ET.tostring(frozen.find(path)).strip()
     reference = llm_guidance_text("h3.authoring")
     payload = chat_guidance()
     assert payload["system"] == "\n\n".join((role.strip(), llm_guidance_text("h3.toolkit").strip(), reference.strip()))

@@ -110,10 +110,10 @@ def test_chat_can_skip_h3_authoring_load_and_empirical_playbook(monkeypatch):
         return original_read(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "read_text", forbid_prompt_reads)
-    result = studio_director.chat_guidance()
+    result = guidance(profile="classic", include_prompt_contract=False)
     assert result["system"]
     assert result["promptContract"] == ""
-    assert seen == ["studio.chat", "h3.toolkit"]
+    assert seen == ["studio.classic", "h3.toolkit"]
 
 
 def test_action_catalog_excludes_low_value_studio_director_operations():
@@ -493,10 +493,7 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
         "Keep ordinary conversation concise and generally high-level, usually one or two short paragraphs. "
         "Develop the creative vision incrementally, focusing on one aspect at a time. "
         "Discuss the creative content and treatment of Scenes at the level needed for the current decision. "
-        "Discuss proposed Scenes as brief creative beats rather than production specifications. "
-        "An ordinary request to develop or discuss a Scene calls for conversational ideas; "
-        "provide a complete Project field or generation-ready Scene prompt in Chat only when the author explicitly asks to see that full material here. "
-        "Elaborate on the current creative decision when useful."
+        "Reserve complete Project fields and Scene specifications for explicit requests; elaborate when requested or when detail is essential."
     )
     assert root.findtext("project_parameters/fields/field[@name='Concept / overview']/quality_criteria") == (
         "When developing the Overview, integrate these considerations into a coherent creative blueprint "
@@ -520,9 +517,8 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
         assert ET.tostring(root.find(path)) == ET.tostring(frozen.find(path))
     reference = llm_guidance_text("h3.authoring")
     payload = chat_guidance()
-    assert payload["system"] == "\n\n".join((role.strip(), llm_guidance_text("h3.toolkit").strip()))
-    assert reference not in payload["system"]
-    assert "integrated_multimodal_description:" not in payload["system"]
+    assert payload["system"] == "\n\n".join((role.strip(), llm_guidance_text("h3.toolkit").strip(), reference.strip()))
+    assert payload["system"].count(reference) == 1
     assert payload["promptContract"] == ""
 
 
@@ -541,7 +537,8 @@ def test_chat_guidance_is_independent_of_existing_write_selection(monkeypatch):
     for profile in ("classic", "current", "imaginative", "render"):
         response = client.get("/fs/studio/director/guidance?operation=studio_chat&profile=" + profile)
         assert response.status_code == 200
-        assert response.json["system"] == "Custom Chat.\n\nCustom toolkit."
+        assert response.json["system"] == ("Custom Chat.\n\nCustom toolkit.\n\nCustom Rulebook."
+                                           "\n\nUSER'S H3 PRODUCTION PLAYBOOK (empirical methods):\nWrite playbook.")
         assert response.json["promptContract"] == ""
     project = client.get("/fs/studio/director/guidance?profile=classic&includePromptContract=0").json
     scene = client.get("/fs/studio/director/guidance?profile=classic&includePromptContract=1").json

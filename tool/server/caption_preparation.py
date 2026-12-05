@@ -94,9 +94,13 @@ def _lookup(target):
     if not _source_current(target):
         return {}
     job = _live_job(record)
-    if job:
+    if job and job["status"] != "stopping":
         return {"job": job}
-    if not record.get("ready") or record.get("sight") != _sight(target):
+    # Publication precedes terminal completion. Re-read after the status
+    # check so a concurrent completion cannot cause duplicate inference.
+    with _results_lock:
+        record = copy.deepcopy(_results.get(target["key"]))
+    if not record or not record.get("ready") or record.get("sight") != _sight(target):
         return {}
     # A changed secondary Sight invalidates enrichment, not the draft.
     enrichment = record.get("enrichment")
@@ -160,7 +164,7 @@ def queue_prepared_captions(folder, items, vision_model, groups, owner=None):
             with _results_lock:
                 previous = _results.get(target["key"])
             obsolete_job = _live_job(previous)
-            if obsolete_job:
+            if obsolete_job and obsolete_job["status"] != "stopping":
                 # A changed request supersedes the old per-media preparation.
                 cancel_job(obsolete_job["jobId"])
             record = {"target": target, "token": token, "owners": {owner} if owner else set(),

@@ -2192,6 +2192,13 @@ function blendFocusedCaptionVisionPhrase(phrase) {
 }
 
 var captionAssistPreparedLookup = null;
+window.addEventListener('webcap:llm-queue-reset', function () {
+  cancelFocusedCaptionPrefetch();
+  cancelCaptionPreparationLookup();
+  if (captionAssistEnrichment && captionAssistEnrichment.owner)
+    cancelCaptionAssistEnrichment();
+});
+
 function cancelCaptionPreparationLookup() {
   var lookup = captionAssistPreparedLookup;
   captionAssistPreparedLookup = null;

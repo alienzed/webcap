@@ -383,7 +383,7 @@ def test_caption_assist_submission_is_reusable_for_prefetch():
     assert "requestFingerprint: captionAssistRequestFingerprint(mediaItem, request)" in primer
     assert "function captionAssistRequestFingerprint(mediaItem, request)" in primer
     assert "mediaKey: String(mediaItem && mediaItem.key || '')" in primer
-    assert "if (isFocusedCaptionOpen()) startFocusedCaptionPrefetch(sourceMediaKey);" in primer
+    assert "if (startedFocused) startFocusedCaptionPrefetch(sourceKey);" in primer
     assert "function runCaptionAssistFromUi()" in primer
     assert "return cancelFocusedCaptionPrefetch().then(function ()" in primer
 

@@ -13,7 +13,7 @@ import sys
 import time
 
 from . import config as app_config
-from .caption_ops import _resolve_folder, build_caption_assist_messages, build_caption_enrichment_messages, build_caption_template_assist_messages, list_media_files, load_caption_text, save_caption_text, replace_set_caption_text, serve_media_file
+from .caption_ops import _resolve_folder, caption_assist_request_messages, build_caption_template_assist_messages, list_media_files, load_caption_text, save_caption_text, replace_set_caption_text, serve_media_file
 from .caption_vision import build_caption_vision_messages, build_vision_caption_extras_messages, build_vision_image_caption_messages, build_vision_question_messages, resolve_caption_vision_media, vision_media_data_url
 from .vision_schema_assist import (
     build_vision_vocabulary_sight_messages,
@@ -849,7 +849,6 @@ def caption_assist_route():
         enrich = data.get("mode") == "enrich"
         if data.get("mode") not in (None, "enrich"):
             raise ValueError("Unknown Caption Assist mode.")
-        from .caption_ops import caption_assist_request_messages
         messages = caption_assist_request_messages(data)
         job = enqueue_llm(
             "caption",

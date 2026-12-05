@@ -164,3 +164,34 @@ def test_malformed_enrichment_is_not_ready():
         prep.validate_enrichment('{"suggestions":[{"anchor":"absent","addition":" extra"}]}', "Caption")
     assert prep.validate_enrichment('{"suggestions":[]}', "Caption") == '{"suggestions":[]}'
     assert prep.validate_enrichment('{"suggestions":[{"anchor":"Caption","addition":" detail"}]}', "Caption")
+
+
+def test_stopping_job_is_not_joined_by_explicit_set_preparation(sets, monkeypatch):
+    jobs = {}
+    monkeypatch.setattr(prep, "queue_set_sight", lambda *args: None)
+    def enqueue(client, model, contract, context, label):
+        job = {"jobId": str(len(jobs)), "status": "queued"}
+        jobs[job["jobId"]] = job
+        return job
+    monkeypatch.setattr(llm_runner, "enqueue", enqueue)
+    monkeypatch.setattr(llm_runner, "job_status", lambda job_id: jobs[job_id])
+    monkeypatch.setattr(llm_runner, "cancel_job", lambda job_id: jobs[job_id].update(status="stopping"))
+    first = prep.queue_prepared_captions("one", [item()], "vision", [], owner="lookahead")[0]
+    prep.release_preparation("lookahead")
+    assert jobs[first["jobId"]]["status"] == "stopping"
+    second = prep.queue_prepared_captions("one", [item()], "vision", [])[0]
+    assert second["jobId"] != first["jobId"] and second["status"] == "queued"
+
+
+def test_lookup_observes_publication_before_terminal_receipt(sets, monkeypatch):
+    target = prep._target("one", item())
+    prep._results[target["key"]] = {"target": target, "token": "token", "jobId": "job"}
+    def job_status(job_id):
+        prep.publish_prepared_caption(target, "token", {
+            "ready": True, "text": "Draft", "sight": prep._sight(target),
+            "enrichment": '{"suggestions":[]}', "perspectives": {},
+        })
+        return {"jobId": job_id, "status": "completed"}
+    monkeypatch.setattr(llm_runner, "job_status", job_status)
+    result = prep.lookup_prepared_caption("one", item())["prepared"]
+    assert result["text"] == "Draft" and result["enrichmentReady"]

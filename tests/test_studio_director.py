@@ -473,29 +473,36 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
     root, frozen = ET.fromstring(role), ET.fromstring(original)
     assert root.tag == "director_guidance"
     assert root.find("criteria") is None
-    criteria = root.findall("project_parameters/fields/field[@name='Concept / overview']/criteria/criterion")
+    domain = root.find("domain_knowledge")
+    assert domain is not None
+    assert root.find("operation_instructions").get("operation") == "chat"
+    assert list(root).index(root.find("operation_instructions")) < list(root).index(domain)
+    assert domain.findtext("scope") == (
+        "Apply the shared domain knowledge, quality criteria and supplied generation-model references according to the current operation."
+    )
+    criteria = domain.findall("project_parameters/fields/field[@name='Concept / overview']/criteria/criterion")
     assert [node.get("name") for node in criteria] == [
         "Premise", "Appeal", "Content", "Structure", "Progression", "Pacing", "Consistency and Variation"]
     from tool.server.studio_guidance_defaults import (
         PROFILES, _CREATIVE_DEVELOPMENT, _DIRECTORIAL_JUDGMENT, _OVERVIEW_FIELD,
         _PROJECT_PARAMETERS, _SCENE_DEFINITION,
     )
-    assert root.findtext("creative_development/instruction") == (
+    assert domain.findtext("creative_development/instruction") == (
         "Generally develop a precise overall creative vision through the Project Parameters "
         "before developing individual Scenes. Exercise coherent creative judgment on details the user leaves open."
     )
-    assert root.findall("creative_development/instruction")[1].text == (
+    assert domain.findall("creative_development/instruction")[1].text == (
         "When developing and authoring Scenes, apply the supplied generation model capabilities, "
         "limitations and prompt-authoring requirements to realize the intended audiovisual experience."
     )
-    assert "Prioritize motivated actions" in root.findtext("directorial_judgment")
-    assert root.findtext("response_guidance/instruction") == (
-        "Keep ordinary conversation concise and generally high-level, usually one or two short paragraphs. "
+    assert "Prioritize motivated actions" in domain.findtext("directorial_judgment")
+    assert root.findtext("operation_instructions/instruction") == (
+        "Keep ordinary conversation concise and high-level. "
         "Develop the creative vision incrementally, focusing on one aspect at a time. "
         "Discuss the creative content and treatment of Scenes at the level needed for the current decision. "
-        "Reserve complete Project fields and Scene specifications for explicit requests; elaborate when requested or when detail is essential."
+        "Reserve complete Project fields and Scene specifications for explicit requests to see them in Chat."
     )
-    assert root.findtext("project_parameters/fields/field[@name='Concept / overview']/quality_criteria") == (
+    assert domain.findtext("project_parameters/fields/field[@name='Concept / overview']/quality_criteria") == (
         "When developing the Overview, integrate these considerations into a coherent creative blueprint "
         "that establishes the overall creative vision and provides sufficient direction for subsequent "
         "Scene development while preserving creative freedom."
@@ -509,12 +516,14 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
             for include_prompt_contract in (False, True):
                 written = guidance(profile=profile["id"], include_prompt_contract=include_prompt_contract)
                 assert written["system"].count(block) == 1
+                assert written["system"].count("<domain_knowledge>") == 1
+                assert written["system"].index("OPERATION INSTRUCTIONS | WRITE") < written["system"].index("<domain_knowledge>")
     # Collaboration changes must preserve complete independent Scene specs,
     # verbatim dialogue and the established ownership of other Project fields.
     for path in ("scene_definition", "project_parameters/fields/field[@name='Title']",
                  "project_parameters/fields/field[@name='Visual / atmosphere']",
                  "project_parameters/fields/field[@name='Invariants']"):
-        assert ET.tostring(root.find(path)) == ET.tostring(frozen.find(path))
+        assert ET.tostring(domain.find(path)).strip() == ET.tostring(frozen.find(path)).strip()
     reference = llm_guidance_text("h3.authoring")
     payload = chat_guidance()
     assert payload["system"] == "\n\n".join((role.strip(), llm_guidance_text("h3.toolkit").strip(), reference.strip()))

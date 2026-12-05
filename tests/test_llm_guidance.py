@@ -234,7 +234,7 @@ def test_specialist_xml_preserves_original_text_and_request_contract(monkeypatch
     # Shared domain references are composed into these defaults; the specialist
     # task text and override-replacement contract remain independently testable.
     if module_id == "task.visual_direction":
-        root.remove(root.find("scene_definition"))
+        root.remove(root.find("domain_knowledge"))
     elif module_id == "task.storyboard.define_invariants":
         root.remove(root.find("field"))
     assert " ".join("".join(root.itertext()).split()) == prose
@@ -286,11 +286,14 @@ def test_storyboard_authoring_uses_same_domain_definitions_as_studio(monkeypatch
         ("repair_scenes", "", {"instruction": "Clarify the vendor's position."}),
     ):
         request = storyboard_request(story, scene_id, operation, **kwargs)
+        assert request["prompt"].count("<domain_knowledge>") == 1, operation
+        assert request["prompt"].index("<domain_knowledge>") < request["prompt"].index("[CURRENT TASK]"), operation
         for block in (_CREATIVE_DEVELOPMENT, _DIRECTORIAL_JUDGMENT, _PROJECT_PARAMETERS, _SCENE_DEFINITION):
             assert request["prompt"].count(block) == 1, operation
 
     visual = storyboard_request(story, "s1", "visual_direction")
     assert visual["system_prompt"].count(_SCENE_DEFINITION) == 1
+    assert visual["system_prompt"].index("<scope>") < visual["system_prompt"].index("<domain_knowledge>")
     assert _PROJECT_PARAMETERS not in visual["system_prompt"]
     invariants = storyboard_request(story, "", "define_invariants")
     assert invariants["prompt"].count(_INVARIANTS_FIELD) == 1

@@ -1753,6 +1753,8 @@ function captureCaptionPreparationInput(item, savedOnly) {
   var autoPrimer = String(buildAutoPrimer(item.fileName, item.key) || '').trim();
   var sourceCaption = String(item.caption || '');
   var draft = savedOnly ? (sourceCaption.trim() || autoPrimer) : getCaptionAssistDraftForMediaItem(item);
+  // An untouched blank editor and its automatic primer represent the same baseline.
+  if (!sourceCaption.trim() && !draft.trim()) draft = autoPrimer;
   var request = buildCaptionAssistRequest(item, {draft:draft});
   delete request.openSight;
   var hints = getCaptionAssistTagMismatchHints(item, request);

@@ -454,7 +454,7 @@ function startFocusedCaptionPrefetch(sourceMediaKey) {
   function next() {
     if (!active()) return false;
     var target = getNextFocusedCaptionTarget(Math.max(prefetch.index, focusedCaptionState.itemIndex));
-    if (!target) return true;
+    if (!target) { prefetch.done=true; return true; }
     prefetch.index = target.index;
     prefetch.itemKey = target.itemKey;
     return queueCaptionPreparation([target.item],function(){return !active();}).then(function(payload) {
@@ -471,7 +471,7 @@ function startFocusedCaptionPrefetch(sourceMediaKey) {
     }).then(function(){return active() ? next() : false;});
   }
   prefetch.promise = Promise.resolve().then(next).finally(function(){
-    if(focusedCaptionPrefetch === prefetch) focusedCaptionPrefetch = null;
+    if(focusedCaptionPrefetch === prefetch && !prefetch.done) focusedCaptionPrefetch = null;
   });
   return prefetch.promise;
 }

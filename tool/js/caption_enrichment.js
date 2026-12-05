@@ -414,16 +414,18 @@ function maybeRunCaptionAssistEnrichment() {
     return captionAssistCandidate===candidate && state.currentItem===item &&
       String(state.folder || '')===folder && latest && latest.fingerprint===input.fingerprint;
   }
+  var waitFailed=false;
   return lookupCaptionPreparation(folder,captured).then(function(found){
     if(!current() || !found.job) return found;
     return waitForCaptionAssistJob(found.job,{consume:false,isCancelled:function(){return !current();}})
-      .catch(function(err){if(current()) reportConsoleError('Prepare Captions',err);})
+      .catch(function(err){waitFailed=true;if(current()) reportConsoleError('Prepare Captions',err);})
       .then(function(){return current() ? lookupCaptionPreparation(folder,captured) : {};});
   }).then(function(found){
     if(!current()) return false;
     if(found.prepared && found.prepared.text===candidate.text &&
        captionAssistSightFingerprint(found.prepared.sight)===captionAssistSightFingerprint(input.request.openSight))
       rememberPreparedCaptionEnrichment(item,candidate,found.prepared);
+    if(waitFailed && !captionAssistEnrichmentCache.has(input.fingerprint)) return false;
     return useCachedOrRun();
   }).catch(function(err){
     if(!current()) return false;

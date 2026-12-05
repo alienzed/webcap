@@ -1805,14 +1805,16 @@ function tryPreparedCaption(item, active) {
       state.currentItem.key === item.key &&
       JSON.stringify(captureCaptionPreparationInput(state.currentItem,false)) === JSON.stringify(input);
   }
+  var waitFailed = false;
   return lookupCaptionPreparation(folder,input).then(function (found) {
     if (!current() || !found.job) return found;
     setStatus('Waiting for prepared caption…');
     return waitForCaptionAssistJob(found.job,{consume:false,isCancelled:function(){return !current();}})
-      .catch(function(err){if(current()) reportConsoleError('Prepare Captions',err);})
+      .catch(function(err){waitFailed=true;if(current()) reportConsoleError('Prepare Captions',err);})
       .then(function(){return current() ? lookupCaptionPreparation(folder,input) : {};});
   }).then(function(found){
-    if (!current() || !found.prepared || input.savedText) return false;
+    if (!current() || input.savedText) return false;
+    if (!found.prepared) return waitFailed ? null : false;
     var prepared=found.prepared;
     // Reuse the normal Sight metadata publication before showing prepared work.
     var existingSight=state.currentItem.metadata && state.currentItem.metadata.vision_sight;
@@ -2192,7 +2194,10 @@ function runCaptionAssist() {
       (startedFocused ? isFocusedCaptionRequestCurrent(sourceKey, lookupToken) :
         isCaptionAssistPresentationOpenFor(sourceKey));
   }
-  return tryPreparedCaption(item, active).then(function (prepared) {
+  return Promise.resolve().then(function(){return tryPreparedCaption(item,active);}).catch(function(err){
+    if(active()) reportConsoleError('Prepared caption lookup',err);
+    return false;
+  }).then(function (prepared) {
     var stillActive = active();
     if (captionAssistPreparedLookup === lookup) {
       captionAssistPreparedLookup = null;
@@ -2200,6 +2205,11 @@ function runCaptionAssist() {
       updatePrimerCaptionResetUi();
     }
     if (!stillActive) return false;
+    if (prepared === null) {
+      setStatus('Caption preparation ended without a draft. Use Caption Assist to retry.');
+      syncCaptionAssistCandidateUi();
+      return false;
+    }
     if (prepared) {
       syncCaptionAssistCandidateUi();
       maybeRunCaptionAssistEnrichment();

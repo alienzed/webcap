@@ -789,6 +789,30 @@ def _execute_claimed(job_id, gpu_reserved):
         contract = {**contract, "messages": messages}
 
     from .storyboard_llm_runtime import run_contract, run_freeform_chat
+    if client == "caption" and contract.get("operation") == "caption_prepare":
+        from .caption_preparation import prepare_caption, publish_prepared_caption
+
+        preparation = context["captionPreparation"]
+        target, token = preparation["target"], preparation["token"]
+
+        def cancelled():
+            return execution_get_job(job_id).get("status") == "stopping"
+
+        def publish(record):
+            with _enqueue_lock:
+                if not cancelled():
+                    publish_prepared_caption(target, token, record)
+
+        def run(messages):
+            return run_freeform_chat(model_id, messages, gpu_reserved=bool(gpu_reserved))
+
+        result = prepare_caption(target, run, cancelled, publish)
+        with _enqueue_lock:
+            if cancelled():
+                return execution_finish_job_transient(job_id, status="stopped",
+                                                      error="Caption preparation stopped.")
+            return execution_finish_job_transient(job_id, status="completed", result=result or {})
+
     if client == "storyboard" and context.get("operation") == "first_cut_sequence":
         from .storyboard_first_cut import run_director_steps
 
@@ -1534,6 +1558,9 @@ def enqueue(client, model_id, contract, context=None, label=""):
                 "sceneTitle": str(context.get("sceneTitle") or ""),
                 **({"folder": context["setSight"]["folder"], "source": context["setSight"]["media"]}
                    if client == "caption" and contract.get("operation") == "vision_schema_sight" and context.get("setSight") else {}),
+                **({"folder": context["captionPreparation"]["target"]["folder"],
+                    "source": context["captionPreparation"]["target"]["media"]}
+                   if client == "caption" and contract.get("operation") == "caption_prepare" else {}),
             },
         )
     _ensure_monitor_started()

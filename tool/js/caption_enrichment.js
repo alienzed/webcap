@@ -1,7 +1,7 @@
 // Director additions use saved Sight. Suggestions are never applied automatically.
 var captionAssistEnrichment = null;
 var captionAssistEnrichmentLookahead = null; // at most one speculative Director job
-var captionAssistEnrichmentCache = new Map(); // small, session-only parsed suggestions
+var captionAssistEnrichmentCache = new Map(); // session-only parsed suggestions
 
 function parseCaptionAssistEnrichment(text, caption) {
   var raw = String(text || '').trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, '');
@@ -270,8 +270,7 @@ function captionAssistEnrichmentRemember(task) {
     suggestions:task.suggestions.map(function (row) { return {anchor:row.anchor, addition:row.addition}; }),
     handled:false
   });
-  while (captionAssistEnrichmentCache.size > 3)
-    captionAssistEnrichmentCache.delete(captionAssistEnrichmentCache.keys().next().value);
+
 }
 
 function startCaptionAssistEnrichmentTask(item, candidate, input) {
@@ -345,6 +344,27 @@ function presentCaptionAssistEnrichmentTask(task, candidate) {
   return task.promise || Promise.resolve(true);
 }
 
+function rememberPreparedCaptionEnrichment(item,candidate,prepared) {
+  var input=captionAssistEnrichmentInputs(item,candidate);
+  if(!input) return false;
+  if (prepared.enrichmentError) {
+    captionAssistEnrichmentCache.set(input.fingerprint,{suggestions:[],handled:true});
+    reportConsoleError('Prepared caption enrichment',new Error(prepared.enrichmentError));
+    return true;
+  }
+  if (typeof prepared.enrichment !== 'string') return false;
+  try {
+    var parsed=parseCaptionAssistEnrichment(prepared.enrichment,candidate.text);
+    if(parsed.rejected.length) reportConsoleWarning('Caption enrichment','Skipped ambiguous suggestions: '+parsed.rejected.join(', '));
+    captionAssistEnrichmentRemember({fingerprint:input.fingerprint,suggestions:parsed.suggestions});
+    return true;
+  } catch(err) {
+    captionAssistEnrichmentCache.set(input.fingerprint,{suggestions:[],handled:true});
+    reportConsoleError('Prepared caption enrichment',err);
+    return true;
+  }
+}
+
 function maybeRunCaptionAssistEnrichment() {
   var candidate = captionAssistCandidate;
   var item = state && state.currentItem;
@@ -362,19 +382,53 @@ function maybeRunCaptionAssistEnrichment() {
   }
   if (captionAssistEnrichmentLookahead && captionAssistEnrichmentLookahead.mediaKey === item.key)
     cancelCaptionAssistEnrichmentLookahead(); // Inputs changed before adoption.
-  var cached = captionAssistEnrichmentCache.get(input.fingerprint);
-  if (cached) {
-    if (cached.handled) return Promise.resolve(true);
-    return presentCaptionAssistEnrichmentTask({
-      candidate:candidate, mediaKey:item.key, folder:String(state.folder || ''),
-      fingerprint:input.fingerprint, originalText:input.original,
-      phase:cached.suggestions.length ? 'review' : 'empty', jobId:'',
-      suggestions:cached.suggestions.map(function (row) {
-        return {anchor:row.anchor, addition:row.addition, pending:true};
-      })
-    }, candidate);
+  function useCachedOrRun() {
+    if (captionAssistCandidate !== candidate || state.currentItem !== item) return false;
+    var latest=captionAssistEnrichmentInputs(item,candidate);
+    if (!latest || latest.fingerprint !== input.fingerprint) return false;
+    if (captionAssistEnrichment && captionAssistEnrichment.candidate === candidate &&
+        captionAssistEnrichment.fingerprint === input.fingerprint)
+      return captionAssistEnrichment.promise || true;
+    var cached=captionAssistEnrichmentCache.get(input.fingerprint);
+    if(cached) {
+      if(cached.handled) return true;
+      return presentCaptionAssistEnrichmentTask({
+        candidate:candidate, mediaKey:item.key, folder:String(state.folder || ''),
+        fingerprint:input.fingerprint, originalText:input.original,
+        phase:cached.suggestions.length ? 'review' : 'empty', jobId:'',
+        suggestions:cached.suggestions.map(function(row){
+          return {anchor:row.anchor,addition:row.addition,pending:true};
+        })
+      },candidate);
+    }
+    return presentCaptionAssistEnrichmentTask(startCaptionAssistEnrichmentTask(item,candidate,input),candidate);
   }
-  return presentCaptionAssistEnrichmentTask(startCaptionAssistEnrichmentTask(item, candidate, input), candidate);
+  if(captionAssistEnrichmentCache.has(input.fingerprint)) return Promise.resolve(useCachedOrRun());
+  var folder=String(state.folder || '');
+  var captured=captureCaptionPreparationInput(item,false);
+  if(!captured || !captured.savedText || captured.savedText!==candidate.text)
+    return Promise.resolve(useCachedOrRun());
+  function current() {
+    var latest=captionAssistEnrichmentInputs(item,candidate);
+    return captionAssistCandidate===candidate && state.currentItem===item &&
+      String(state.folder || '')===folder && latest && latest.fingerprint===input.fingerprint;
+  }
+  return lookupCaptionPreparation(folder,captured).then(function(found){
+    if(!current() || !found.job) return found;
+    return waitForCaptionAssistJob(found.job,{consume:false,isCancelled:function(){return !current();}})
+      .catch(function(err){if(current()) reportConsoleError('Prepare Captions',err);})
+      .then(function(){return current() ? lookupCaptionPreparation(folder,captured) : {};});
+  }).then(function(found){
+    if(!current()) return false;
+    if(found.prepared && found.prepared.text===candidate.text &&
+       captionAssistSightFingerprint(found.prepared.sight)===captionAssistSightFingerprint(input.request.openSight))
+      rememberPreparedCaptionEnrichment(item,candidate,found.prepared);
+    return useCachedOrRun();
+  }).catch(function(err){
+    if(!current()) return false;
+    reportConsoleError('Prepared caption enrichment',err);
+    return useCachedOrRun();
+  });
 }
 
 function warmCaptionAssistEnrichment(mediaItem, candidate) {

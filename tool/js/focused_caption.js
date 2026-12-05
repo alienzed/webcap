@@ -13,7 +13,7 @@ var focusedCaptionState = {
   useArmedText: ''
 };
 
-var focusedCaptionPrefetch = null; // one-deep speculative caption + optional shared Caption Vision assessment
+var focusedCaptionPrefetch = null; // one active speculative preparation sequence
 var focusedCaptionVisionPhrases = {
   enabled: false,
   mediaKey: '',
@@ -470,138 +470,37 @@ function startFocusedCaptionPrefetch(sourceMediaKey) {
   if (!focusedCaptionState.open || isFocusedCaptionReviewMode() ||
       focusedCaptionState.itemKey !== String(sourceMediaKey || '') ||
       captionAssistPendingJobId) return Promise.resolve(false);
-  var target = getNextFocusedCaptionTarget(focusedCaptionState.itemIndex);
-  if (!target) return cancelCaptionAssistEnrichmentLookahead();
-  var saved = captionAssistSavedCandidatesByMedia[target.itemKey];
-  if (saved) {
-    // Saved next drafts need no second Director caption; warm only their enrichment.
-    return cancelFocusedCaptionPrefetch(target.itemKey).then(function () {
-      if (!focusedCaptionState.open || isFocusedCaptionReviewMode() ||
-          focusedCaptionState.itemKey !== String(sourceMediaKey || '')) return false;
-      return warmCaptionAssistEnrichment(target.item, {
-        mediaKey:target.itemKey, text:saved.text, model:saved.model,
-        sourceCaption:saved.sourceCaption, sightFingerprint:saved.sightFingerprint,
-        annotationsAtGeneration:saved.annotationsAtGeneration
-      });
-    });
+  if (focusedCaptionPrefetch && !focusedCaptionPrefetch.discarded)
+    return focusedCaptionPrefetch.promise;
+  var prefetch = {folder:String(state.folder || ''), index:focusedCaptionState.itemIndex,
+    discarded:false, promise:null};
+  focusedCaptionPrefetch = prefetch;
+  function active() {
+    return !prefetch.discarded && focusedCaptionPrefetch === prefetch &&
+      focusedCaptionState.open && !isFocusedCaptionReviewMode() &&
+      String(state.folder || '') === prefetch.folder;
   }
-  if (focusedCaptionPrefetch && !focusedCaptionPrefetch.discarded &&
-      focusedCaptionPrefetch.itemKey === target.itemKey) return focusedCaptionPrefetch.promise;
-
-  return cancelFocusedCaptionPrefetch().then(function () {
-    if (!focusedCaptionState.open || isFocusedCaptionReviewMode() ||
-        focusedCaptionState.itemKey !== String(sourceMediaKey || '') ||
-        captionAssistPendingJobId) return false;
-    var prefetch = {
-      itemKey: target.itemKey, index: target.index, folder: String(state.folder || ''),
-      fingerprint: '', jobId: '', candidate: null, sightPending: true,
-      discarded: false, visionTask: null, phraseTask: null, promise: null
-    };
-    focusedCaptionPrefetch = prefetch;
-    function active() {
-      return !prefetch.discarded && focusedCaptionPrefetch === prefetch &&
-        focusedCaptionState.open && String(state.folder || '') === prefetch.folder;
-    }
-    prefetch.promise = loadCaptionVisionCapabilities().then(function () {
-      if (!active()) return null;
-      return refreshSetIntelligenceItem(target.item, {
-        open: 'missing', context: false, silent: true, allowOpenFailure: true,
-        isCancelled: function () { return prefetch.discarded; }
-      });
-    }).then(function (prepared) {
-      prefetch.sightPending = false;
-      if (!active() || prepared !== true) return null;
-      var request = buildCaptionAssistRequest(target.item);
-      prefetch.fingerprint = captionAssistRequestFingerprint(target.item, request);
-      if (!request.model) throw new Error('Select a Director model before using Caption Assist.');
-      return requestCaptionAssistCandidate(target.item, request, {
-        onJob: function (job) {
-          prefetch.jobId = String(job.jobId || '');
-          if (prefetch.discarded) return cancelCaptionAssistJob(prefetch.jobId);
-          return null;
-        }
-      });
-    }).then(function (candidate) {
-      if (!active() || !candidate) return null;
-      prefetch.candidate = candidate;
-      warmCaptionAssistEnrichment(target.item, candidate);
-      return candidate;
-    }).catch(function (err) {
-      prefetch.sightPending = false;
-      if (!prefetch.discarded) reportConsoleError('Focus Caption', err);
-      return null;
-    });
-    return prefetch.promise;
+  function next() {
+    if (!active()) return false;
+    var target = getNextFocusedCaptionTarget(Math.max(prefetch.index, focusedCaptionState.itemIndex));
+    if (!target) return true;
+    prefetch.index = target.index;
+    prefetch.itemKey = target.itemKey;
+    return queueCaptionPreparation([target.item],true).then(function(payload) {
+      if (!active()) return false;
+      var job = payload.jobs && payload.jobs[0];
+      if (!job) return true;
+      // The server owns admitted jobs. Leaving Focus Caption stops future
+      // speculative admissions, never cancels explicit work joined here.
+      return waitForCaptionAssistJob(job,{consume:false,isCancelled:function(){return !active();}});
+    }).catch(function(err) {
+      if(active()) reportConsoleError('Caption preparation · '+target.item.fileName,err);
+    }).then(function(){return active() ? next() : false;});
+  }
+  prefetch.promise = Promise.resolve().then(next).finally(function(){
+    if(focusedCaptionPrefetch === prefetch) focusedCaptionPrefetch = null;
   });
-}
-
-function useFocusedCaptionPrefetchForCurrentItem() {
-  var mediaItem = state && state.currentItem;
-  var prefetch = focusedCaptionPrefetch;
-  if (!prefetch) return Promise.resolve(false);
-  if (
-    !mediaItem ||
-    mediaItem.key !== focusedCaptionState.itemKey ||
-    prefetch.itemKey !== mediaItem.key ||
-    prefetch.index !== focusedCaptionState.itemIndex
-  ) {
-    return cancelFocusedCaptionPrefetch().then(function () { return false; });
-  }
-
-   function presentCandidate(candidate) {
-    if (!candidate || !focusedCaptionState.open || !state.currentItem || state.currentItem.key !== prefetch.itemKey) {
-      return false;
-    }
-    var latestRequest = buildCaptionAssistRequest(state.currentItem);
-    if (captionAssistRequestFingerprint(state.currentItem, latestRequest) !== prefetch.fingerprint) {
-      return cancelFocusedCaptionPrefetch().then(function () { return false; });
-    }
-    var adoptedPrefetch = prefetch;
-    focusedCaptionPrefetch = null;
-    candidate.missingGroups = getCaptionAssistMissingGroups(candidate.mediaKey);
-    candidate.prefetched = true;
-    captionAssistCandidate = candidate;
-    syncCaptionAssistCandidateUi();
-    setStatus(
-      isFocusedCaptionReviewMode()
-        ? (candidate.omittedAssignments.length
-          ? 'Check selected annotations against this caption.'
-          : 'Caption ready to review.')
-        : (candidate.omittedAssignments.length
-          ? 'Caption draft has selected annotations to reconcile.'
-          : 'AI caption candidate ready.')
-    );
-    var suppliedFindings = isFocusedCaptionReviewMode()
-      ? (focusedCaptionState.discrepanciesByMediaKey[candidate.mediaKey] || [])
-      : [];
-    if (suppliedFindings.length) {
-      setCaptionDiscrepancyFindingsForCandidate(
-        candidate,
-        suppliedFindings,
-        focusedCaptionState.discrepancySourceLabel || 'QA'
-      );
-    }
-    maybeRunCaptionAssistEnrichment();
-    if (!isFocusedQaReviewMode()) startFocusedCaptionPrefetch(candidate.mediaKey);
-    return true;
-  }
-
-  if (prefetch.candidate) return Promise.resolve(presentCandidate(prefetch.candidate));
-
-  captionAssistPendingJobId = prefetch.jobId || 'prefetch';
-  updatePrimerCaptionResetUi();
-  setStatus('Caption Assist preloaded candidate finishing...');
-  return prefetch.promise.then(function (candidate) {
-    if (captionAssistPendingJobId === prefetch.jobId || captionAssistPendingJobId === 'prefetch') {
-      captionAssistPendingJobId = '';
-      updatePrimerCaptionResetUi();
-    }
-    if (!candidate) {
-      if (focusedCaptionPrefetch === prefetch) focusedCaptionPrefetch = null;
-      return false;
-    }
-    return presentCandidate(candidate);
-  });
+  return prefetch.promise;
 }
 
 function getFocusedCaptionEntryKeys(targetMediaKey, mode) {
@@ -774,12 +673,8 @@ function prepareFocusedCaptionCurrentItem() {
     var restoredKey = state.currentItem.key;
     var restored = restoreCaptionAssistCandidate(state.currentItem);
     if (isFocusedCaptionReviewMode()) return Promise.resolve(restored);
-    return cancelFocusedCaptionPrefetch().then(function () {
-      if (restored && focusedCaptionState.open && focusedCaptionState.itemKey === restoredKey) {
-        startFocusedCaptionPrefetch(restoredKey);
-      }
-      return restored;
-    });
+    if (restored) startFocusedCaptionPrefetch(restoredKey);
+    return Promise.resolve(restored);
   }
   if (isFocusedQaReviewMode()) {
     var alternative = qaFocusReviewAlternative(state.currentItem.key);
@@ -801,12 +696,7 @@ function prepareFocusedCaptionCurrentItem() {
     }
   }
   if (isFocusedQaReviewMode()) return presentFocusedReviewCandidate(state.currentItem);
-  return useFocusedCaptionPrefetchForCurrentItem().then(function (usedPrefetch) {
-    if (usedPrefetch) return true;
-    if (!focusedCaptionState.open || !state.currentItem ||
-        state.currentItem.key !== focusedCaptionState.itemKey) return false;
-    return runCaptionAssist();
-  });
+  return runCaptionAssist();
 }
 
 function syncFocusedCaptionSelection(mediaKey) {
@@ -900,11 +790,7 @@ function moveFocusedCaption(delta, options) {
   }
   var step = delta < 0 ? -1 : 1;
   var nextIndex = focusedCaptionState.itemIndex + step;
-  var nextMediaKey = focusedCaptionState.itemKeys[nextIndex] || '';
-  var keepPrefetch = focusedCaptionPrefetch && focusedCaptionPrefetch.index === nextIndex;
   return cancelFocusedCaptionCurrentRequest().then(function () {
-    return keepPrefetch ? true : cancelFocusedCaptionPrefetch(nextMediaKey);
-  }).then(function () {
     return cancelCurrentCaptionVision();
   }).then(function () {
     clearCaptionAssistCandidate();

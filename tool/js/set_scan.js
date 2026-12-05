@@ -517,6 +517,39 @@
       .catch(function (err) { reportConsoleError('Set Sight metadata', err); });
   }
 
+  function queueCaptionPreparation(items, speculative) {
+    var folder = String(state.folder || '');
+    var inputs = items.map(function(item){return captureCaptionPreparationInput(item,true);}).filter(Boolean);
+    if (!inputs.length) return Promise.resolve({jobs:[]});
+    var model=String(getCaptionVisionModelId() || '').trim();
+    var groups=setIntelligenceVisionContext().groups;
+    return loadCaptionVisionCapabilities().then(function(){
+      if (speculative && (String(state.folder || '') !== folder || !isFocusedCaptionOpen()))
+        return {jobs:[]};
+      return requestJson('/caption/prepare',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({operation:'queue',folder:folder,items:inputs,
+          visionModel:model,groups:groups})
+      });
+    });
+    // inputs, model and groups must be captured before async navigation.
+  }
+
+  function runPrepareCaptions() {
+    var folder=String(state.folder || '');
+    var files=new Set(getSetIntelligenceScopeFiles());
+    var items=(state.items || []).filter(function(item){return files.has(item.fileName);});
+    if(!folder || !items.length) { setStatus('Select media to prepare captions.'); return; }
+    var button=el('set-dashboard-prepare-captions');
+    button.disabled=true;
+    return queueCaptionPreparation(items,false).then(function(payload){
+      reportConsoleInfo('Prepare Captions',folder+': '+payload.jobs.length+' queued or already running; existing drafts preserved.');
+      window.refreshActivityMonitor();
+      setStatus(payload.jobs.length ? 'Caption preparation queued.' : 'Captions already prepared or drafts preserved.');
+    }).catch(function(err){reportConsoleError('Prepare Captions',err);setStatus(String(err.message || err));})
+      .finally(function(){button.disabled=false;});
+  }
+
   function runSetIntelligence(forceMode, explicitFiles) {
     var selectedMode = typeof forceMode === 'string' ? forceMode : '';
     if (selectedMode && selectedMode !== 'open') throw new Error('Invalid Sight refresh selection.');
@@ -901,6 +934,7 @@
     closeBtn.onclick = function () { window.closeSetDashboard(); };
     stopBtn.onclick = stopSetIntelligence;
     rescanBtn.onclick = function () { runSetIntelligence(); };
+    el('set-dashboard-prepare-captions').onclick = runPrepareCaptions;
     forceBtn.onclick = function () { runSetIntelligence('open'); };
     itemView.onclick = function () { openSightReviewForFile(el('set-scan-item-select').value); };
     ['sight', 'ask', 'describe'].forEach(function (name) {
@@ -1063,6 +1097,11 @@
     return cancelOwnedSight(itemSightRefresh);
   }
 
+  window.queueCaptionPreparation = queueCaptionPreparation;
+  window.refreshPreparedCaptionSight = function(folder,file) {
+    var model=String(getCaptionVisionModelId() || '').trim();
+    return requestCachedIntelligenceReport(folder,[file],model);
+  };
   window.refreshQueuedSightEvidence = refreshQueuedSightEvidence;
   window.cancelItemSightRefresh = cancelItemSightRefresh;
   window.refreshSetIntelligenceItem = refreshSetIntelligenceItem;

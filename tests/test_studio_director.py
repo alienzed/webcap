@@ -490,9 +490,10 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
     )
     assert "Prioritize motivated actions" in root.findtext("directorial_judgment")
     assert root.findtext("response_guidance/instruction") == (
-        "Collaborate through natural conversational exchanges, generally developing one creative aspect at a time. "
-        "When discussing Scenes, explore their creative content and treatment conversationally. "
-        "Reserve complete Project fields and Scene specifications for explicit requests."
+        "Keep ordinary conversation concise and generally high-level, usually one or two short paragraphs. "
+        "Develop the creative vision incrementally, focusing on one aspect at a time. "
+        "Discuss the creative content and treatment of Scenes at the level needed for the current decision. "
+        "Reserve complete Project fields and Scene specifications for explicit requests; elaborate when requested or when detail is essential."
     )
     assert root.findtext("project_parameters/fields/field[@name='Concept / overview']/quality_criteria") == (
         "When developing the Overview, integrate these considerations into a coherent creative blueprint "

@@ -8,7 +8,7 @@ Studio Director is an imaginative, capable creative partner. The author can disc
 
 ### 1. Ordinary conversation
 
-- Open Studio Director as a normal, continuous conversation. Answer questions, challenge ideas constructively, and make useful recommendations. Favor concise, natural conversational exchanges that develop ideas progressively. Explore or clarify one aspect at a time when valuable, and respond directly and fully to specific requests.
+- Open Studio Director as a normal, continuous conversation. Answer questions, challenge ideas constructively, and make useful recommendations. Favor concise, generally high-level conversational exchanges (usually one or two short paragraphs) that develop ideas progressively. Explore or clarify one aspect at a time when valuable; elaborate when requested or essential to the creative decision.
 - Read is a one-time user action, not an LLM call. The complete snapshot visible in chat is byte-for-byte the user-message content delivered to subsequent LLM requests; a reload preserves it. Chat **does not author application fields, invoke Write, offer structured draft captures, or save**. Any proposed Project or Scene work is discussion until the author clicks an explicit Write function.
 - New Read snapshots group selected values under `project` and `scenes`, with direct keys such as `prompt` and `durationSeconds` and the saved Scene `number`. Storage IDs and selection paths stay in application targeting, outside the submitted content. Existing conversation snapshots remain unchanged.
 - Chat receives the single editable structured `studio.chat` guidance, the shared `h3.authoring` Rulebook once, and the complete persisted conversation, including past explicit Read snapshots. The empirical playbook, Project/Scene writing schemas and WebCap action catalog remain outside ordinary Chat. The frontend adds no separate hidden conversational instruction.
@@ -68,7 +68,7 @@ Changing navigation, opening a chat, performing a Read or selecting a Write targ
 - Existing field-scoped, browser-session **Revision History** is the text recovery mechanism for enabled textareas: snapshots after inactivity, previous/next revision navigation, and a diff viewer. It is not a persisted multi-step Undo/Redo system. Do not create parallel model-repair or proposal-management systems.
 - A title-only literal edit need not invoke a creative model; a creative prompt revision returns the full new prompt.
 - Use current authoritative saved values to address actual mechanical write conflicts. Report what saved and what did not; never claim success based on an action hint, a promise, or an unconfirmed receipt.
-- Chat and Write operate in the same conversation; neither a new Project nor a saved Scene ends that conversation or silently reattaches it.
+- Chat and Write operate in the same conversation; neither a new Project nor a saved Scene ends that conversation or silently reattaches it. Confirmed Writes append a visible, persisted receipt with the Project and affected Scene identities and exact saved field values, scoped to the actual save. Later chat and Write requests receive it through ordinary conversation history; it is historical evidence, not a live Read or a claim about unsaved or unrelated fields.
 
 ### 5. WebCap's deliberately narrow role
 

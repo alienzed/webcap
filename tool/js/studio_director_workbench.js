@@ -1427,10 +1427,10 @@
           throw new Error('Scene save returned no authoritative saved result.');
         var savedFields = {};
         Object.keys(changes).forEach(function (key) {savedFields[key] = result.scene[key];});
-        return window.refreshStudioDirectorStoryIfOpen(story.id).then(function () {
-          return window.studioDirectorBridge.recordApplied('scene.director.revision',result.story,{
-            sceneId:sceneId, savedFields:savedFields
-          });
+        return window.studioDirectorBridge.recordApplied('scene.director.revision',result.story,{
+          sceneId:sceneId, savedFields:savedFields
+        }).then(function () {
+          return window.refreshStudioDirectorStoryIfOpen(story.id);
         }).catch(function (error) {
           error.saved = true;
           error.savedScene = result.scene;

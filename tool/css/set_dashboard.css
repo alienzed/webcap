@@ -39,7 +39,7 @@
   inset: 0;
   z-index: 12000;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   padding: 20px;
   background: rgba(0, 0, 0, .58);
@@ -819,10 +819,10 @@
 #set-dashboard-modal .set-scan-inspection-disclosure > summary { font-size:18px; }
 #set-dashboard-modal #set-scan-focus-overlay {
   position:fixed; inset:0; z-index:12090; padding:24px;
-  background:#000a; display:flex; align-items:center; justify-content:center;
+  background:#000a; display:flex; align-items:flex-start; justify-content:center;
 }
 #set-dashboard-modal .set-scan-focus-panel {
-  width:min(90vw,1400px); max-height:90vh; overflow:auto; padding:24px;
+  width:min(90vw,1400px); max-height:min(90vh,calc(100dvh - 48px)); overflow:auto; padding:24px;
   display:flex; flex-direction:column; gap:20px; min-width:0;
   border:1px solid var(--border); border-radius:12px; background:var(--panel); color:var(--text);
   box-shadow:0 20px 70px #0007;

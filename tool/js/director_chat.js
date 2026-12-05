@@ -485,7 +485,7 @@
     status.textContent = 'Starting ' + (preset === 'coherence' ? 'coherence review' : 'revision') + '…';
     syncControls();
     Promise.resolve(window.startStudioRevision({
-      instruction:instruction,preset:preset,modelId:state.modelId,thinking:studioThinking(),editorialPass:studioEditorial(),
+      instruction:instruction,preset:preset,modelId:state.modelId,thinking:studioThinking(),editorialPass:preset !== 'coherence' && studioEditorial(),
       projectId:scope.projectId,
       selectedSceneIds:preset === 'coherence' ? undefined : selectedSceneIds,
       generateFreshTakes:el('director-studio-revision-fresh').checked
@@ -1982,13 +1982,19 @@
     profile.disabled = state.pending;
     var clear = el('director-chat-clear');
     var revising = studioRevisionActive();
+    // Keep one set of Write options and its existing checked state across
+    // the ordinary Write panel and the dedicated Revise Scenes screen.
+    var writeOptions = el('studio-write-model-options');
+    var optionsSlot = el(revising ? 'studio-revision-options-slot' : 'studio-write-options-slot');
+    if (writeOptions.parentElement !== optionsSlot) optionsSlot.appendChild(writeOptions);
     var thinking = el('director-chat-thinking');
     var thinkingSupported = studioThinkingSupported();
     thinking.parentElement.classList.toggle('hidden', !studio || !thinkingSupported);
     thinking.disabled = !studio || !thinkingSupported || state.pending || studioRevisionRunning;
     if (!thinkingSupported) thinking.checked = false;
     var editorial = el('director-chat-editorial');
-    editorial.parentElement.classList.toggle('hidden', !studio);
+    editorial.parentElement.classList.toggle('hidden', !studio ||
+      (revising && el('director-studio-revision-preset').value === 'coherence'));
     editorial.disabled = !studio || state.pending || studioRevisionRunning;
     var revisionInput = el('director-studio-revision-input');
     var revisionPreset = el('director-studio-revision-preset');
@@ -3889,7 +3895,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ model: state.modelId,
             operation: activeChatMode === 'storyboard' ? 'studio_chat' : 'freeform_chat',
-            thinking: activeChatMode === 'storyboard' && studioThinking(),
+            thinking: false,
             messages: outboundMessages })
         });
       }).then(function (payload) {

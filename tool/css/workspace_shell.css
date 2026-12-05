@@ -3987,6 +3987,9 @@ html[data-theme="dark"] .app-frame > #console-panel .console-panel-header {
 .studio-director-workbench .studio-dw-undo button {font-size:14px;min-width:112px;}
 .studio-director-workbench .studio-dw-submit {position:sticky;bottom:-18px;z-index:2;display:flex;flex-direction:column;gap:8px;padding:12px 0;background:var(--panel);border-top:1px solid var(--border);}
 .studio-director-workbench .studio-dw-submit span {font-size:14px;color:var(--muted);}
+.studio-write-model-options {display:flex;flex-wrap:wrap;align-items:center;gap:12px;}
+.studio-write-model-options label {font-size:16px;}
+#studio-write-options-slot:not(.studio-write-scene-options) label:has(#director-chat-editorial) {display:none;}
 .studio-director-workbench #studio-dw-read-preview {border:1px solid var(--border);border-radius:9px;padding:9px;}
 .studio-director-workbench #studio-dw-read-preview pre {white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;max-height:260px;overflow:auto;}
 .studio-director-workbench .studio-dw-assessment-item {width:100%;text-align:left;font-size:15px;border-radius:9px;border:1px solid var(--border);min-height:40px;background:var(--panel);padding:9px;}

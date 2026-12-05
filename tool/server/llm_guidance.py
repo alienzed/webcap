@@ -98,7 +98,7 @@ MODULES = (
     ("studio.imaginative", "Imaginative", "Studio profiles", "Current role with imaginative emphasis."),
     ("studio.render", "Render-focused", "Studio profiles", "Current role with renderability emphasis."),
     ("h3.toolkit", "H3 creative toolkit", "Model expertise", "Audiovisual capabilities and possible techniques. Included in H3 creative authoring."),
-    ("h3.authoring", "H3 prompt reference", "Model expertise", "Technical H3 prompt structure and dialogue notation; used by Director Chat and Scene/prompt writing."),
+    ("h3.authoring", "H3 prompt reference", "Model expertise", "Technical H3 prompt structure and dialogue notation; used by Scene/prompt writing."),
     ("storyboard.director", "Storyboard Director context", "Specialist roles", "Shared context for Storyboard planning and Scene development."),
     ("task.studio_editorial", "Editorial Pass", "Specialist roles", "Experimental single-call correction of an authored Scene before saving."),
     ("task.visual_direction", "Visual Direction", "Specialist roles", "Scene-focused visual completeness pass."),

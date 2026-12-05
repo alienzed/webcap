@@ -53,8 +53,7 @@ def chat_guidance(target_model="minimax_h3"):
     if target_model != "minimax_h3":
         raise ValueError("Studio Writer's Workshop currently supports MiniMax H3.")
     system = "\n\n".join((llm_guidance_text("studio.chat").strip(),
-                         llm_guidance_text("h3.toolkit").strip(),
-                         _h3_prompt_contract(target_model).strip()))
+                         llm_guidance_text("h3.toolkit").strip()))
     return {"targetModel": target_model, "system": system, "promptContract": ""}
 
 

@@ -587,3 +587,40 @@ def build_caption_template_assist_messages(groups=None, mappings=None, current_t
             "and the user's decisions in our discussion. Return only the template text."
         )})
     return messages
+
+
+def caption_assist_request_messages(data):
+    """Build the same caption/enrichment request for interactive and prepared work."""
+    from .vision_schema_assist import sight_review_for_media
+
+    enrich = data.get("mode") == "enrich"
+    saved_sights = None
+    if enrich and data.get("folder") and data.get("media"):
+        review = sight_review_for_media(data["folder"], data["media"])
+        saved_sights = [
+            {"model": model, "sight": sight}
+            for model, sight in sorted(review["models"].items())
+            if isinstance(sight, dict) and str(sight.get("description") or "").strip()
+        ]
+    return build_caption_enrichment_messages(
+        draft=data.get("draft", ""),
+        open_sight=data.get("openSight"),
+        saved_sights=saved_sights,
+        assignments=data.get("assignments"),
+        tags=data.get("tags"),
+        rendered_primer=data.get("renderedPrimer", ""),
+    ) if enrich else build_caption_assist_messages(
+        assignments=data.get("assignments"),
+        tags=data.get("tags"),
+        required_phrase=data.get("requiredPhrase", ""),
+        draft=data.get("draft", ""),
+        template=data.get("template", ""),
+        rendered_primer=data.get("renderedPrimer", ""),
+        corrections=data.get("corrections"),
+        tag_mismatches=data.get("tagMismatches"),
+        open_sight=data.get("openSight"),
+        context_sight=data.get("contextSight"),
+        sight_led=data.get("sightLed") is True,
+        reference_captions=data.get("referenceCaptions"),
+    )
+

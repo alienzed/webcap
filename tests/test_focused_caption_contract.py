@@ -34,10 +34,10 @@ def test_focus_review_reuses_focus_caption_shell_without_a_full_scan_or_backend_
     assert "var captionText = String(mediaItem.caption || '');" in focus
     assert "state.currentItem.key === mediaItem.key" in focus
     assert "captionText = String(ui.editorEl.value || '');" in focus
-    assert "requestCaptionAssistCandidate(target.item, request" in focus
-    review_prefetch = focus.split("if (isFocusedCaptionReviewMode()) {", 1)[1].split("if (!request.model)", 1)[0]
-    assert "buildFocusedReviewCandidate(target.item)" in review_prefetch
-    assert "requestCaptionAssistCandidate" not in review_prefetch
+    prefetch = focus.split("function startFocusedCaptionPrefetch(", 1)[1].split("function getFocusedCaptionEntryKeys(", 1)[0]
+    assert "isFocusedCaptionReviewMode()" in prefetch
+    assert "queueCaptionPreparation([target.item]" in prefetch
+    assert "requestCaptionAssistCandidate" not in prefetch
     assert "/caption/" not in focus
     assert "operation:" not in focus
     assert "isFocusedCaptionReviewMode()" in primer
@@ -383,48 +383,40 @@ def test_caption_assist_submission_is_reusable_for_prefetch():
     assert "requestFingerprint: captionAssistRequestFingerprint(mediaItem, request)" in primer
     assert "function captionAssistRequestFingerprint(mediaItem, request)" in primer
     assert "mediaKey: String(mediaItem && mediaItem.key || '')" in primer
-    assert "if (isFocusedCaptionOpen()) startFocusedCaptionPrefetch(sourceMediaKey);" in primer
+    assert "if (startedFocused) startFocusedCaptionPrefetch(sourceKey);" in primer
     assert "function runCaptionAssistFromUi()" in primer
     assert "return cancelFocusedCaptionPrefetch().then(function ()" in primer
 
 
-def test_focus_caption_prefetch_is_one_deep_request_validated_and_ephemeral():
+def test_focus_caption_prefetch_uses_one_active_shared_preparation_sequence():
     focus = _read("tool/js/focused_caption.js")
-
+    primer = _read("tool/js/primer_settings.js")
     assert "var focusedCaptionPrefetch = null;" in focus
-    assert "function getNextFocusedCaptionTarget(fromIndex)" in focus
-    assert "for (var index = start + 1; index < focusedCaptionState.itemKeys.length; index += 1)" in focus
-    assert "function startFocusedCaptionPrefetch(sourceMediaKey)" in focus
-    assert "function useFocusedCaptionPrefetchForCurrentItem()" in focus
-    assert "requestCaptionAssistCandidate(target.item, request" in focus
-    assert "captionAssistRequestFingerprint(target.item, request)" in focus
-    assert "captionAssistRequestFingerprint(state.currentItem, latestRequest) !== prefetch.fingerprint" in focus
-    assert "candidate.missingGroups = getCaptionAssistMissingGroups(candidate.mediaKey);" in focus
-    assert "focusedCaptionPrefetch = null;" in focus
+    assert "getNextFocusedCaptionTarget(Math.max(prefetch.index, focusedCaptionState.itemIndex))" in focus
+    assert "queueCaptionPreparation([target.item]" in focus
+    assert "return active() ? next() : false;" in focus
+    assert "tryPreparedCaption(item,active,lookup.owner)" in primer
+    assert "JSON.stringify(captureCaptionPreparationInput(state.currentItem,false)) === JSON.stringify(input)" in primer
     assert "localStorage" not in focus
     assert "sessionStorage" not in focus
 
 
 def test_focus_caption_prefetch_is_cancelled_at_lifecycle_boundaries():
     focus = _read("tool/js/focused_caption.js")
-
-    assert "function cancelFocusedCaptionPrefetch(preserveEnrichmentForMediaKey)" in focus
-    assert "return cancelCaptionAssistJob(prefetch.jobId)" in focus
-    assert "prefetch.discarded = true;" in focus
-    assert "captionAssistPendingJobId === 'prefetch'" in focus
-    assert "if (prefetch.discarded) return cancelCaptionAssistJob(prefetch.jobId);" in focus
+    cancel = focus.split("function cancelFocusedCaptionPrefetch()", 1)[1].split("function startFocusedCaptionPrefetch(", 1)[0]
+    assert "prefetch.discarded = true;" in cancel
+    assert "releaseCaptionPreparation(prefetch.owner)" in cancel
+    assert "cancelCaptionAssistJob" not in cancel
     assert focus.count("cancelFocusedCaptionPrefetch();") >= 2
 
 
 def test_focus_caption_prefetch_failures_reach_global_console():
     focus = _read("tool/js/focused_caption.js")
-
-    assert "reportConsoleWarning('Focus Caption', 'Could not cancel speculative Caption Assist job:" in focus
-    assert "reportConsoleError('Focus Caption', err);" in focus
-    assert "console.warn('[Focus Caption]" not in focus
+    assert "reportConsoleError('Caption preparation · '+target.item.fileName,err)" in focus
+    assert "err.jobStatus !== 'failed'" in focus
 
 
-def test_focus_caption_vision_is_opt_in_actionable_and_one_deep():
+def test_focus_caption_vision_is_opt_in_and_actionable():
     html = _read("tool/tool.html")
     vision = _read("tool/js/caption_vision.js")
     focus = _read("tool/js/focused_caption.js")
@@ -435,13 +427,12 @@ def test_focus_caption_vision_is_opt_in_actionable_and_one_deep():
     assert "requestCaptionVisionCandidate" in vision
     assert "assignChecklistTagToMediaKey(mediaKey, group, term)" in vision
     assert "Revising caption for " in vision
-    assert "visionTask" in focus
-    assert "createCaptionVisionTask" in focus
-    assert "cancelCaptionVisionTask" in focus
-    assert "beginFocusedCaptionPrefetchVision" in focus
-    assert "adoptCaptionVisionPrefetch" in focus
-    assert "loadCaptionVisionCapabilities();" in focus
-    assert "maybeRunCaptionVisionForCandidate(candidate)" in primer
+    assert "function createCaptionVisionTask" in vision
+    assert "function cancelCaptionVisionTask" in vision
+    assert "beginFocusedCaptionPrefetchVision" not in focus
+    assert "adoptCaptionVisionPrefetch" not in vision
+    assert "return runCaptionVisionForCandidate(captionAssistCandidate);" in vision
+    assert "maybeRunCaptionVisionForCandidate(nextCandidate)" in primer
 
 
 def test_caption_vision_supports_video_first_frame_and_keeps_focus_toggle_visible_without_models():
@@ -505,7 +496,7 @@ def test_focus_caption_orders_warnings_then_editable_caption_then_vision_sight()
     assert "blendFocusedCaptionVisionPhrase(phrase)" in primer
 
 
-def test_focus_caption_vision_phrases_are_ephemeral_editable_and_one_deep_prefetched():
+def test_focus_caption_vision_phrases_are_ephemeral_and_editable():
     html = _read("tool/tool.html")
     focus = _read("tool/js/focused_caption.js")
     primer = _read("tool/js/primer_settings.js")
@@ -518,10 +509,10 @@ def test_focus_caption_vision_phrases_are_ephemeral_editable_and_one_deep_prefet
     assert "function createFocusedCaptionVisionPhraseTask(mediaItem, captionText)" in focus
     assert "requestVisionCaptionExtras(mediaItem, task.captionText" in focus
     assert "function loadFocusedCaptionVisionPhrases()" in focus
-    assert "phraseTask: null" in focus
-    assert "beginFocusedCaptionPrefetchPhrases(prefetch, target.item)" in focus
-    assert "cancelFocusedCaptionVisionPhraseTask(prefetch.phraseTask" in focus
-    assert "focusedCaptionVisionPhrases.enabled = !!captionVisionEnabled;" in focus
+    assert "createFocusedCaptionVisionPhraseTask(mediaItem, captionAssistCandidate.text)" in focus
+    assert "beginFocusedCaptionPrefetchPhrases" not in focus
+    assert "cancelFocusedCaptionVisionPhraseTask(task)" in focus
+    assert "focusedCaptionVisionPhrases.enabled = !!enabled;" in focus
     assert "localStorage" not in focus
     assert "sessionStorage" not in focus
 
@@ -626,8 +617,8 @@ def test_caption_vision_lifecycle_is_request_scoped_and_transition_safe():
     assert "captionVisionActiveTask !== task" in vision
     assert "if (task.cancelled) return cancelCaptionAssistJob(task.jobId)" not in vision
     assert "if (!task.cancelled) return null;" in vision
-    assert "prefetch.visionTask" in focus
-    assert "cancelCaptionVisionTask(prefetch.visionTask, 'Focus Caption Vision')" in focus
+    assert "cancelCurrentCaptionVision()" in focus
+    assert "prefetch.visionTask" not in focus
     assert "return cancelCurrentCaptionVision().then(function ()" in primer
     assert "candidateRegenerateBtn.addEventListener('click', function () {" in primer
 
@@ -721,7 +712,7 @@ def test_focus_caption_enhancements_do_not_change_normal_caption_assist_contract
     assert "var focusVisible = !!(focusOpen && mediaKey);" in primer
     assert "titleEl.textContent = isFocusedQaReviewMode() ? 'QA Focus Review'" in primer
     assert "dismissBtn.textContent = '\\u00d7';" in primer
-    assert "if (!isFocusedCaptionOpen()) return runCaptionAssist();" in primer
+    assert "function runCaptionAssistFromUi() {\n  return runCaptionAssist();\n}" in primer
     assert "function refreshCaptionAssistFromUi()" in primer
     assert "if (isFocusedCaptionOpen()) {\n        event.preventDefault();" in primer
     assert "applyEditorTextAndTriggerInput(nextCaption);" in primer
@@ -875,7 +866,7 @@ def test_focus_caption_vision_extras_use_current_edited_candidate_and_no_prose_d
 
     assert "requestVisionCaptionExtras(mediaItem, task.captionText" in focus
     assert "createFocusedCaptionVisionPhraseTask(mediaItem, captionAssistCandidate.text)" in focus
-    assert "prefetch.candidate ? prefetch.candidate.text : ''" in focus
+    assert "prefetch.candidate" not in focus
     assert "extractFocusedCaptionVisionPhrases" not in focus
     assert "function getCaptionAssistTagSuggestions(mediaItem)" in primer
     assert "caption-vision-description" not in primer.split("function syncFocusedCaptionVisionPhrasesUi()", 1)[1].split("function syncCaptionAssistCandidateUi()", 1)[0]
@@ -899,7 +890,7 @@ def test_inserting_one_vision_extra_keeps_the_remaining_extras_visible():
 
 def test_focus_caption_starts_one_ahead_after_normal_director_success():
     primer = _read("tool/js/primer_settings.js")
-    normal = primer.split("function runCaptionAssistAfterSight()", 1)[1].split(
+    normal = primer.split("function runCaptionAssistAfterSight(draftOverride)", 1)[1].split(
         "window.repairCaptionAssistCandidate", 1
     )[0]
     cleanup = normal.split("}).then(function (result) {", 1)[1].split(
@@ -916,62 +907,24 @@ def test_focus_caption_starts_one_ahead_after_normal_director_success():
     )
 
 
-def test_focus_caption_lookahead_prepares_next_item_sight_before_director():
+def test_focus_caption_lookahead_prepares_sight_before_director():
     focus = _read("tool/js/focused_caption.js")
-    primer = _read("tool/js/primer_settings.js")
-    scan = _read("tool/js/set_scan.js")
-
-    prefetch = focus.split("function startFocusedCaptionPrefetch(sourceMediaKey)", 1)[1].split(
-        "function useFocusedCaptionPrefetchForCurrentItem()", 1
-    )[0]
-    assert "getNextFocusedCaptionTarget(focusedCaptionState.itemIndex)" in prefetch
-    assert "refreshSetIntelligenceItem(target.item" in prefetch
-    assert "open: 'missing', context: true, silent: true" in prefetch
-    assert "isCancelled: function () { return prefetch.discarded; }" in prefetch
-    assert prefetch.index("refreshSetIntelligenceItem(target.item") < prefetch.index(
-        "requestCaptionAssistCandidate(target.item, request"
-    )
-    assert "captionAssistRequestFingerprint(target.item, request)" in prefetch
-    assert "if (prefetch.discarded) return cancelCaptionAssistJob(prefetch.jobId);" in prefetch
-    assert "if (!opts.silent) window.setStatus" in scan
-    assert "if (opts.isCancelled && opts.isCancelled()) return false;" in scan
-    assert "startFocusedCaptionPrefetch(sourceMediaKey);" in primer
+    server = _read("tool/server/caption_preparation.py")
+    assert "queueCaptionPreparation([target.item]" in focus
+    assert server.index("queue_set_sight(folder, str(vision_model), files, groups)") < server.index("job = enqueue(")
+    assert 'caption_assist_request_messages(request)' in server
 
 
-def test_advance_does_not_cancel_lookahead_during_sight_without_job_id():
+def test_navigation_does_not_cancel_shared_preparation():
     focus = _read("tool/js/focused_caption.js")
-    cancel = focus.split("function cancelFocusedCaptionCurrentRequest()", 1)[1].split(
-        "function armOrUseFocusedCaptionCandidate()", 1
-    )[0]
-    assert "pendingJobId &&" in cancel
-    assert "pendingJobId === String(focusedCaptionPrefetch.jobId || '')" in cancel
-    # A speculative Sight pass has no Director job ID yet, and must survive Next.
-    move = focus.split("function moveFocusedCaption(delta, options)", 1)[1].split(
-        "function advanceFocusedCaption()", 1
-    )[0]
-    assert "keepPrefetch ? true : cancelFocusedCaptionPrefetch(nextMediaKey)" in move
-
-
-def test_focus_caption_lookahead_is_adopted_without_cancel_on_next():
-    focus = _read("tool/js/focused_caption.js")
-    move = focus.split("function moveFocusedCaption(delta, options)", 1)[1].split(
-        "function advanceFocusedCaption()", 1
-    )[0]
-    adopt = focus.split("function useFocusedCaptionPrefetchForCurrentItem()", 1)[1].split(
-        "function getFocusedCaptionEntryKeys", 1
-    )[0]
-    assert "focusedCaptionPrefetch.index === nextIndex" in move
-    assert "keepPrefetch ? true : cancelFocusedCaptionPrefetch(nextMediaKey)" in move
-    assert "captionAssistRequestFingerprint(state.currentItem, latestRequest) !== prefetch.fingerprint" in adopt
-    assert "if (!candidate)" in adopt
-    assert "startFocusedCaptionPrefetch(candidate.mediaKey);" in adopt
-
-
+    move = focus.split("function moveFocusedCaption(delta, options)", 1)[1].split("function advanceFocusedCaption()", 1)[0]
+    assert "cancelFocusedCaptionPrefetch" not in move
+    assert "cancelFocusedCaptionCurrentRequest()" in move
 
 
 def test_caption_assist_director_failure_reaches_global_console():
     primer = _read("tool/js/primer_settings.js")
-    flow = primer.split("function runCaptionAssistAfterSight()", 1)[1].split(
+    flow = primer.split("function runCaptionAssistAfterSight(draftOverride)", 1)[1].split(
         "window.repairCaptionAssistCandidate", 1
     )[0]
     assert "reportConsoleError('Caption Assist', err);" in flow
@@ -981,10 +934,11 @@ def test_caption_assist_director_failure_reaches_global_console():
 def test_caption_assist_sight_partial_failure_is_logged_and_not_marked_full_success():
     primer = _read("tool/js/primer_settings.js")
     scan = _read("tool/js/set_scan.js")
-    assert "allowOpenFailure: true" in primer
+    server = _read("tool/server/caption_preparation.py")
+    assert "queue_set_sight(" in server
+    assert "if not sight:" in server
+    assert '"enrichmentReady": False' in server
     assert "reportConsoleError('Sight refresh ' + file, err);" in scan
-    assert "Context Sight ready; Open Sight failed for " in scan
-    assert "fatalFailures.length" in scan
 
 
 def test_caption_assist_surfaces_existing_sight_as_tag_suggestions_without_extra_inference():

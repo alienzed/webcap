@@ -1,7 +1,6 @@
 // Director additions use saved Sight. Suggestions are never applied automatically.
 var captionAssistEnrichment = null;
-var captionAssistEnrichmentLookahead = null; // at most one speculative Director job
-var captionAssistEnrichmentCache = new Map(); // small, session-only parsed suggestions
+var captionAssistEnrichmentCache = new Map(); // session-only parsed suggestions
 
 function parseCaptionAssistEnrichment(text, caption) {
   var raw = String(text || '').trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, '');
@@ -29,6 +28,7 @@ function cancelCaptionAssistEnrichment() {
   captionAssistEnrichment = null;
   if (!old) return Promise.resolve(false);
   old.cancelled = true;
+  if (old.owner && old.phase === 'pending') return releaseCaptionPreparation(old.owner);
   if (!old.jobId || old.phase !== 'pending') return Promise.resolve(false);
   return cancelCaptionAssistJob(old.jobId).catch(function (err) {
     reportConsoleWarning('Caption enrichment', 'Cancel failed: ' + String(err && err.message || err));
@@ -252,35 +252,36 @@ function captionAssistEnrichmentInputsMatchCandidate(item, candidate, input) {
       candidate.sightFingerprint === captionAssistSightFingerprint(request.openSight));
 }
 
-function cancelCaptionAssistEnrichmentLookahead(preserveMediaKey) {
-  var old = captionAssistEnrichmentLookahead;
-  if (!old || (preserveMediaKey && old.mediaKey === preserveMediaKey)) return Promise.resolve(false);
-  captionAssistEnrichmentLookahead = null;
-  old.cancelled = true;
-  if (!old.jobId || old.phase !== 'pending') return Promise.resolve(false);
-  return cancelCaptionAssistJob(old.jobId).catch(function (err) {
-    reportConsoleWarning('Caption enrichment lookahead', 'Cancel failed: ' + String(err && err.message || err));
-    return false;
-  });
-}
-
 function captionAssistEnrichmentRemember(task) {
   captionAssistEnrichmentCache.delete(task.fingerprint);
   captionAssistEnrichmentCache.set(task.fingerprint, {
     suggestions:task.suggestions.map(function (row) { return {anchor:row.anchor, addition:row.addition}; }),
-    handled:false
+    handled:false, prepared:!!task.prepared
   });
-  while (captionAssistEnrichmentCache.size > 3)
-    captionAssistEnrichmentCache.delete(captionAssistEnrichmentCache.keys().next().value);
 }
 
-function startCaptionAssistEnrichmentTask(item, candidate, input) {
+function startCaptionAssistEnrichmentTask(item, candidate, input, shared) {
   var task = {
     candidate:candidate, mediaKey:item.key, folder:String(state.folder || ''),
     fingerprint:input.fingerprint, originalText:input.original,
     phase:'pending', suggestions:[], jobId:'', cancelled:false, promise:null
   };
-  task.promise = captionAssistRequestJson('/caption/assist', {
+  var pending;
+  if (shared) {
+    task.prepared = true;
+    task.owner = newCaptionPreparationOwner();
+    pending = resolveCaptionPreparation(item,{
+      owner:task.owner, savedOnly:true, isCancelled:function () { return task.cancelled; }
+    }).then(function (resolved) {
+      if (!resolved || task.cancelled) return null;
+      var prepared = resolved.prepared;
+      if (prepared.text !== task.originalText ||
+          captionAssistSightFingerprint(prepared.sight) !== captionAssistSightFingerprint(input.request.openSight))
+        throw new Error('Caption or Sight inputs changed during preparation.');
+      if (!prepared.enrichmentReady) throw new Error(prepared.enrichmentError || 'Enrichment is unavailable.');
+      return {result:{text:prepared.enrichment}};
+    });
+  } else pending = captionAssistRequestJson('/caption/assist', {
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(input.request)
   }).then(function (payload) {
     if (!payload.job || !payload.job.jobId)
@@ -288,7 +289,8 @@ function startCaptionAssistEnrichmentTask(item, candidate, input) {
     if (task.cancelled) return cancelCaptionAssistJob(payload.job.jobId).then(function () { return null; });
     task.jobId = String(payload.job.jobId);
     return waitForCaptionAssistJob(payload.job);
-  }).then(function (job) {
+  });
+  task.promise = pending.then(function (job) {
     if (task.cancelled || !job) return false;
     if (captionAssistEnrichment === task) {
       var currentInput = captionAssistEnrichmentInputs(state.currentItem, task.candidate);
@@ -345,52 +347,58 @@ function presentCaptionAssistEnrichmentTask(task, candidate) {
   return task.promise || Promise.resolve(true);
 }
 
+function rememberPreparedCaptionEnrichment(item,candidate,prepared) {
+  var input=captionAssistEnrichmentInputs(item,candidate);
+  if(!input) return false;
+  if (prepared.enrichmentError) {
+    candidate.preparationEnrichmentFailed = true;
+    reportConsoleError('Prepared caption enrichment',new Error(prepared.enrichmentError));
+    return true;
+  }
+  if (typeof prepared.enrichment !== 'string') {
+    // Do not immediately requeue a cancelled or incomplete preparation.
+    candidate.preparationEnrichmentFailed = true;
+    return false;
+  }
+  try {
+    var parsed=parseCaptionAssistEnrichment(prepared.enrichment,candidate.text);
+    if(parsed.rejected.length) reportConsoleWarning('Caption enrichment','Skipped ambiguous suggestions: '+parsed.rejected.join(', '));
+    captionAssistEnrichmentRemember({fingerprint:input.fingerprint,suggestions:parsed.suggestions,prepared:true});
+    return true;
+  } catch(err) {
+    candidate.preparationEnrichmentFailed = true;
+    reportConsoleError('Prepared caption enrichment',err);
+    return true;
+  }
+}
+
 function maybeRunCaptionAssistEnrichment() {
   var candidate = captionAssistCandidate;
   var item = state && state.currentItem;
-  if (!candidate || !item || isFocusedQaReviewMode() || isCaptionAssistRunning()) return Promise.resolve(false);
+  if (!candidate || !item || isFocusedQaReviewMode() || isCaptionAssistRunning() ||
+      candidate.preparationEnrichmentFailed) return Promise.resolve(false);
   var input = captionAssistEnrichmentInputs(item, candidate);
   if (!input || !captionAssistEnrichmentInputsMatchCandidate(item, candidate, input)) return Promise.resolve(false);
   if (captionAssistEnrichment && captionAssistEnrichment.candidate === candidate &&
       captionAssistEnrichment.fingerprint === input.fingerprint)
     return captionAssistEnrichment.promise || Promise.resolve(true);
-  if (captionAssistEnrichmentLookahead &&
-      captionAssistEnrichmentLookahead.fingerprint === input.fingerprint) {
-    var warmed = captionAssistEnrichmentLookahead;
-    captionAssistEnrichmentLookahead = null;
-    return presentCaptionAssistEnrichmentTask(warmed, candidate);
-  }
-  if (captionAssistEnrichmentLookahead && captionAssistEnrichmentLookahead.mediaKey === item.key)
-    cancelCaptionAssistEnrichmentLookahead(); // Inputs changed before adoption.
   var cached = captionAssistEnrichmentCache.get(input.fingerprint);
-  if (cached) {
-    if (cached.handled) return Promise.resolve(true);
+  if (cached && cached.handled) return Promise.resolve(true);
+  // Revalidate server-prepared suggestions against secondary Sight on restoration.
+  if (cached && !(candidate.restoredFromSaved && cached.prepared)) {
     return presentCaptionAssistEnrichmentTask({
       candidate:candidate, mediaKey:item.key, folder:String(state.folder || ''),
       fingerprint:input.fingerprint, originalText:input.original,
       phase:cached.suggestions.length ? 'review' : 'empty', jobId:'',
       suggestions:cached.suggestions.map(function (row) {
-        return {anchor:row.anchor, addition:row.addition, pending:true};
+        return {anchor:row.anchor,addition:row.addition,pending:true};
       })
-    }, candidate);
+    },candidate);
   }
-  return presentCaptionAssistEnrichmentTask(startCaptionAssistEnrichmentTask(item, candidate, input), candidate);
-}
-
-function warmCaptionAssistEnrichment(mediaItem, candidate) {
-  if (!focusedCaptionState.open || isFocusedQaReviewMode()) return Promise.resolve(false);
-  var input = captionAssistEnrichmentInputs(mediaItem, candidate);
-  if (!input || !captionAssistEnrichmentInputsMatchCandidate(mediaItem, candidate, input))
-    return Promise.resolve(false);
-  if (captionAssistEnrichmentCache.has(input.fingerprint)) return Promise.resolve(true);
-  if (captionAssistEnrichmentLookahead &&
-      captionAssistEnrichmentLookahead.fingerprint === input.fingerprint)
-    return captionAssistEnrichmentLookahead.promise;
-  // No extra queue lane. One speculative request is allowed for the captured next item.
-  cancelCaptionAssistEnrichmentLookahead();
-  var task = startCaptionAssistEnrichmentTask(mediaItem, candidate, input);
-  captionAssistEnrichmentLookahead = task;
-  return task.promise;
+  // Restored author drafts use the same preparation admission as Set Prep.
+  // Explicitly regenerated/edited drafts retain the direct Enrich action.
+  var shared = candidate.restoredFromSaved && !!captureCaptionPreparationInput(item,true);
+  return presentCaptionAssistEnrichmentTask(startCaptionAssistEnrichmentTask(item,candidate,input,shared),candidate);
 }
 
 function runCaptionAssistEnrichment() {
@@ -408,8 +416,8 @@ function runCaptionAssistEnrichment() {
       : (!request.model ? 'Select a Director model to enrich captions.' : 'Add a caption draft before enriching.'));
     return Promise.resolve(false);
   }
-  // An explicit click refreshes the suggestions; automatic calls use the small cache.
-  cancelCaptionAssistEnrichmentLookahead();
+  // An explicit click refreshes suggestions; automatic calls reuse the cache.
+  candidate.preparationEnrichmentFailed = false;
   return presentCaptionAssistEnrichmentTask(startCaptionAssistEnrichmentTask(item, candidate, input), candidate);
 }
 

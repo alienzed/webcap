@@ -285,40 +285,20 @@ test('automatic enrichment proposes without changing a ready draft and reuses re
   assert.equal(f.requests.length,1,'dismissed suggestions stay dismissed for identical inputs');
 });
 
-test('lookahead shares an in-flight enrichment with its next visible item',async()=>{
+test('prepared enrichment is adopted without inference and never edits the draft',async()=>{
   const f=automaticFixture(),c=f.ctx;
-  const next={key:'item-b',fileName:'b.jpg',caption:'',metadata:{
-    vision_sight:{description:'Bright side lighting and metal rings.'}
-  }};
-  const candidate={mediaKey:'item-b',text:'A person in a raincoat.',model:'director-a'};
-  const warming=c.warmCaptionAssistEnrichment(next,candidate);
-  assert.equal(f.requests.length,1);
-  await Promise.resolve();
+  const next={key:'item-b',fileName:'b.jpg',caption:'',metadata:{vision_sight:{description:'Bright studio.'}}};
+  const candidate={mediaKey:'item-b',text:'A studio.',model:'director-a'};
+  assert.equal(c.rememberPreparedCaptionEnrichment(next,candidate,{
+    enrichment:JSON.stringify({suggestions:[{anchor:'studio',addition:' with soft lighting'}]})
+  }),true);
+  assert.equal(c.captionAssistEnrichment,null);
   c.state.currentItem=next;
   c.captionAssistCandidate=candidate;
-  const adopted=c.maybeRunCaptionAssistEnrichment();
-  assert.equal(f.requests.length,1,'adopting lookahead must not enqueue another Director job');
-  assert.equal(c.captionAssistEnrichmentLookahead,null);
-  f.complete(0,[{anchor:'raincoat',addition:' with metal rings'}]);
-  await Promise.all([warming,adopted]);
+  await c.maybeRunCaptionAssistEnrichment();
+  assert.equal(f.requests.length,0);
   assert.equal(c.captionAssistEnrichment.phase,'review');
-  assert.equal(c.captionAssistEnrichment.candidate,candidate);
-  assert.equal(candidate.text,'A person in a raincoat.');
-});
-
-test('cancelling lookahead stops its job and drops stale proposals',async()=>{
-  const f=automaticFixture(),c=f.ctx;
-  const next={key:'item-b',fileName:'b.jpg',metadata:{
-    vision_sight:{description:'A bright studio.'}
-  }};
-  const prefetch=c.warmCaptionAssistEnrichment(next,{mediaKey:'item-b',text:'A studio.'});
-  await Promise.resolve();
-  await c.cancelCaptionAssistEnrichmentLookahead();
-  assert.equal(f.cancelled.length,1);
-  f.complete(0,[{anchor:'studio',addition:' with soft lighting'}]);
-  await prefetch;
-  assert.equal(c.captionAssistEnrichmentCache.size,0);
-  assert.equal(c.captionAssistEnrichment,null);
+  assert.equal(candidate.text,'A studio.');
 });
 
 test('enrichment cache is keyed by model, exact caption, and Sight',async()=>{
@@ -389,56 +369,16 @@ test('running enrichment discards output when the Sight evidence changes mid-req
   assert.ok(f.statuses.some(x=>x.includes('inputs changed during enrichment')));
 });
 
-test('a newly queued lookahead cancels the previous item and keeps only useful results',async()=>{
+test('prepared enrichment retains more than three independent items',()=>{
   const f=automaticFixture(),c=f.ctx;
-  const itemB={key:'item-b',fileName:'b.jpg',metadata:{vision_sight:{description:'Sight B'}}};
-  const itemC={key:'item-c',fileName:'c.jpg',metadata:{vision_sight:{description:'Sight C'}}};
-  const b=c.warmCaptionAssistEnrichment(itemB,{mediaKey:'item-b',text:'A studio.'});
-  await Promise.resolve();
-  const z=c.warmCaptionAssistEnrichment(itemC,{mediaKey:'item-c',text:'A studio.'});
-  await Promise.resolve();
-  assert.equal(f.requests.length,2);
-  assert.deepEqual(f.cancelled,['enrich-1']);
-  f.complete(0,[{anchor:'studio',addition:' B detail'}]);
-  f.complete(1,[{anchor:'studio',addition:' C detail'}]);
-  await Promise.all([b,z]);
-  assert.equal(c.captionAssistEnrichmentCache.size,1);
-  assert.equal(c.captionAssistEnrichmentLookahead.mediaKey,'item-c');
+  for(let n=0;n<5;n++){
+    const item={key:'item-'+n,fileName:n+'.jpg',metadata:{vision_sight:{description:'Sight '+n}}};
+    const candidate={mediaKey:item.key,text:'A studio.'};
+    assert.equal(c.rememberPreparedCaptionEnrichment(item,candidate,{enrichment:'{"suggestions":[]}'}),true);
+  }
+  assert.equal(c.captionAssistEnrichmentCache.size,5);
+  assert.equal(f.requests.length,0);
 });
-
-test('late Director enqueue is cancelled after leaving a speculative item',async()=>{
-  const f=automaticFixture(),c=f.ctx;
-  let finishSubmit;
-  c.captionAssistRequestJson=()=>new Promise(resolve=>{finishSubmit=resolve;});
-  const itemB={key:'item-b',fileName:'b.jpg',metadata:{vision_sight:{description:'Sight B'}}};
-  const pending=c.warmCaptionAssistEnrichment(itemB,{mediaKey:'item-b',text:'A studio.'});
-  await c.cancelCaptionAssistEnrichmentLookahead();
-  finishSubmit({job:{jobId:'late-job'}});
-  assert.equal(await pending,false);
-  assert.deepEqual(f.cancelled,['late-job']);
-  assert.equal(c.captionAssistEnrichmentCache.size,0);
-});
-
-
-test('changed next-item draft cancels its mismatched lookahead instead of duplicating it',async()=>{
-  const f=automaticFixture(),c=f.ctx;
-  const next={key:'item-b',fileName:'b.jpg',caption:'',metadata:{
-    vision_sight:{description:'Studio with a bright backdrop.'}
-  }};
-  const ahead=c.warmCaptionAssistEnrichment(next,{mediaKey:'item-b',text:'An original caption.'});
-  await Promise.resolve();
-  c.state.currentItem=next;
-  c.captionAssistCandidate={mediaKey:'item-b',text:'A revised caption.'};
-  const current=c.maybeRunCaptionAssistEnrichment();
-  await Promise.resolve();
-  assert.equal(f.requests.length,2);
-  assert.deepEqual(f.cancelled,['enrich-1']);
-  f.complete(0,[]);
-  f.complete(1,[]);
-  await Promise.all([ahead,current]);
-  assert.equal(c.captionAssistEnrichmentCache.size,1);
-});
-
 
 test('a successful empty Enrich result shows quiet feedback beside the button, not an empty review',async()=>{
   const f=fixture(),c=f.ctx;
@@ -493,7 +433,7 @@ test('an explicit Enrich retry clears empty feedback while running and can show 
   assert.equal(f.nodes['editor-caption-enrichment-preview'].classList.contains('hidden'),false);
 });
 
-test('cached and lookahead empty results remain visible only when their own item is opened',async()=>{
+test('cached and prepared empty results remain visible only when their own item is opened',async()=>{
   const f=automaticFixture(),c=f.ctx;
   const first=c.maybeRunCaptionAssistEnrichment();
   await Promise.resolve();
@@ -510,17 +450,14 @@ test('cached and lookahead empty results remain visible only when their own item
     vision_sight:{description:'A window-lit studio.'}
   }};
   const candidate={mediaKey:'item-b',text:'A person inside a studio.',model:'director-a'};
-  const lookahead=c.warmCaptionAssistEnrichment(next,candidate);
-  await Promise.resolve();
-  f.complete(1,[]);
-  await lookahead;
+  c.rememberPreparedCaptionEnrichment(next,candidate,{enrichment:'{"suggestions":[]}'});
   assert.equal(c.captionAssistEnrichment.candidate,f.candidate,
     'background lookahead never displays on the previous item');
 
   c.state.currentItem=next;
   c.captionAssistCandidate=candidate;
   await c.maybeRunCaptionAssistEnrichment();
-  assert.equal(f.requests.length,2);
+  assert.equal(f.requests.length,1);
   assert.equal(c.captionAssistEnrichment.candidate,candidate);
   assert.equal(c.captionAssistEnrichment.phase,'empty');
 });

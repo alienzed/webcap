@@ -14,8 +14,9 @@ def test_caption_assist_only_requests_unified_sight():
     focus = source("tool/js/focused_caption.js")
     assert "scan_vocabulary_sight" not in scan
     assert "save_vocabulary_sight" not in scan
-    assert "context: false" in primer
-    assert "context: false" in focus
+    server = source("tool/server/caption_preparation.py")
+    assert "queue_set_sight(" in server
+    assert "vision_vocabulary_sight" not in server
     assert "refreshSetIntelligenceItem(item, {" in source("tool/js/qa_workbench.js")
     assert "open: 'missing', context: false, silent: true, allowOpenFailure: true" in source("tool/js/qa_workbench.js")
 
@@ -35,22 +36,21 @@ def test_unfinished_candidates_round_trip_through_existing_set_state():
 def test_saved_candidate_is_restored_before_starting_any_new_sight_task():
     primer = source("tool/js/primer_settings.js")
     run = primer.split("function runCaptionAssist()", 1)[1].split("function runCaptionAssistAfterSight(", 1)[0]
-    assert run.index("if (captionAssistSavedCandidatesByMedia[sourceKey])") < run.index("if (captionAssistSightPreparation)")
-    assert run.index("return Promise.resolve(restoreCaptionAssistCandidate(item));") < run.index("refreshSetIntelligenceItem(item, {")
+    assert run.index("if (captionAssistSavedCandidatesByMedia[sourceKey])") < run.index("if (isCaptionAssistRunning())")
+    assert run.index("return Promise.resolve(restoreCaptionAssistCandidate(item));") < run.index("tryPreparedCaption(item,active,lookup.owner)")
 
 
-def test_restoring_focus_draft_resumes_one_deep_prefetch_without_regenerating_saved_next_item():
+def test_restoring_focus_draft_resumes_shared_preparation_without_regenerating_saved_drafts():
     focus = source("tool/js/focused_caption.js")
+    primer = source("tool/js/primer_settings.js")
+    server = source("tool/server/caption_preparation.py")
     prepare = focus.split("function prepareFocusedCaptionCurrentItem()", 1)[1].split("function syncFocusedCaptionSelection(", 1)[0]
-    restore = prepare.split("if (captionAssistSavedCandidatesByMedia[state.currentItem.key])", 1)[1].split("if (isFocusedQaReviewMode())", 1)[0]
-    assert "restoreCaptionAssistCandidate(state.currentItem)" in restore
-    assert "cancelFocusedCaptionPrefetch().then(function () {" in restore
+    assert "restoreCaptionAssistCandidate(state.currentItem)" in prepare
     assert "startFocusedCaptionPrefetch(restoredKey);" in prepare
-    prefetch = focus.split("function startFocusedCaptionPrefetch(sourceMediaKey)", 1)[1].split("function useFocusedCaptionPrefetchForCurrentItem()", 1)[0]
-    assert "var saved = captionAssistSavedCandidatesByMedia[target.itemKey];" in prefetch
-    assert "return warmCaptionAssistEnrichment(target.item, {" in prefetch
-    assert "warmCaptionAssistEnrichment(target.item, candidate);" in prefetch
-    assert prefetch.index("warmCaptionAssistEnrichment(target.item, {") < prefetch.index("requestCaptionAssistCandidate(target.item, request")
+    assert "queueCaptionPreparation([target.item]" in focus
+    assert "savedText:saved ? saved.text" in primer
+    assert 'text = target["savedText"] or' in server
+    assert "if not text:" in server
 
 
 def test_qa_handoff_reuses_current_caption_alternatives_without_overwriting_saved_drafts():
@@ -71,7 +71,7 @@ def test_caption_window_labels_saved_and_preloaded_results_without_new_ui():
     assert "restoredFromSaved: true," in primer
     assert "candidate.restoredFromSaved ? ' · Saved draft'" in primer
     assert "candidate.prefetched ? ' · Preloaded'" in primer
-    assert "candidate.prefetched = true;" in focus
+    assert "prefetched:prefetched" in primer
 
 
 def test_refresh_and_regenerate_still_explicitly_invoke_director():

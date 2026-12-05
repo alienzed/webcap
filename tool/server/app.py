@@ -13,7 +13,7 @@ import sys
 import time
 
 from . import config as app_config
-from .caption_ops import _resolve_folder, build_caption_assist_messages, build_caption_enrichment_messages, build_caption_template_assist_messages, list_media_files, load_caption_text, save_caption_text, replace_set_caption_text, serve_media_file
+from .caption_ops import _resolve_folder, caption_assist_request_messages, build_caption_template_assist_messages, list_media_files, load_caption_text, save_caption_text, replace_set_caption_text, serve_media_file
 from .caption_vision import build_caption_vision_messages, build_vision_caption_extras_messages, build_vision_image_caption_messages, build_vision_question_messages, resolve_caption_vision_media, vision_media_data_url
 from .vision_schema_assist import (
     build_vision_vocabulary_sight_messages,
@@ -849,35 +849,7 @@ def caption_assist_route():
         enrich = data.get("mode") == "enrich"
         if data.get("mode") not in (None, "enrich"):
             raise ValueError("Unknown Caption Assist mode.")
-        saved_sights = None
-        if enrich and data.get("folder") and data.get("media"):
-            review = sight_review_for_media(data["folder"], data["media"])
-            saved_sights = [
-                {"model": model, "sight": sight}
-                for model, sight in sorted(review["models"].items())
-                if isinstance(sight, dict) and str(sight.get("description") or "").strip()
-            ]
-        messages = build_caption_enrichment_messages(
-            draft=data.get("draft", ""),
-            open_sight=data.get("openSight"),
-            saved_sights=saved_sights,
-            assignments=data.get("assignments"),
-            tags=data.get("tags"),
-            rendered_primer=data.get("renderedPrimer", ""),
-        ) if enrich else build_caption_assist_messages(
-            assignments=data.get("assignments"),
-            tags=data.get("tags"),
-            required_phrase=data.get("requiredPhrase", ""),
-            draft=data.get("draft", ""),
-            template=data.get("template", ""),
-            rendered_primer=data.get("renderedPrimer", ""),
-            corrections=data.get("corrections"),
-            tag_mismatches=data.get("tagMismatches"),
-            open_sight=data.get("openSight"),
-            context_sight=data.get("contextSight"),
-            sight_led=data.get("sightLed") is True,
-            reference_captions=data.get("referenceCaptions"),
-        )
+        messages = caption_assist_request_messages(data)
         job = enqueue_llm(
             "caption",
             str(data.get("model") or "").strip(),
@@ -891,6 +863,35 @@ def caption_assist_route():
         return jsonify({"ok": True, "job": job}), 202
     except Exception as exc:
         app.logger.exception("CAPTION ASSIST FAILED: %s", exc)
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+@app.route("/caption/prepare", methods=["POST"])
+def caption_prepare_route():
+    """Set-owned preparation uses the existing server-session LLM queue."""
+    from .caption_preparation import (
+        queue_prepared_captions, lookup_prepared_caption, forget_prepared_caption, release_preparation,
+    )
+
+    data = request.get_json(silent=True) or {}
+    try:
+        if data.get("operation") == "lookup":
+            return jsonify({"ok": True, **lookup_prepared_caption(data["folder"], data["item"])})
+        if data.get("operation") == "forget":
+            forget_prepared_caption(data["folder"], data["media"])
+            return jsonify({"ok": True})
+        if data.get("operation") == "release":
+            release_preparation(data["owner"])
+            return jsonify({"ok": True})
+        if data.get("operation") == "queue":
+            jobs = queue_prepared_captions(
+                data["folder"], data["items"], data.get("visionModel"), data.get("groups") or [],
+                owner=data.get("owner"),
+            )
+            return jsonify({"ok": True, "jobs": jobs}), 202
+        raise ValueError("Unknown caption preparation operation.")
+    except Exception as exc:
+        app.logger.exception("CAPTION PREPARATION FAILED: %s", exc)
         return jsonify({"ok": False, "error": str(exc)}), 400
 
 

@@ -506,6 +506,7 @@
   function setOperation() {
     var operation = el('studio-dw-write-operation').value;
     var sceneWrite = operation === 'scene-write';
+    el('studio-write-options-slot').classList.toggle('studio-write-scene-options', sceneWrite);
     var revise = sceneWrite && el('studio-dw-scene-mode').value === 'revise';
     el('studio-dw-scene-mode-row').classList.toggle('hidden', !sceneWrite);
     el('studio-dw-write-project-fields').classList.toggle('hidden', operation !== 'project');

@@ -804,6 +804,8 @@ def _execute_claimed(job_id, gpu_reserved):
                     publish_prepared_caption(target, token, record)
 
         def run(messages):
+            if cancelled():
+                raise RuntimeError("Caption preparation stopped.")
             return run_freeform_chat(model_id, messages, gpu_reserved=bool(gpu_reserved))
 
         result = prepare_caption(target, run, cancelled, publish)

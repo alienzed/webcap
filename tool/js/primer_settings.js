@@ -240,6 +240,8 @@ function useCaptionAssistCandidate() {
   }).then(function () {
     captionAssistCandidate = null;
     forgetCaptionAssistCandidate(mediaItem.key);
+    // Applied drafts must not reappear from a same-caption prepared result.
+    if (typeof forgetPreparedCaption === 'function') forgetPreparedCaption(folder,mediaItem.fileName);
     if (!focused) {
       // Standalone Apply saves the caption, consistently with Focus Caption.
       closeCaptionAssistPresentation();
@@ -287,7 +289,7 @@ function cancelCaptionAssistGeneration() {
 
   return cancelCurrentCaptionVision().then(function () {
     clearCaptionVisionResult();
-    if (!pendingJobId || pendingJobId === 'submitting') return false;
+    if (!pendingJobId || pendingJobId === 'submitting' || pendingJobId === 'prefetch') return false;
     return cancelCaptionAssistJob(pendingJobId).catch(function (err) {
       reportConsoleWarning(
         'Caption Assist',
@@ -1767,6 +1769,13 @@ function captureCaptionPreparationInput(item, savedOnly) {
     request:request};
 }
 
+function forgetPreparedCaption(folder, file) {
+  return captionAssistRequestJson('/caption/prepare',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({operation:'forget',folder:folder,media:file})
+  }).catch(function(err){reportConsoleError('Prepared caption cleanup',err);});
+}
+
 function lookupCaptionPreparation(folder, input) {
   if (!input) return Promise.resolve({});
   return captionAssistRequestJson('/caption/prepare', {
@@ -1806,7 +1815,10 @@ function tryPreparedCaption(item, active) {
     if (!current() || !found.prepared || input.savedText) return false;
     var prepared=found.prepared;
     // Reuse the normal Sight metadata publication before showing prepared work.
-    return refreshPreparedCaptionSight(folder,item.fileName).then(function(){
+    var existingSight=state.currentItem.metadata && state.currentItem.metadata.vision_sight;
+    var evidenceReady=captionAssistSightFingerprint(existingSight)===captionAssistSightFingerprint(prepared.sight)
+      ? Promise.resolve() : refreshPreparedCaptionSight(folder,item.fileName);
+    return evidenceReady.then(function(){
       if (!current()) return false;
       var latest=buildCaptionAssistRequest(state.currentItem);
       if (captionAssistSightFingerprint(latest.openSight) !== captionAssistSightFingerprint(prepared.sight)) return false;
@@ -1816,7 +1828,6 @@ function tryPreparedCaption(item, active) {
       persistCaptionAssistCandidate(candidate,false);
       syncCaptionAssistCandidateUi();
       setStatus('Prepared caption ready to review.');
-      maybeRunCaptionAssistEnrichment();
       return true;
     });
   }).catch(function(err){
@@ -2143,6 +2154,7 @@ function blendFocusedCaptionVisionPhrase(phrase) {
 }
 
 var captionAssistSightPreparation = false;
+var captionAssistPreparedLookup = null;
 function runCaptionAssist() {
   var item = getPrimerResetCurrentMediaItem();
   if (!item) return Promise.resolve(false);
@@ -2152,8 +2164,8 @@ function runCaptionAssist() {
     if (!startedFocused) captionAssistPresentationMediaKey = sourceKey;
     return Promise.resolve(restoreCaptionAssistCandidate(item));
   }
-  if (captionAssistSightPreparation) {
-    setStatus('Caption Assist is preparing Sight for an item.');
+  if (captionAssistSightPreparation || isCaptionAssistRunning()) {
+    setStatus('Caption Assist is preparing a caption.');
     return Promise.resolve(false);
   }
   if (!getDirectorModelPreference('webcap.director.model')) {
@@ -2162,30 +2174,50 @@ function runCaptionAssist() {
   }
   var folder = String(state.folder || '');
   var lookupToken = startedFocused ? beginFocusedCaptionRequest(sourceKey).token : null;
+  if (!startedFocused) captionAssistPresentationMediaKey = sourceKey;
+  var lookup = {};
+  captionAssistPreparedLookup = lookup;
+  captionAssistPendingJobId = 'prefetch';
+  updatePrimerCaptionResetUi();
   function active() {
+    return captionAssistPreparedLookup === lookup && captionAssistPendingJobId === 'prefetch' &&
+      String(state.folder || '') === folder && state.currentItem &&
+      state.currentItem.key === sourceKey && startedFocused === isFocusedCaptionOpen() &&
+      (startedFocused ? isFocusedCaptionRequestCurrent(sourceKey, lookupToken) :
+        isCaptionAssistPresentationOpenFor(sourceKey));
+  }
+  function selected() {
     return String(state.folder || '') === folder && state.currentItem &&
       state.currentItem.key === sourceKey && startedFocused === isFocusedCaptionOpen() &&
-      (!startedFocused || isFocusedCaptionRequestCurrent(sourceKey, lookupToken));
+      (startedFocused ? isFocusedCaptionRequestCurrent(sourceKey, lookupToken) :
+        isCaptionAssistPresentationOpenFor(sourceKey));
   }
   return tryPreparedCaption(item, active).then(function (prepared) {
+    var stillActive = active();
+    if (captionAssistPreparedLookup === lookup) {
+      captionAssistPreparedLookup = null;
+      if (captionAssistPendingJobId === 'prefetch') captionAssistPendingJobId = '';
+      updatePrimerCaptionResetUi();
+    }
+    if (!stillActive) return false;
     if (prepared) {
-      if (!startedFocused) captionAssistPresentationMediaKey = sourceKey;
       syncCaptionAssistCandidateUi();
+      maybeRunCaptionAssistEnrichment();
       if (startedFocused) startFocusedCaptionPrefetch(sourceKey);
       return true;
     }
-    if (!active() || captionAssistSightPreparation) return false;
+    if (captionAssistSightPreparation) return false;
     captionAssistSightPreparation = true;
     setStatus('Caption Assist: preparing visual evidence…');
     return loadCaptionVisionCapabilities().then(function () {
-      if (!active()) return false;
+      if (!selected()) return false;
       return refreshSetIntelligenceItem(item, {
         open: 'missing',
         context: false,
         allowOpenFailure: true
       });
     }).then(function (prepared) {
-      if (prepared === false || !active()) return false;
+      if (prepared === false || !selected()) return false;
       return runCaptionAssistAfterSight();
     }).catch(function (err) {
       reportConsoleError('Caption Assist Sight', err);

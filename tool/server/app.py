@@ -870,12 +870,15 @@ def caption_assist_route():
 @app.route("/caption/prepare", methods=["POST"])
 def caption_prepare_route():
     """Set-owned preparation uses the existing server-session LLM queue."""
-    from .caption_preparation import queue_prepared_captions, lookup_prepared_caption
+    from .caption_preparation import queue_prepared_captions, lookup_prepared_caption, forget_prepared_caption
 
     data = request.get_json(silent=True) or {}
     try:
         if data.get("operation") == "lookup":
             return jsonify({"ok": True, **lookup_prepared_caption(data["folder"], data["item"])})
+        if data.get("operation") == "forget":
+            forget_prepared_caption(data["folder"], data["media"])
+            return jsonify({"ok": True})
         if data.get("operation") == "queue":
             jobs = queue_prepared_captions(
                 data["folder"], data["items"], data.get("visionModel"), data.get("groups") or [],

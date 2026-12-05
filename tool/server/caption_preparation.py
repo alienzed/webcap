@@ -193,6 +193,12 @@ def prepare_caption(target, run, cancelled, publish):
     return record
 
 
+def forget_prepared_caption(folder, media):
+    key = (str(_resolve_folder(folder).resolve()), _validate_media_name(media))
+    with _results_lock:
+        _results.pop(key, None)
+
+
 def publish_prepared_caption(target, token, record):
     with _results_lock:
         current = _results.get(tuple(target["key"]))

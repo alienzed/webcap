@@ -517,7 +517,7 @@
       .catch(function (err) { reportConsoleError('Set Sight metadata', err); });
   }
 
-  function queueCaptionPreparation(items, isCancelled) {
+  async function queueCaptionPreparation(items, isCancelled) {
     var folder = String(state.folder || '');
     var inputs = items.map(function(item){return captureCaptionPreparationInput(item,true);}).filter(Boolean);
     if (!inputs.length) return Promise.resolve({jobs:[]});

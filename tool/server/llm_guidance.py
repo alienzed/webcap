@@ -8,8 +8,7 @@ from pathlib import Path
 
 from .studio_guidance_defaults import (
     _CHAT, _CLASSIC, _WORKSHOP, _IMAGINATIVE, _RENDER,
-    _CREATIVE_DEVELOPMENT, _DIRECTORIAL_JUDGMENT, _PROJECT_PARAMETERS,
-    _INVARIANTS_FIELD, _SCENE_DEFINITION,
+    _DOMAIN_KNOWLEDGE, _INVARIANTS_FIELD, _SCENE_DEFINITION,
 )
 
 DOCS_ROOT = Path(__file__).resolve().parents[2] / "docs"
@@ -30,9 +29,11 @@ SPECIALIST_DEFAULTS = {
     <instruction>Make appropriate creative decisions to complete the intended visuals, consistent with the established creative direction.</instruction>
     <instruction>Make the Scene prompt sufficiently complete to guide the intended render on its own.</instruction>
   </instructions>
-{_SCENE_DEFINITION}
   <scope>Keep your work focused on this Scene; do not introduce your own story, narrative direction, or unrelated creative developments. Apply the Scene definition within the visual scope of this task and preserve unrelated authored material.</scope>
   <output>Return the complete revised H3 prompt; if no meaningful improvement is needed, return changed=false with the original prompt.</output>
+  <domain_knowledge>
+{_SCENE_DEFINITION}
+  </domain_knowledge>
 </visual_direction>""",
     "task.prompt_assist": """<prompt_assist>
   <role>You are Prompt Assist, a text-only production helper for one Scene.</role>
@@ -131,8 +132,7 @@ def default_for(module_id):
         return (DOCS_ROOT / "mmh3-prompt-runtime-context.txt").read_text(encoding="utf-8").strip()
     if module_id == "storyboard.director":
         role = (DOCS_ROOT / "storyboard-director-context.txt").read_text(encoding="utf-8").strip()
-        return "\n\n".join((role, _DIRECTORIAL_JUDGMENT, _CREATIVE_DEVELOPMENT,
-                            _PROJECT_PARAMETERS, _SCENE_DEFINITION,
+        return "\n\n".join((role, _DOMAIN_KNOWLEDGE,
                             "CURRENT TASK AND STORY/SCENE CONTEXT FOLLOW BELOW."))
     if module_id in SPECIALIST_DEFAULTS:
         return SPECIALIST_DEFAULTS[module_id]

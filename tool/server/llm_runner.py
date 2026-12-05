@@ -1670,8 +1670,10 @@ def cancel_job(job_id):
 
 
 def reset():
+    from .caption_preparation import _admission_lock
+
     _ensure_execution_reconciled()
-    with _enqueue_lock:
+    with _admission_lock, _enqueue_lock:
         current = execution_reset_unfinished()
         active_id = str(current.get("activeJobId") or "")
         if active_id:

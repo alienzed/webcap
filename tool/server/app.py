@@ -870,7 +870,9 @@ def caption_assist_route():
 @app.route("/caption/prepare", methods=["POST"])
 def caption_prepare_route():
     """Set-owned preparation uses the existing server-session LLM queue."""
-    from .caption_preparation import queue_prepared_captions, lookup_prepared_caption, forget_prepared_caption
+    from .caption_preparation import (
+        queue_prepared_captions, lookup_prepared_caption, forget_prepared_caption, release_preparation,
+    )
 
     data = request.get_json(silent=True) or {}
     try:
@@ -879,9 +881,13 @@ def caption_prepare_route():
         if data.get("operation") == "forget":
             forget_prepared_caption(data["folder"], data["media"])
             return jsonify({"ok": True})
+        if data.get("operation") == "release":
+            release_preparation(data["owner"])
+            return jsonify({"ok": True})
         if data.get("operation") == "queue":
             jobs = queue_prepared_captions(
                 data["folder"], data["items"], data.get("visionModel"), data.get("groups") or [],
+                owner=data.get("owner"),
             )
             return jsonify({"ok": True, "jobs": jobs}), 202
         raise ValueError("Unknown caption preparation operation.")

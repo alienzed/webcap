@@ -4679,7 +4679,6 @@ html[data-theme="dark"] .app-frame > #console-panel .console-panel-header {
   max-width: none;
   max-height: none;
   padding: 0;
-  margin: auto;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 14px;

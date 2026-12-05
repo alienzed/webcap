@@ -453,7 +453,7 @@ textarea:focus, input:focus {
   inset: 0;
   z-index: 20;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   padding: 16px;
   background: rgba(0, 0, 0, 0.46);
@@ -2106,7 +2106,7 @@ iframe {
   inset: 0;
   z-index: 3300;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   margin: 0;
   padding: 16px;
@@ -4923,7 +4923,7 @@ iframe {
   inset: 0;
   z-index: 3400;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   padding: 18px;
   background: rgba(7, 12, 19, .72);

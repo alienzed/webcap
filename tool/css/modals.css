@@ -3,17 +3,25 @@
   inset: 0;
   z-index: 3000;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
+  padding: 12px;
   background: rgba(0, 0, 0, 0.58);
+}
+
+/* Native modal dialogs stay anchored while their contents change. */
+dialog:modal:not(:fullscreen) {
+  margin: min(18px, 3dvh) auto auto;
 }
 
 /* Modal styles */
 .modal {
   position: fixed;
-  top: 50%;
+  top: min(18px, 3dvh);
   left: 50%;
-  transform: translate(-50%, -50%);
+  transform: translateX(-50%);
+  max-height: calc(100dvh - 36px);
+  overflow-y: auto;
   z-index: 3200;
   background: #fff;
   border: 1px solid #d6d8dc;
@@ -158,8 +166,9 @@
   inset: 0;
   z-index: 3200;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
+  padding: 15px;
   background: rgba(0, 0, 0, 0.5);
 }
 
@@ -1293,6 +1302,8 @@
     justify-content: space-between;
   }
 
+  .app-settings-modal { padding: 9px; }
+
   .app-settings-dialog {
     width: min(100vw - 18px, 980px);
     max-height: calc(100vh - 18px);
@@ -1352,8 +1363,9 @@ html[data-theme="dark"] .app-settings-radio-label {
   inset: 0;
   z-index: 4000;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
+  padding: 12px;
   background: rgba(0, 0, 0, 0.58);
 }
 
@@ -2820,7 +2832,7 @@ html[data-theme="dark"] .app-settings-environment-check {
   inset: 0;
   z-index: 3300;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   padding: 18px;
   background: rgba(0, 0, 0, 0.52);
@@ -3191,7 +3203,7 @@ html[data-theme="dark"] .app-settings-environment-check {
   inset: 0;
   z-index: 3300;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   padding: 18px;
   background: rgba(0, 0, 0, 0.52);
@@ -3854,7 +3866,7 @@ html[data-theme="dark"] .app-settings-environment-check {
 
 
 /* Isolated VL-caption experiment dialog. */
-#clone-set-vl-modal { width: min(550px, calc(100vw - 32px)); max-height: 90vh; overflow: auto; }
+#clone-set-vl-modal { width: min(550px, calc(100vw - 32px)); max-height: min(90vh, calc(100dvh - 36px)); overflow: auto; }
 #clone-set-vl-modal .modal-content { min-width: 0; }
 #clone-set-vl-modal .modal-header h3 { font-size: 24px; }
 #clone-set-vl-modal .vl-clone-fields { display: grid; gap: 16px; }

@@ -517,7 +517,7 @@
       .catch(function (err) { reportConsoleError('Set Sight metadata', err); });
   }
 
-  function queueCaptionPreparation(items, speculative) {
+  function queueCaptionPreparation(items, isCancelled) {
     var folder = String(state.folder || '');
     var inputs = items.map(function(item){return captureCaptionPreparationInput(item,true);}).filter(Boolean);
     if (!inputs.length) return Promise.resolve({jobs:[]});
@@ -527,8 +527,7 @@
       model=model || String(getCaptionVisionModelId() || '').trim();
       if (!model) throw new Error('Select a Vision model before preparing captions.');
       inputs.forEach(function(input){input.visionModel=model;});
-      if (speculative && (String(state.folder || '') !== folder || !isFocusedCaptionOpen()))
-        return {jobs:[]};
+      if (isCancelled && isCancelled()) return {jobs:[]};
       return requestJson('/caption/prepare',{
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({operation:'queue',folder:folder,items:inputs,
@@ -544,7 +543,7 @@
     if(!folder || !items.length) { setStatus('Select media to prepare captions.'); return; }
     var button=el('set-dashboard-prepare-captions');
     button.disabled=true;
-    return queueCaptionPreparation(items,false).then(function(payload){
+    return queueCaptionPreparation(items).then(function(payload){
       reportConsoleInfo('Prepare Captions',folder+': '+payload.jobs.length+' queued or already running; existing drafts preserved.');
       window.refreshActivityMonitor();
       setStatus(payload.jobs.length ? 'Caption preparation queued.' : 'Captions already prepared or drafts preserved.');

@@ -1845,7 +1845,9 @@ function waitForCaptionAssistJob(job, options) {
     var status = String(current.status || '');
     if (status === 'completed') return Promise.resolve(current);
     if (['failed', 'cancelled', 'stopped', 'interrupted'].indexOf(status) !== -1) {
-      throw new Error(current.error || ('Caption Assist job ' + status + '.'));
+      var error = new Error(current.error || ('Caption Assist job ' + status + '.'));
+      error.jobStatus = status;
+      throw error;
     }
     return new Promise(function (resolve) { setTimeout(resolve, status === 'queued' ? 2000 : 1200); })
       .then(function () {

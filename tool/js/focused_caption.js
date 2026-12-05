@@ -127,13 +127,7 @@ function cancelFocusedCaptionCurrentRequest() {
   captionAssistPendingJobId = '';
   updatePrimerCaptionResetUi();
 
-  if (
-    focusedCaptionPrefetch &&
-    pendingJobId &&
-    (pendingJobId === 'prefetch' || pendingJobId === String(focusedCaptionPrefetch.jobId || ''))
-  ) {
-    return cancelFocusedCaptionPrefetch();
-  }
+  if (pendingJobId === 'prefetch') return Promise.resolve(true);
   if (!pendingJobId || pendingJobId === 'submitting') return Promise.resolve(!!pendingJobId);
   return cancelCaptionAssistJob(pendingJobId).catch(function (err) {
     reportConsoleWarning('Focus Caption', 'Could not cancel active Caption Assist job: ' + String(err && err.message ? err.message : err));
@@ -381,42 +375,19 @@ function getNextFocusedCaptionTarget(fromIndex) {
   return null;
 }
 
-function cancelFocusedCaptionPrefetch(preserveEnrichmentForMediaKey) {
-  var enrichmentCancellation = cancelCaptionAssistEnrichmentLookahead(preserveEnrichmentForMediaKey);
+function cancelFocusedCaptionPrefetch() {
   var prefetch = focusedCaptionPrefetch;
-  if (!prefetch) return enrichmentCancellation;
+  if (!prefetch) return Promise.resolve(false);
   focusedCaptionPrefetch = null;
   prefetch.discarded = true;
-  if (
-    captionAssistPendingJobId === prefetch.jobId ||
-    captionAssistPendingJobId === 'prefetch'
-  ) {
-    captionAssistPendingJobId = '';
-    updatePrimerCaptionResetUi();
-  }
-  var cancellations = [enrichmentCancellation];
-  if (prefetch.jobId && !prefetch.candidate) {
-    cancellations.push(cancelCaptionAssistJob(prefetch.jobId).catch(function (err) {
-      reportConsoleWarning('Focus Caption', 'Could not cancel speculative Caption Assist job: ' + String(err && err.message ? err.message : err));
-      return false;
-    }));
-  }
-  if (prefetch.visionTask && !prefetch.visionTask.result) {
+  // Admitted work may belong to an explicit Set preparation. Stop the
+  // speculative sequence, not the shared queue job.
+  var cancellations = [];
+  if (prefetch.visionTask && !prefetch.visionTask.result)
     cancellations.push(cancelCaptionVisionTask(prefetch.visionTask, 'Focus Caption Vision'));
-  }
-  if (prefetch.sightPending) {
-    cancellations.push(cancelItemSightRefresh().catch(function (err) {
-      reportConsoleWarning('Focus Caption', 'Could not cancel lookahead Sight: ' + String(err && err.message || err));
-      return false;
-    }));
-    // Do not start another per-item Sight while the cancelled one is still settling.
-    if (prefetch.promise) cancellations.push(prefetch.promise.then(function () { return true; }));
-  }
-  if (prefetch.phraseTask && !prefetch.phraseTask.result) {
+  if (prefetch.phraseTask && !prefetch.phraseTask.result)
     cancellations.push(cancelFocusedCaptionVisionPhraseTask(prefetch.phraseTask));
-  }
-  if (!cancellations.length) return Promise.resolve(true);
-  return Promise.all(cancellations).then(function () { return true; });
+  return Promise.all(cancellations).then(function(){return true;});
 }
 
 function beginFocusedCaptionPrefetchVision(prefetch, mediaItem, candidate) {
@@ -486,7 +457,7 @@ function startFocusedCaptionPrefetch(sourceMediaKey) {
     if (!target) return true;
     prefetch.index = target.index;
     prefetch.itemKey = target.itemKey;
-    return queueCaptionPreparation([target.item],true).then(function(payload) {
+    return queueCaptionPreparation([target.item],function(){return !active();}).then(function(payload) {
       if (!active()) return false;
       var job = payload.jobs && payload.jobs[0];
       if (!job) return true;
@@ -495,8 +466,8 @@ function startFocusedCaptionPrefetch(sourceMediaKey) {
       return waitForCaptionAssistJob(job,{consume:false,isCancelled:function(){return !active();}});
     }).catch(function(err) {
       if(active()) reportConsoleError('Caption preparation · '+target.item.fileName,err);
-      // A cancelled/reset queue must not be silently repopulated.
-      prefetch.discarded = true;
+      // Item failures remain local; cancellation/reset stops speculative admission.
+      if (err.jobStatus !== 'failed') prefetch.discarded = true;
     }).then(function(){return active() ? next() : false;});
   }
   prefetch.promise = Promise.resolve().then(next).finally(function(){

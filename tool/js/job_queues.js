@@ -299,7 +299,10 @@
       return Promise.resolve();
     }
     if (which === 'llm') {
-      if (operation === 'reset' && !window.confirm('Stop the active LLM request and clear all queued requests?')) return;
+      if (operation === 'reset') {
+        if (!window.confirm('Stop the active LLM request and clear all queued requests?')) return;
+        cancelFocusedCaptionPrefetch();
+      }
       return post('/fs/director/job', { operation: operation, jobId: id }).then(function () { return refresh(); });
     }
     if (operation === 'cancel' && !window.confirm('Remove this queued training job?')) return;

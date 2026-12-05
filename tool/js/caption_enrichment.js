@@ -1,6 +1,5 @@
 // Director additions use saved Sight. Suggestions are never applied automatically.
 var captionAssistEnrichment = null;
-var captionAssistEnrichmentLookahead = null; // at most one speculative Director job
 var captionAssistEnrichmentCache = new Map(); // session-only parsed suggestions
 
 function parseCaptionAssistEnrichment(text, caption) {
@@ -252,18 +251,6 @@ function captionAssistEnrichmentInputsMatchCandidate(item, candidate, input) {
       candidate.sightFingerprint === captionAssistSightFingerprint(request.openSight));
 }
 
-function cancelCaptionAssistEnrichmentLookahead(preserveMediaKey) {
-  var old = captionAssistEnrichmentLookahead;
-  if (!old || (preserveMediaKey && old.mediaKey === preserveMediaKey)) return Promise.resolve(false);
-  captionAssistEnrichmentLookahead = null;
-  old.cancelled = true;
-  if (!old.jobId || old.phase !== 'pending') return Promise.resolve(false);
-  return cancelCaptionAssistJob(old.jobId).catch(function (err) {
-    reportConsoleWarning('Caption enrichment lookahead', 'Cancel failed: ' + String(err && err.message || err));
-    return false;
-  });
-}
-
 function captionAssistEnrichmentRemember(task) {
   captionAssistEnrichmentCache.delete(task.fingerprint);
   captionAssistEnrichmentCache.set(task.fingerprint, {
@@ -374,14 +361,6 @@ function maybeRunCaptionAssistEnrichment() {
   if (captionAssistEnrichment && captionAssistEnrichment.candidate === candidate &&
       captionAssistEnrichment.fingerprint === input.fingerprint)
     return captionAssistEnrichment.promise || Promise.resolve(true);
-  if (captionAssistEnrichmentLookahead &&
-      captionAssistEnrichmentLookahead.fingerprint === input.fingerprint) {
-    var warmed = captionAssistEnrichmentLookahead;
-    captionAssistEnrichmentLookahead = null;
-    return presentCaptionAssistEnrichmentTask(warmed, candidate);
-  }
-  if (captionAssistEnrichmentLookahead && captionAssistEnrichmentLookahead.mediaKey === item.key)
-    cancelCaptionAssistEnrichmentLookahead(); // Inputs changed before adoption.
   function useCachedOrRun() {
     if (captionAssistCandidate !== candidate || state.currentItem !== item) return false;
     var latest=captionAssistEnrichmentInputs(item,candidate);
@@ -434,22 +413,6 @@ function maybeRunCaptionAssistEnrichment() {
   });
 }
 
-function warmCaptionAssistEnrichment(mediaItem, candidate) {
-  if (!focusedCaptionState.open || isFocusedQaReviewMode()) return Promise.resolve(false);
-  var input = captionAssistEnrichmentInputs(mediaItem, candidate);
-  if (!input || !captionAssistEnrichmentInputsMatchCandidate(mediaItem, candidate, input))
-    return Promise.resolve(false);
-  if (captionAssistEnrichmentCache.has(input.fingerprint)) return Promise.resolve(true);
-  if (captionAssistEnrichmentLookahead &&
-      captionAssistEnrichmentLookahead.fingerprint === input.fingerprint)
-    return captionAssistEnrichmentLookahead.promise;
-  // No extra queue lane. One speculative request is allowed for the captured next item.
-  cancelCaptionAssistEnrichmentLookahead();
-  var task = startCaptionAssistEnrichmentTask(mediaItem, candidate, input);
-  captionAssistEnrichmentLookahead = task;
-  return task.promise;
-}
-
 function runCaptionAssistEnrichment() {
   var candidate = captionAssistCandidate;
   var item = state && state.currentItem;
@@ -466,7 +429,6 @@ function runCaptionAssistEnrichment() {
     return Promise.resolve(false);
   }
   // An explicit click refreshes the suggestions; automatic calls use the small cache.
-  cancelCaptionAssistEnrichmentLookahead();
   return presentCaptionAssistEnrichmentTask(startCaptionAssistEnrichmentTask(item, candidate, input), candidate);
 }
 

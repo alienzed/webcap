@@ -151,7 +151,8 @@ def queue_prepared_captions(folder, items, vision_model, groups, owner=None):
         if not missing:
             return jobs
         files = [t["media"] for t in missing
-                 if not t["savedText"] and not t.get("previous", {}).get("sight")]
+                 if not t.get("previous", {}).get("sight")
+                 and (not t["savedText"] or not _sight(t))]
         if files and vision_model:
             queue_set_sight(folder, str(vision_model), files, groups)
         for target in missing:

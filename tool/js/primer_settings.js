@@ -1843,21 +1843,29 @@ async function tryPreparedCaption(item, active, owner) {
   var resolved = await resolveCaptionPreparation(item,{
     owner:owner, savedOnly:false, isCancelled:function () { return !active(); }
   });
-  if (!resolved || !active()) return false;
+  if (!active()) return false;
+  if (!resolved) throw new Error('No current caption preparation input is available.');
   var input = resolved.input, prepared = resolved.prepared;
   function current() {
     return active() && String(state.folder || '') === resolved.folder && state.currentItem &&
       state.currentItem.key === item.key &&
       JSON.stringify(captureCaptionPreparationInput(state.currentItem,false)) === JSON.stringify(input);
   }
-  if (!current() || input.savedText) return false;
+  if (!current() || input.savedText) {
+    if (active()) throw new Error('Caption inputs changed during preparation; use Caption Assist to retry.');
+    return false;
+  }
   // Reuse the normal Sight publication path if Activity hasn't refreshed it yet.
   var existingSight = state.currentItem.metadata && state.currentItem.metadata.vision_sight;
   if (captionAssistSightFingerprint(existingSight) !== captionAssistSightFingerprint(prepared.sight))
     await refreshPreparedCaptionSight(resolved.folder,item.fileName);
-  if (!current()) return false;
+  if (!current()) {
+    if (active()) throw new Error('Caption inputs changed during preparation; use Caption Assist to retry.');
+    return false;
+  }
   var latest = buildCaptionAssistRequest(state.currentItem);
-  if (captionAssistSightFingerprint(latest.openSight) !== captionAssistSightFingerprint(prepared.sight)) return false;
+  if (captionAssistSightFingerprint(latest.openSight) !== captionAssistSightFingerprint(prepared.sight))
+    throw new Error('Sight changed during preparation; use Caption Assist to retry.');
   var candidate = captionPreparationCandidate(state.currentItem,prepared,latest,resolved.prefetched);
   captionAssistCandidate = candidate;
   rememberPreparedCaptionEnrichment(state.currentItem,candidate,prepared);

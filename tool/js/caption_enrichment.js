@@ -256,9 +256,8 @@ function captionAssistEnrichmentRemember(task) {
   captionAssistEnrichmentCache.delete(task.fingerprint);
   captionAssistEnrichmentCache.set(task.fingerprint, {
     suggestions:task.suggestions.map(function (row) { return {anchor:row.anchor, addition:row.addition}; }),
-    handled:false
+    handled:false, prepared:!!task.prepared
   });
-
 }
 
 function startCaptionAssistEnrichmentTask(item, candidate, input, shared) {
@@ -269,6 +268,7 @@ function startCaptionAssistEnrichmentTask(item, candidate, input, shared) {
   };
   var pending;
   if (shared) {
+    task.prepared = true;
     task.owner = newCaptionPreparationOwner();
     pending = resolveCaptionPreparation(item,{
       owner:task.owner, savedOnly:true, isCancelled:function () { return task.cancelled; }
@@ -355,11 +355,15 @@ function rememberPreparedCaptionEnrichment(item,candidate,prepared) {
     reportConsoleError('Prepared caption enrichment',new Error(prepared.enrichmentError));
     return true;
   }
-  if (typeof prepared.enrichment !== 'string') return false;
+  if (typeof prepared.enrichment !== 'string') {
+    // Do not immediately requeue a cancelled or incomplete preparation.
+    candidate.preparationEnrichmentFailed = true;
+    return false;
+  }
   try {
     var parsed=parseCaptionAssistEnrichment(prepared.enrichment,candidate.text);
     if(parsed.rejected.length) reportConsoleWarning('Caption enrichment','Skipped ambiguous suggestions: '+parsed.rejected.join(', '));
-    captionAssistEnrichmentRemember({fingerprint:input.fingerprint,suggestions:parsed.suggestions});
+    captionAssistEnrichmentRemember({fingerprint:input.fingerprint,suggestions:parsed.suggestions,prepared:true});
     return true;
   } catch(err) {
     candidate.preparationEnrichmentFailed = true;
@@ -379,8 +383,9 @@ function maybeRunCaptionAssistEnrichment() {
       captionAssistEnrichment.fingerprint === input.fingerprint)
     return captionAssistEnrichment.promise || Promise.resolve(true);
   var cached = captionAssistEnrichmentCache.get(input.fingerprint);
-  if (cached) {
-    if (cached.handled) return Promise.resolve(true);
+  if (cached && cached.handled) return Promise.resolve(true);
+  // Revalidate server-prepared suggestions against secondary Sight on restoration.
+  if (cached && !(candidate.restoredFromSaved && cached.prepared)) {
     return presentCaptionAssistEnrichmentTask({
       candidate:candidate, mediaKey:item.key, folder:String(state.folder || ''),
       fingerprint:input.fingerprint, originalText:input.original,

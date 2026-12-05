@@ -36,13 +36,14 @@ def _target(folder, item):
         "sourceCaption": str(item.get("sourceCaption") or "").strip(),
         "autoPrimer": str(item.get("autoPrimer") or "").strip(),
         "savedText": str(item.get("savedText") or ""),
+        "visionModel": str(item.get("visionModel") or ""),
         "request": request,
     }
 
 
 def _same_target(left, right, *, candidate=""):
     return all(left[k] == right[k] for k in (
-        "key", "signature", "sourceCaption", "autoPrimer", "request",
+        "key", "signature", "sourceCaption", "autoPrimer", "request", "visionModel",
     )) and (left["savedText"] == right["savedText"] or
             bool(candidate and right["savedText"] == candidate))
 
@@ -79,6 +80,14 @@ def lookup_prepared_caption(folder, item):
         return {}
     if not _source_current(target):
         return {}
+    job = None
+    if record.get("jobId") and (not record.get("ready") or record.get("enrichmentPending")):
+        try:
+            job = job_status(record["jobId"])
+        except FileNotFoundError:
+            pass
+        if job and job["status"] in {"queued", "starting", "running", "stopping"}:
+            return {"job": job}
     if record.get("ready"):
         if record.get("sight") != _sight(target):
             return {}
@@ -89,13 +98,6 @@ def lookup_prepared_caption(folder, item):
         return {"prepared": {"text": record["text"], "sight": record.get("sight"),
                              "enrichment": enrichment,
                              "enrichmentError": record.get("enrichmentError", "")}}
-    if record.get("jobId"):
-        try:
-            job = job_status(record["jobId"])
-        except FileNotFoundError:
-            return {}
-        if job and job["status"] in {"queued", "starting", "running", "stopping"}:
-            return {"job": job}
     return {}
 
 
@@ -168,7 +170,8 @@ def prepare_caption(target, run, cancelled, publish):
     if cancelled():
         return None
     # Retain the caption independently of the optional enrichment stage.
-    record = {"text": text, "sight": sight, "enrichment": None, "ready": True}
+    record = {"text": text, "sight": sight, "enrichment": None, "ready": True,
+              "enrichmentPending": bool(sight)}
     publish(record)
     if not sight:
         return record
@@ -179,11 +182,12 @@ def prepare_caption(target, run, cancelled, publish):
         result = run(caption_assist_request_messages(enrichment_request))
         if cancelled():
             return record
-        record.update(enrichment=str(result.get("text") or ""), perspectives=perspectives)
+        record.update(enrichment=str(result.get("text") or ""), perspectives=perspectives,
+                      enrichmentPending=False)
         publish(record)
     except Exception as exc:
         if not cancelled():
-            record["enrichmentError"] = str(exc)
+            record.update(enrichmentError=str(exc), enrichmentPending=False)
             publish(record)
             raise
     return record

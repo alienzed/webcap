@@ -403,7 +403,8 @@ function maybeRunCaptionAssistEnrichment() {
     }
     return presentCaptionAssistEnrichmentTask(startCaptionAssistEnrichmentTask(item,candidate,input),candidate);
   }
-  if(captionAssistEnrichmentCache.has(input.fingerprint)) return Promise.resolve(useCachedOrRun());
+  if(captionAssistEnrichmentCache.has(input.fingerprint) || !candidate.restoredFromSaved)
+    return Promise.resolve(useCachedOrRun());
   var folder=String(state.folder || '');
   var captured=captureCaptionPreparationInput(item,false);
   if(!captured || !captured.savedText || captured.savedText!==candidate.text)

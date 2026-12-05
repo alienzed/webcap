@@ -524,6 +524,9 @@
     var model=String(getCaptionVisionModelId() || '').trim();
     var groups=setIntelligenceVisionContext().groups;
     return loadCaptionVisionCapabilities().then(function(){
+      model=model || String(getCaptionVisionModelId() || '').trim();
+      if (!model) throw new Error('Select a Vision model before preparing captions.');
+      inputs.forEach(function(input){input.visionModel=model;});
       if (speculative && (String(state.folder || '') !== folder || !isFocusedCaptionOpen()))
         return {jobs:[]};
       return requestJson('/caption/prepare',{
@@ -532,7 +535,6 @@
           visionModel:model,groups:groups})
       });
     });
-    // inputs, model and groups must be captured before async navigation.
   }
 
   function runPrepareCaptions() {

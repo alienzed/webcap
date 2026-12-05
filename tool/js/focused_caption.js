@@ -495,6 +495,8 @@ function startFocusedCaptionPrefetch(sourceMediaKey) {
       return waitForCaptionAssistJob(job,{consume:false,isCancelled:function(){return !active();}});
     }).catch(function(err) {
       if(active()) reportConsoleError('Caption preparation · '+target.item.fileName,err);
+      // A cancelled/reset queue must not be silently repopulated.
+      prefetch.discarded = true;
     }).then(function(){return active() ? next() : false;});
   }
   prefetch.promise = Promise.resolve().then(next).finally(function(){

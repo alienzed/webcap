@@ -40,6 +40,7 @@ def test_queue_admission_is_scoped_and_deduplicated(sets, monkeypatch):
         return job
     monkeypatch.setattr(llm_runner, "enqueue", enqueue)
     monkeypatch.setattr(llm_runner, "job_status", lambda job_id: jobs[job_id])
+    monkeypatch.setattr(llm_runner, "cancel_job", lambda job_id: jobs[job_id].update(status="cancelled"))
     first = prep.queue_prepared_captions("one", [item()], "vision", [])
     second = prep.queue_prepared_captions("two", [item()], "vision", [])
     duplicate = prep.queue_prepared_captions("one", [item()], "vision", [])
@@ -93,3 +94,73 @@ def test_late_result_does_not_replace_newer_preparation(sets):
     prep._results[target["key"]] = {"target": target, "token": "new"}
     prep.publish_prepared_caption(target, "old", {"ready": True, "text": "Old"})
     assert "text" not in prep._results[target["key"]]
+
+
+def test_speculative_owner_release_preserves_committed_and_joined_jobs(sets, monkeypatch):
+    jobs, cancelled = {}, []
+    monkeypatch.setattr(prep, "queue_set_sight", lambda *args: None)
+    def enqueue(client, model, contract, context, label):
+        job = {"jobId": str(len(jobs)), "status": "queued"}
+        jobs[job["jobId"]] = job
+        return job
+    def cancel(job_id):
+        cancelled.append(job_id)
+        jobs[job_id]["status"] = "cancelled"
+    monkeypatch.setattr(llm_runner, "enqueue", enqueue)
+    monkeypatch.setattr(llm_runner, "job_status", lambda job_id: jobs[job_id])
+    monkeypatch.setattr(llm_runner, "cancel_job", cancel)
+    first = prep.queue_prepared_captions("one", [item()], "vision", [], owner="lookahead")[0]
+    prep.queue_prepared_captions("one", [item()], "vision", [], owner="review")
+    prep.release_preparation("lookahead")
+    assert cancelled == []
+    prep.release_preparation("review")
+    assert cancelled == [first["jobId"]]
+    second = prep.queue_prepared_captions("two", [item()], "vision", [], owner="lookahead")[0]
+    joined = prep.queue_prepared_captions("two", [item()], "vision", [])[0]
+    assert joined["jobId"] == second["jobId"] and joined["joined"]
+    prep.release_preparation("lookahead")
+    assert jobs[second["jobId"]]["status"] == "queued"
+
+
+def test_retry_failed_enrichment_reuses_draft_and_current_evidence(sets, monkeypatch):
+    monkeypatch.setattr(prep, "caption_assist_request_messages", lambda request: dict(request))
+    monkeypatch.setattr(prep, "queue_set_sight", lambda *args: pytest.fail("Current Sight should be reused"))
+    target = prep._target("one", item())
+    prep._results[target["key"]] = {"target": target, "token": "old", "ready": True,
+        "text": "Draft", "sight": prep._sight(target), "enrichment": None,
+        "enrichmentError": "prior failure"}
+    captured = []
+    def enqueue(client, model, contract, context, label):
+        captured.append(context["captionPreparation"]["target"])
+        return {"jobId": "retry", "status": "queued"}
+    monkeypatch.setattr(llm_runner, "enqueue", enqueue)
+    jobs = prep.queue_prepared_captions("one", [item()], "vision", [])
+    assert jobs[0]["jobId"] == "retry"
+    calls = []
+    def run(request):
+        calls.append(request)
+        return {"text": '{"suggestions":[]}'}
+    result = prep.prepare_caption(captured[0], run, lambda: False, lambda record: None)
+    assert len(calls) == 1 and calls[0]["mode"] == "enrich"
+    assert calls[0]["draft"] == result["text"] == "Draft"
+    assert result["enrichmentReady"] is True
+
+
+def test_secondary_sight_change_invalidates_only_enrichment(sets, monkeypatch):
+    target = prep._target("one", item())
+    prep._results[target["key"]] = {"target": target, "token": "old", "ready": True,
+        "text": "Draft", "sight": prep._sight(target), "enrichment": '{"suggestions":[]}',
+        "perspectives": {"first": {}}, "enrichmentError": ""}
+    monkeypatch.setattr(prep, "_perspectives", lambda target: {"second": {}})
+    result = prep.lookup_prepared_caption("one", item())["prepared"]
+    assert result["text"] == "Draft"
+    assert result["enrichmentReady"] is False
+
+
+def test_malformed_enrichment_is_not_ready():
+    with pytest.raises(ValueError):
+        prep.validate_enrichment("invalid JSON", "Caption")
+    with pytest.raises(ValueError, match="applicable caption anchors"):
+        prep.validate_enrichment('{"suggestions":[{"anchor":"absent","addition":" extra"}]}', "Caption")
+    assert prep.validate_enrichment('{"suggestions":[]}', "Caption") == '{"suggestions":[]}'
+    assert prep.validate_enrichment('{"suggestions":[{"anchor":"Caption","addition":" detail"}]}', "Caption")

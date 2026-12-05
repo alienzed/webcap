@@ -127,7 +127,7 @@ function cancelFocusedCaptionCurrentRequest() {
   captionAssistPendingJobId = '';
   updatePrimerCaptionResetUi();
 
-  if (pendingJobId === 'prefetch') return Promise.resolve(true);
+  if (pendingJobId === 'prefetch') return cancelCaptionPreparationLookup();
   if (!pendingJobId || pendingJobId === 'submitting') return Promise.resolve(!!pendingJobId);
   return cancelCaptionAssistJob(pendingJobId).catch(function (err) {
     reportConsoleWarning('Focus Caption', 'Could not cancel active Caption Assist job: ' + String(err && err.message ? err.message : err));
@@ -213,12 +213,6 @@ function setFocusedCaptionVisionSightEnabled(enabled) {
   }
 
   clearFocusedCaptionVisionPhrases();
-  var prefetch = focusedCaptionPrefetch;
-  if (prefetch && prefetch.phraseTask) {
-    var task = prefetch.phraseTask;
-    prefetch.phraseTask = null;
-    cancelFocusedCaptionVisionPhraseTask(task, 'Focus Caption Vision extras');
-  }
   return false;
 }
 
@@ -247,12 +241,6 @@ function setFocusedCaptionVisionPhraseResult(result) {
   focusedCaptionVisionPhrases.error = '';
   focusedCaptionVisionPhrases.task = null;
   syncFocusedCaptionVisionPhrasesUi();
-}
-
-function syncFocusedCaptionVisionPhrasePrefetch() {
-  if (!focusedCaptionVisionPhrases.enabled || !focusedCaptionPrefetch) return Promise.resolve(false);
-  var mediaItem = findFocusedCaptionMediaItemByKey(focusedCaptionPrefetch.itemKey);
-  return beginFocusedCaptionPrefetchPhrases(focusedCaptionPrefetch, mediaItem);
 }
 
 function loadFocusedCaptionVisionPhrases() {
@@ -380,61 +368,7 @@ function cancelFocusedCaptionPrefetch() {
   if (!prefetch) return Promise.resolve(false);
   focusedCaptionPrefetch = null;
   prefetch.discarded = true;
-  // Admitted work may belong to an explicit Set preparation. Stop the
-  // speculative sequence, not the shared queue job.
-  var cancellations = [];
-  if (prefetch.visionTask && !prefetch.visionTask.result)
-    cancellations.push(cancelCaptionVisionTask(prefetch.visionTask, 'Focus Caption Vision'));
-  if (prefetch.phraseTask && !prefetch.phraseTask.result)
-    cancellations.push(cancelFocusedCaptionVisionPhraseTask(prefetch.phraseTask));
-  return Promise.all(cancellations).then(function(){return true;});
-}
-
-function beginFocusedCaptionPrefetchVision(prefetch, mediaItem, candidate) {
-  if (!captionVisionEnabled || !prefetch || !mediaItem || !candidate) return Promise.resolve(false);
-  if (!isCaptionVisionSupportedMedia(mediaItem.fileName)) return Promise.resolve(false);
-  if (prefetch.visionTask) return prefetch.visionTask.promise;
-
-  var task = createCaptionVisionTask(mediaItem, candidate.text);
-  prefetch.visionTask = task;
-  task.promise.catch(function (err) {
-    if (!task.cancelled && !prefetch.discarded && focusedCaptionPrefetch === prefetch && captionVisionEnabled) {
-      reportConsoleError('Focus Caption Vision', err);
-    }
-    return null;
-  });
-  return task.promise;
-}
-
-function beginFocusedCaptionPrefetchPhrases(prefetch, mediaItem) {
-  if (!focusedCaptionVisionPhrases.enabled || !prefetch || !mediaItem) return Promise.resolve(false);
-  if (!isCaptionVisionSupportedMedia(mediaItem.fileName)) return Promise.resolve(false);
-  if (prefetch.phraseTask) return prefetch.phraseTask.promise;
-  var task = createFocusedCaptionVisionPhraseTask(mediaItem, prefetch.candidate ? prefetch.candidate.text : '');
-  prefetch.phraseTask = task;
-  task.promise.catch(function (err) {
-    if (!task.cancelled && !prefetch.discarded && focusedCaptionPrefetch === prefetch) {
-      reportConsoleError('Focus Caption Vision extras', err);
-    }
-    return null;
-  });
-  return task.promise;
-}
-
-function syncFocusedCaptionVisionPreference() {
-  var prefetch = focusedCaptionPrefetch;
-  if (!prefetch) return Promise.resolve(false);
-  if (!captionVisionEnabled) {
-    if (prefetch.visionTask) {
-      var task = prefetch.visionTask;
-      prefetch.visionTask = null;
-      return cancelCaptionVisionTask(task, 'Focus Caption Vision');
-    }
-    return Promise.resolve(true);
-  }
-  if (!prefetch.candidate) return Promise.resolve(false);
-  var mediaItem = findFocusedCaptionMediaItemByKey(prefetch.itemKey);
-  return beginFocusedCaptionPrefetchVision(prefetch, mediaItem, prefetch.candidate);
+  return releaseCaptionPreparation(prefetch.owner);
 }
 
 function startFocusedCaptionPrefetch(sourceMediaKey) {
@@ -444,7 +378,7 @@ function startFocusedCaptionPrefetch(sourceMediaKey) {
   if (focusedCaptionPrefetch && !focusedCaptionPrefetch.discarded)
     return focusedCaptionPrefetch.promise;
   var prefetch = {folder:String(state.folder || ''), index:focusedCaptionState.itemIndex,
-    discarded:false, promise:null};
+    owner:newCaptionPreparationOwner(), discarded:false, promise:null};
   focusedCaptionPrefetch = prefetch;
   function active() {
     return !prefetch.discarded && focusedCaptionPrefetch === prefetch &&
@@ -456,13 +390,13 @@ function startFocusedCaptionPrefetch(sourceMediaKey) {
     var target = getNextFocusedCaptionTarget(Math.max(prefetch.index, focusedCaptionState.itemIndex));
     if (!target) { prefetch.done=true; return true; }
     prefetch.index = target.index;
-    prefetch.itemKey = target.itemKey;
-    return queueCaptionPreparation([target.item],function(){return !active();}).then(function(payload) {
+    return queueCaptionPreparation([target.item],{
+      owner:prefetch.owner, isCancelled:function(){return !active();}
+    }).then(function(payload) {
       if (!active()) return false;
       var job = payload.jobs && payload.jobs[0];
       if (!job) return true;
-      // The server owns admitted jobs. Leaving Focus Caption stops future
-      // speculative admissions, never cancels explicit work joined here.
+      // The server releases only jobs solely owned by this speculative sequence.
       return waitForCaptionAssistJob(job,{consume:false,isCancelled:function(){return !active();}});
     }).catch(function(err) {
       if(active()) reportConsoleError('Caption preparation · '+target.item.fileName,err);
@@ -472,6 +406,7 @@ function startFocusedCaptionPrefetch(sourceMediaKey) {
   }
   prefetch.promise = Promise.resolve().then(next).finally(function(){
     if(focusedCaptionPrefetch === prefetch && !prefetch.done) focusedCaptionPrefetch = null;
+    return releaseCaptionPreparation(prefetch.owner);
   });
   return prefetch.promise;
 }
@@ -603,6 +538,7 @@ function stopFocusedCaption(message, options) {
   focusedCaptionState.discrepanciesByMediaKey = {};
   focusedCaptionState.discrepancySourceLabel = '';
   captionAssistPendingJobId = '';
+  if (pendingJobId === 'prefetch') cancelCaptionPreparationLookup();
   if (pendingJobId && pendingJobId !== 'submitting' && pendingJobId !== 'prefetch') {
     cancelCaptionAssistJob(pendingJobId).catch(function (err) {
       reportConsoleWarning('Focus Caption', 'Could not cancel active Caption Assist job while exiting: ' + String(err && err.message ? err.message : err));
@@ -1020,7 +956,6 @@ window.syncFocusedCaptionAfterAssist = syncFocusedCaptionAfterAssist;
 window.advanceFocusedCaption = advanceFocusedCaption;
 window.startFocusedCaptionPrefetch = startFocusedCaptionPrefetch;
 window.cancelFocusedCaptionPrefetch = cancelFocusedCaptionPrefetch;
-window.syncFocusedCaptionVisionPreference = syncFocusedCaptionVisionPreference;
 window.loadFocusedCaptionVisionPhrases = loadFocusedCaptionVisionPhrases;
 window.isFocusedCaptionVisionPhrasesEnabled = isFocusedCaptionVisionPhrasesEnabled;
 window.setFocusedCaptionVisionSightEnabled = setFocusedCaptionVisionSightEnabled;

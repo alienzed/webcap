@@ -302,6 +302,9 @@
       if (operation === 'reset') {
         if (!window.confirm('Stop the active LLM request and clear all queued requests?')) return;
         cancelFocusedCaptionPrefetch();
+        cancelCaptionPreparationLookup();
+        if (captionAssistEnrichment && captionAssistEnrichment.owner)
+          cancelCaptionAssistEnrichment();
       }
       return post('/fs/director/job', { operation: operation, jobId: id }).then(function () { return refresh(); });
     }

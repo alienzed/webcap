@@ -408,19 +408,6 @@ function maybeRunCaptionVisionForCandidate(candidate) {
   return runCaptionVisionForCandidate(candidate);
 }
 
-function adoptCaptionVisionPrefetch(prefetch, candidate) {
-  if (!captionVisionEnabled || !prefetch || !candidate) return Promise.resolve(false);
-  var task = prefetch.visionTask;
-  if (!task) return runCaptionVisionForCandidate(candidate);
-
-  var previous = captionVisionActiveTask;
-  if (previous && previous !== task) {
-    captionVisionActiveTask = null;
-    cancelCaptionVisionTask(previous, 'Caption Vision');
-  }
-  return bindCaptionVisionTaskToCandidate(task, candidate);
-}
-
 function getCaptionVisionCandidateTextElement() {
   var el = document.getElementById('editor-caption-candidate-text');
   if (!el) throw new Error('Caption Vision candidate text is missing.');
@@ -1104,19 +1091,16 @@ function setCaptionVisionEnabled(enabled) {
   if (!captionVisionEnabled) {
     cancelCurrentCaptionVision();
     if (isFocusedCaptionOpen()) setFocusedCaptionVisionSightEnabled(false);
-    syncFocusedCaptionVisionPreference();
     return;
   }
 
   loadCaptionVisionCapabilities().then(function () {
     if (isFocusedCaptionOpen()) setFocusedCaptionVisionSightEnabled(true);
-    if (!captionAssistCandidate) return syncFocusedCaptionVisionPreference();
+    if (!captionAssistCandidate) return false;
 
     // The structured Vision check is the default inspection. Vision Extras is
     // a separate pixel request and must not launch just from enabling the check.
-    return runCaptionVisionForCandidate(captionAssistCandidate).then(function () {
-      return syncFocusedCaptionVisionPreference();
-    });
+    return runCaptionVisionForCandidate(captionAssistCandidate);
   });
 }
 
@@ -1228,7 +1212,6 @@ window.syncCaptionVisionUi = syncCaptionVisionUi;
 window.maybeRunCaptionVisionForCandidate = maybeRunCaptionVisionForCandidate;
 window.requestCaptionVisionCandidate = requestCaptionVisionCandidate;
 window.captionVisionRequestFingerprint = captionVisionRequestFingerprint;
-window.adoptCaptionVisionPrefetch = adoptCaptionVisionPrefetch;
 window.isCaptionVisionSupportedMedia = isCaptionVisionSupportedMedia;
 window.getCaptionVisionModelId = getCaptionVisionModelId;
 window.syncVisionImageCaptionSelection = syncVisionImageCaptionSelection;

@@ -28,6 +28,7 @@ function cancelCaptionAssistEnrichment() {
   captionAssistEnrichment = null;
   if (!old) return Promise.resolve(false);
   old.cancelled = true;
+  if (old.owner && old.phase === 'pending') return releaseCaptionPreparation(old.owner);
   if (!old.jobId || old.phase !== 'pending') return Promise.resolve(false);
   return cancelCaptionAssistJob(old.jobId).catch(function (err) {
     reportConsoleWarning('Caption enrichment', 'Cancel failed: ' + String(err && err.message || err));
@@ -260,13 +261,27 @@ function captionAssistEnrichmentRemember(task) {
 
 }
 
-function startCaptionAssistEnrichmentTask(item, candidate, input) {
+function startCaptionAssistEnrichmentTask(item, candidate, input, shared) {
   var task = {
     candidate:candidate, mediaKey:item.key, folder:String(state.folder || ''),
     fingerprint:input.fingerprint, originalText:input.original,
     phase:'pending', suggestions:[], jobId:'', cancelled:false, promise:null
   };
-  task.promise = captionAssistRequestJson('/caption/assist', {
+  var pending;
+  if (shared) {
+    task.owner = newCaptionPreparationOwner();
+    pending = resolveCaptionPreparation(item,{
+      owner:task.owner, savedOnly:true, isCancelled:function () { return task.cancelled; }
+    }).then(function (resolved) {
+      if (!resolved || task.cancelled) return null;
+      var prepared = resolved.prepared;
+      if (prepared.text !== task.originalText ||
+          captionAssistSightFingerprint(prepared.sight) !== captionAssistSightFingerprint(input.request.openSight))
+        throw new Error('Caption or Sight inputs changed during preparation.');
+      if (!prepared.enrichmentReady) throw new Error(prepared.enrichmentError || 'Enrichment is unavailable.');
+      return {result:{text:prepared.enrichment}};
+    });
+  } else pending = captionAssistRequestJson('/caption/assist', {
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(input.request)
   }).then(function (payload) {
     if (!payload.job || !payload.job.jobId)
@@ -274,7 +289,8 @@ function startCaptionAssistEnrichmentTask(item, candidate, input) {
     if (task.cancelled) return cancelCaptionAssistJob(payload.job.jobId).then(function () { return null; });
     task.jobId = String(payload.job.jobId);
     return waitForCaptionAssistJob(payload.job);
-  }).then(function (job) {
+  });
+  task.promise = pending.then(function (job) {
     if (task.cancelled || !job) return false;
     if (captionAssistEnrichment === task) {
       var currentInput = captionAssistEnrichmentInputs(state.currentItem, task.candidate);
@@ -335,7 +351,7 @@ function rememberPreparedCaptionEnrichment(item,candidate,prepared) {
   var input=captionAssistEnrichmentInputs(item,candidate);
   if(!input) return false;
   if (prepared.enrichmentError) {
-    captionAssistEnrichmentCache.set(input.fingerprint,{suggestions:[],handled:true});
+    candidate.preparationEnrichmentFailed = true;
     reportConsoleError('Prepared caption enrichment',new Error(prepared.enrichmentError));
     return true;
   }
@@ -346,7 +362,7 @@ function rememberPreparedCaptionEnrichment(item,candidate,prepared) {
     captionAssistEnrichmentRemember({fingerprint:input.fingerprint,suggestions:parsed.suggestions});
     return true;
   } catch(err) {
-    captionAssistEnrichmentCache.set(input.fingerprint,{suggestions:[],handled:true});
+    candidate.preparationEnrichmentFailed = true;
     reportConsoleError('Prepared caption enrichment',err);
     return true;
   }
@@ -355,62 +371,29 @@ function rememberPreparedCaptionEnrichment(item,candidate,prepared) {
 function maybeRunCaptionAssistEnrichment() {
   var candidate = captionAssistCandidate;
   var item = state && state.currentItem;
-  if (!candidate || !item || isFocusedQaReviewMode() || isCaptionAssistRunning()) return Promise.resolve(false);
+  if (!candidate || !item || isFocusedQaReviewMode() || isCaptionAssistRunning() ||
+      candidate.preparationEnrichmentFailed) return Promise.resolve(false);
   var input = captionAssistEnrichmentInputs(item, candidate);
   if (!input || !captionAssistEnrichmentInputsMatchCandidate(item, candidate, input)) return Promise.resolve(false);
   if (captionAssistEnrichment && captionAssistEnrichment.candidate === candidate &&
       captionAssistEnrichment.fingerprint === input.fingerprint)
     return captionAssistEnrichment.promise || Promise.resolve(true);
-  function useCachedOrRun() {
-    if (captionAssistCandidate !== candidate || state.currentItem !== item) return false;
-    var latest=captionAssistEnrichmentInputs(item,candidate);
-    if (!latest || latest.fingerprint !== input.fingerprint) return false;
-    if (captionAssistEnrichment && captionAssistEnrichment.candidate === candidate &&
-        captionAssistEnrichment.fingerprint === input.fingerprint)
-      return captionAssistEnrichment.promise || true;
-    var cached=captionAssistEnrichmentCache.get(input.fingerprint);
-    if(cached) {
-      if(cached.handled) return true;
-      return presentCaptionAssistEnrichmentTask({
-        candidate:candidate, mediaKey:item.key, folder:String(state.folder || ''),
-        fingerprint:input.fingerprint, originalText:input.original,
-        phase:cached.suggestions.length ? 'review' : 'empty', jobId:'',
-        suggestions:cached.suggestions.map(function(row){
-          return {anchor:row.anchor,addition:row.addition,pending:true};
-        })
-      },candidate);
-    }
-    return presentCaptionAssistEnrichmentTask(startCaptionAssistEnrichmentTask(item,candidate,input),candidate);
+  var cached = captionAssistEnrichmentCache.get(input.fingerprint);
+  if (cached) {
+    if (cached.handled) return Promise.resolve(true);
+    return presentCaptionAssistEnrichmentTask({
+      candidate:candidate, mediaKey:item.key, folder:String(state.folder || ''),
+      fingerprint:input.fingerprint, originalText:input.original,
+      phase:cached.suggestions.length ? 'review' : 'empty', jobId:'',
+      suggestions:cached.suggestions.map(function (row) {
+        return {anchor:row.anchor,addition:row.addition,pending:true};
+      })
+    },candidate);
   }
-  if(captionAssistEnrichmentCache.has(input.fingerprint) || !candidate.restoredFromSaved)
-    return Promise.resolve(useCachedOrRun());
-  var folder=String(state.folder || '');
-  var captured=captureCaptionPreparationInput(item,false);
-  if(!captured || !captured.savedText || captured.savedText!==candidate.text)
-    return Promise.resolve(useCachedOrRun());
-  function current() {
-    var latest=captionAssistEnrichmentInputs(item,candidate);
-    return captionAssistCandidate===candidate && state.currentItem===item &&
-      String(state.folder || '')===folder && latest && latest.fingerprint===input.fingerprint;
-  }
-  var waitFailed=false;
-  return lookupCaptionPreparation(folder,captured).then(function(found){
-    if(!current() || !found.job) return found;
-    return waitForCaptionAssistJob(found.job,{consume:false,isCancelled:function(){return !current();}})
-      .catch(function(err){waitFailed=true;if(current()) reportConsoleError('Prepare Captions',err);})
-      .then(function(){return current() ? lookupCaptionPreparation(folder,captured) : {};});
-  }).then(function(found){
-    if(!current()) return false;
-    if(found.prepared && found.prepared.text===candidate.text &&
-       captionAssistSightFingerprint(found.prepared.sight)===captionAssistSightFingerprint(input.request.openSight))
-      rememberPreparedCaptionEnrichment(item,candidate,found.prepared);
-    if(waitFailed && !captionAssistEnrichmentCache.has(input.fingerprint)) return false;
-    return useCachedOrRun();
-  }).catch(function(err){
-    if(!current()) return false;
-    reportConsoleError('Prepared caption enrichment',err);
-    return useCachedOrRun();
-  });
+  // Restored author drafts use the same preparation admission as Set Prep.
+  // Explicitly regenerated/edited drafts retain the direct Enrich action.
+  var shared = candidate.restoredFromSaved && !!captureCaptionPreparationInput(item,true);
+  return presentCaptionAssistEnrichmentTask(startCaptionAssistEnrichmentTask(item,candidate,input,shared),candidate);
 }
 
 function runCaptionAssistEnrichment() {
@@ -428,7 +411,8 @@ function runCaptionAssistEnrichment() {
       : (!request.model ? 'Select a Director model to enrich captions.' : 'Add a caption draft before enriching.'));
     return Promise.resolve(false);
   }
-  // An explicit click refreshes the suggestions; automatic calls use the small cache.
+  // An explicit click refreshes suggestions; automatic calls reuse the cache.
+  candidate.preparationEnrichmentFailed = false;
   return presentCaptionAssistEnrichmentTask(startCaptionAssistEnrichmentTask(item, candidate, input), candidate);
 }
 

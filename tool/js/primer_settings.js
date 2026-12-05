@@ -282,6 +282,7 @@ function cancelCaptionAssistGeneration() {
 
   var pendingJobId = String(captionAssistPendingJobId || '');
   var wasRunning = !!pendingJobId;
+  if (pendingJobId === 'prefetch') cancelCaptionPreparationLookup();
   closeCaptionAssistPresentation();
   captionAssistPendingJobId = '';
   captionAssistCandidate = null;
@@ -1755,10 +1756,8 @@ function captureCaptionPreparationInput(item, savedOnly) {
   var draft = savedOnly ? (sourceCaption.trim() || autoPrimer) : getCaptionAssistDraftForMediaItem(item);
   // An untouched blank editor and its automatic primer represent the same baseline.
   if (!sourceCaption.trim() && !draft.trim()) draft = autoPrimer;
-  var request = buildCaptionAssistRequest(item, {draft:draft});
+  var request = captionAssistRequestWithMismatchHints(item, buildCaptionAssistRequest(item, {draft:draft}));
   delete request.openSight;
-  var hints = getCaptionAssistTagMismatchHints(item, request);
-  if (hints.length) request.tagMismatches = hints;
   var saved = captionAssistSavedCandidatesByMedia[item.key];
   // An existing draft belongs to the author. Prepare its enrichment only
   // when its evidence still matches; never regenerate or replace it.
@@ -1778,6 +1777,18 @@ function forgetPreparedCaption(folder, file) {
   }).catch(function(err){reportConsoleError('Prepared caption cleanup',err);});
 }
 
+function newCaptionPreparationOwner() {
+  return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+}
+
+function releaseCaptionPreparation(owner) {
+  if (!owner) return Promise.resolve(false);
+  return captionAssistRequestJson('/caption/prepare', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({operation:'release',owner:owner})
+  }).catch(function (err) { reportConsoleError('Caption preparation cancellation',err); });
+}
+
 function lookupCaptionPreparation(folder, input) {
   if (!input) return Promise.resolve({});
   return captionAssistRequestJson('/caption/prepare', {
@@ -1786,9 +1797,9 @@ function lookupCaptionPreparation(folder, input) {
   });
 }
 
-function captionPreparationCandidate(item, prepared, request) {
+function captionPreparationCandidate(item, prepared, request, prefetched) {
   return {
-    mediaKey:item.key, text:prepared.text, prefetched:true, model:request.model,
+    mediaKey:item.key, text:prepared.text, prefetched:prefetched, model:request.model,
     sourceCaption:String(item.caption || ''),
     sightFingerprint:captionAssistSightFingerprint(prepared.sight),
     annotationsAtGeneration:JSON.stringify([request.assignments,request.tags]),
@@ -1798,46 +1809,61 @@ function captionPreparationCandidate(item, prepared, request) {
   };
 }
 
-function tryPreparedCaption(item, active) {
-  var folder = String(state.folder || '');
-  var input = captureCaptionPreparationInput(item, false);
-  if (!input || !input.request.model) return Promise.resolve(false);
+// A single queue admission/join path serves normal Assist and saved-draft enrichment.
+async function resolveCaptionPreparation(item, options) {
+  var opts = options || {};
+  var cancelled = opts.isCancelled || function () { return false; };
+  try {
+    var payload = await queueCaptionPreparation([item], opts);
+    if (cancelled() || !payload.inputs.length) return null;
+    var input = payload.inputs[0], job = payload.jobs[0], failure = null;
+    if (job) {
+      try {
+        await waitForCaptionAssistJob(job, {consume:false, isCancelled:cancelled});
+      } catch (err) {
+        failure = err;
+      }
+    }
+    if (cancelled()) return null;
+    var found = await lookupCaptionPreparation(payload.folder,input);
+    if (cancelled()) return null;
+    if (!found.prepared) {
+      throw failure || new Error('Caption preparation ended without a current draft.');
+    }
+    if (failure) reportConsoleError('Prepare Captions', failure);
+    return {input:input, folder:payload.folder, prepared:found.prepared,
+      prefetched:!job || !!job.joined};
+  } finally {
+    // Also releases a late admission when the view closed while submitting.
+    await releaseCaptionPreparation(opts.owner);
+  }
+}
+
+async function tryPreparedCaption(item, active, owner) {
+  var resolved = await resolveCaptionPreparation(item,{
+    owner:owner, savedOnly:false, isCancelled:function () { return !active(); }
+  });
+  if (!resolved || !active()) return false;
+  var input = resolved.input, prepared = resolved.prepared;
   function current() {
-    return active() && String(state.folder || '') === folder && state.currentItem &&
+    return active() && String(state.folder || '') === resolved.folder && state.currentItem &&
       state.currentItem.key === item.key &&
       JSON.stringify(captureCaptionPreparationInput(state.currentItem,false)) === JSON.stringify(input);
   }
-  var waitFailed = false;
-  return lookupCaptionPreparation(folder,input).then(function (found) {
-    if (!current() || !found.job) return found;
-    setStatus('Waiting for prepared caption…');
-    return waitForCaptionAssistJob(found.job,{consume:false,isCancelled:function(){return !current();}})
-      .catch(function(err){waitFailed=true;if(current()) reportConsoleError('Prepare Captions',err);})
-      .then(function(){return current() ? lookupCaptionPreparation(folder,input) : {};});
-  }).then(function(found){
-    if (!current() || input.savedText) return false;
-    if (!found.prepared) return waitFailed ? null : false;
-    var prepared=found.prepared;
-    // Reuse the normal Sight metadata publication before showing prepared work.
-    var existingSight=state.currentItem.metadata && state.currentItem.metadata.vision_sight;
-    var evidenceReady=captionAssistSightFingerprint(existingSight)===captionAssistSightFingerprint(prepared.sight)
-      ? Promise.resolve() : refreshPreparedCaptionSight(folder,item.fileName);
-    return evidenceReady.then(function(){
-      if (!current()) return false;
-      var latest=buildCaptionAssistRequest(state.currentItem);
-      if (captionAssistSightFingerprint(latest.openSight) !== captionAssistSightFingerprint(prepared.sight)) return false;
-      var candidate=captionPreparationCandidate(state.currentItem,prepared,latest);
-      captionAssistCandidate=candidate;
-      rememberPreparedCaptionEnrichment(state.currentItem,candidate,prepared);
-      persistCaptionAssistCandidate(candidate,false);
-      syncCaptionAssistCandidateUi();
-      setStatus('Prepared caption ready to review.');
-      return true;
-    });
-  }).catch(function(err){
-    if(current()) reportConsoleError('Prepare Captions',err);
-    return false;
-  });
+  if (!current() || input.savedText) return false;
+  // Reuse the normal Sight publication path if Activity hasn't refreshed it yet.
+  var existingSight = state.currentItem.metadata && state.currentItem.metadata.vision_sight;
+  if (captionAssistSightFingerprint(existingSight) !== captionAssistSightFingerprint(prepared.sight))
+    await refreshPreparedCaptionSight(resolved.folder,item.fileName);
+  if (!current()) return false;
+  var latest = buildCaptionAssistRequest(state.currentItem);
+  if (captionAssistSightFingerprint(latest.openSight) !== captionAssistSightFingerprint(prepared.sight)) return false;
+  var candidate = captionPreparationCandidate(state.currentItem,prepared,latest,resolved.prefetched);
+  captionAssistCandidate = candidate;
+  rememberPreparedCaptionEnrichment(state.currentItem,candidate,prepared);
+  persistCaptionAssistCandidate(candidate, false);
+  setStatus(resolved.prefetched ? 'Prepared caption ready to review.' : 'AI caption candidate ready.');
+  return true;
 }
 
 function captionAssistRequestJson(url, options) {
@@ -1907,6 +1933,12 @@ function getCaptionAssistTagMismatchHints(mediaItem, request) {
   });
 }
 
+function captionAssistRequestWithMismatchHints(mediaItem, request) {
+  if (Object.prototype.hasOwnProperty.call(request, 'corrections')) return request;
+  var hints = getCaptionAssistTagMismatchHints(mediaItem,request);
+  return hints.length ? Object.assign({},request,{tagMismatches:hints}) : request;
+}
+
 function requestCaptionAssistCandidate(mediaItem, request, options) {
   var opts = options || {};
   var sourceMediaKey = String(mediaItem && mediaItem.key || '').trim();
@@ -1916,13 +1948,7 @@ function requestCaptionAssistCandidate(mediaItem, request, options) {
   // Explicit candidate repair owns its requested corrections. Otherwise give
   // the Director the text-match gaps in the submitted draft as review hints.
   // Keep the original request unchanged for lookahead fingerprint matching.
-  var submittedRequest = request;
-  if (!Object.prototype.hasOwnProperty.call(request, 'corrections')) {
-    var mismatchHints = getCaptionAssistTagMismatchHints(mediaItem, request);
-    if (mismatchHints.length) {
-      submittedRequest = Object.assign({}, request, { tagMismatches: mismatchHints });
-    }
-  }
+  var submittedRequest = captionAssistRequestWithMismatchHints(mediaItem,request);
 
   return captionAssistRequestJson('/caption/assist', {
     method: 'POST',
@@ -2157,8 +2183,17 @@ function blendFocusedCaptionVisionPhrase(phrase) {
   });
 }
 
-var captionAssistSightPreparation = false;
 var captionAssistPreparedLookup = null;
+function cancelCaptionPreparationLookup() {
+  var lookup = captionAssistPreparedLookup;
+  captionAssistPreparedLookup = null;
+  if (captionAssistPendingJobId === 'prefetch') {
+    captionAssistPendingJobId = '';
+    updatePrimerCaptionResetUi();
+  }
+  return lookup ? releaseCaptionPreparation(lookup.owner) : Promise.resolve(false);
+}
+
 function runCaptionAssist() {
   var item = getPrimerResetCurrentMediaItem();
   if (!item) return Promise.resolve(false);
@@ -2168,8 +2203,8 @@ function runCaptionAssist() {
     if (!startedFocused) captionAssistPresentationMediaKey = sourceKey;
     return Promise.resolve(restoreCaptionAssistCandidate(item));
   }
-  if (captionAssistSightPreparation || isCaptionAssistRunning()) {
-    setStatus('Caption Assist is preparing a caption.');
+  if (isCaptionAssistRunning()) {
+    setStatus('Caption Assist is already running.');
     return Promise.resolve(false);
   }
   if (!getDirectorModelPreference('webcap.director.model')) {
@@ -2179,10 +2214,11 @@ function runCaptionAssist() {
   var folder = String(state.folder || '');
   var lookupToken = startedFocused ? beginFocusedCaptionRequest(sourceKey).token : null;
   if (!startedFocused) captionAssistPresentationMediaKey = sourceKey;
-  var lookup = {};
+  var lookup = {owner:newCaptionPreparationOwner()};
   captionAssistPreparedLookup = lookup;
   captionAssistPendingJobId = 'prefetch';
   updatePrimerCaptionResetUi();
+  setStatus('Preparing caption and Sight enrichment…');
   function active() {
     return captionAssistPreparedLookup === lookup && captionAssistPendingJobId === 'prefetch' &&
       String(state.folder || '') === folder && state.currentItem &&
@@ -2190,14 +2226,11 @@ function runCaptionAssist() {
       (startedFocused ? isFocusedCaptionRequestCurrent(sourceKey, lookupToken) :
         isCaptionAssistPresentationOpenFor(sourceKey));
   }
-  function selected() {
-    return String(state.folder || '') === folder && state.currentItem &&
-      state.currentItem.key === sourceKey && startedFocused === isFocusedCaptionOpen() &&
-      (startedFocused ? isFocusedCaptionRequestCurrent(sourceKey, lookupToken) :
-        isCaptionAssistPresentationOpenFor(sourceKey));
-  }
-  return Promise.resolve().then(function(){return tryPreparedCaption(item,active);}).catch(function(err){
-    if(active()) reportConsoleError('Prepared caption lookup',err);
+  return tryPreparedCaption(item,active,lookup.owner).catch(function (err) {
+    if (active()) {
+      reportConsoleError('Caption Assist preparation',err);
+      setStatus('Caption Assist failed: ' + String(err.message || err));
+    }
     return false;
   }).then(function (prepared) {
     var stillActive = active();
@@ -2207,37 +2240,12 @@ function runCaptionAssist() {
       updatePrimerCaptionResetUi();
     }
     if (!stillActive) return false;
-    if (prepared === null) {
-      setStatus('Caption preparation ended without a draft. Use Caption Assist to retry.');
-      syncCaptionAssistCandidateUi();
-      return false;
-    }
+    syncCaptionAssistCandidateUi();
     if (prepared) {
-      syncCaptionAssistCandidateUi();
       maybeRunCaptionAssistEnrichment();
       if (startedFocused) startFocusedCaptionPrefetch(sourceKey);
-      return true;
     }
-    if (captionAssistSightPreparation) return false;
-    captionAssistSightPreparation = true;
-    setStatus('Caption Assist: preparing visual evidence…');
-    return loadCaptionVisionCapabilities().then(function () {
-      if (!selected()) return false;
-      return refreshSetIntelligenceItem(item, {
-        open: 'missing',
-        context: false,
-        allowOpenFailure: true
-      });
-    }).then(function (prepared) {
-      if (prepared === false || !selected()) return false;
-      return runCaptionAssistAfterSight();
-    }).catch(function (err) {
-      reportConsoleError('Caption Assist Sight', err);
-      setStatus('Caption Assist could not prepare Sight: ' + String(err && err.message || err));
-      return false;
-    }).finally(function () {
-      captionAssistSightPreparation = false;
-    });
+    return prepared;
   });
 }
 
@@ -2296,8 +2304,7 @@ function runCaptionAssistAfterSight(draftOverride) {
         ? 'Caption draft has selected annotations to reconcile.'
         : 'AI caption candidate ready.'
     );
-    // Recheck Vision stays explicit;
-    // the one-item lookahead prepares the next item's Sight before its Director.
+    // Recheck Vision stays explicit; normal caption preparation uses shared lookahead.
 
     return true;
   }).catch(function (err) {
@@ -2333,10 +2340,7 @@ window.repairCaptionAssistCandidate = repairCaptionAssistCandidate;
 window.blendFocusedCaptionVisionPhrase = blendFocusedCaptionVisionPhrase;
 
 function runCaptionAssistFromUi() {
-  if (!isFocusedCaptionOpen()) return runCaptionAssist();
-  return cancelFocusedCaptionPrefetch().then(function () {
-    return runCaptionAssist();
-  });
+  return runCaptionAssist();
 }
 
 function refreshCaptionAssistFromUi() {

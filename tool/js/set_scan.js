@@ -517,23 +517,26 @@
       .catch(function (err) { reportConsoleError('Set Sight metadata', err); });
   }
 
-  async function queueCaptionPreparation(items, isCancelled) {
+  async function queueCaptionPreparation(items, options) {
+    var opts = options || {};
     var folder = String(state.folder || '');
-    var inputs = items.map(function(item){return captureCaptionPreparationInput(item,true);}).filter(Boolean);
-    if (!inputs.length) return Promise.resolve({jobs:[]});
-    var model=String(getCaptionVisionModelId() || '').trim();
-    var groups=setIntelligenceVisionContext().groups;
-    return loadCaptionVisionCapabilities().then(function(){
-      model=model || String(getCaptionVisionModelId() || '').trim();
-      if (!model) throw new Error('Select a Vision model before preparing captions.');
-      inputs.forEach(function(input){input.visionModel=model;});
-      if (isCancelled && isCancelled()) return {jobs:[]};
-      return requestJson('/caption/prepare',{
-        method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({operation:'queue',folder:folder,items:inputs,
-          visionModel:model,groups:groups})
-      });
+    var inputs = items.map(function (item) {
+      return captureCaptionPreparationInput(item, opts.savedOnly !== false);
+    }).filter(Boolean);
+    var model = String(getCaptionVisionModelId() || '').trim();
+    var groups = setIntelligenceVisionContext().groups;
+    if (!inputs.length) return {jobs:[], folder:folder, inputs:inputs};
+    await loadCaptionVisionCapabilities();
+    if (opts.isCancelled && opts.isCancelled()) return {jobs:[], folder:folder, inputs:[]};
+    model = model || String(getCaptionVisionModelId() || '').trim();
+    if (!model) throw new Error('Select a Vision model before preparing captions.');
+    inputs.forEach(function (input) { input.visionModel = model; });
+    var payload = await requestJson('/caption/prepare', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({operation:'queue',folder:folder,items:inputs,
+        visionModel:model,groups:groups,owner:opts.owner || ''})
     });
+    return Object.assign(payload, {folder:folder, inputs:inputs});
   }
 
   function runPrepareCaptions() {

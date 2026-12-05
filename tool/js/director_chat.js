@@ -4666,19 +4666,50 @@
           else delete working.projects[story.id];
         }
       }
+      // Record only the fields confirmed by this explicit Write. The receipt
+      // is historical evidence, not a fresh Read of unrelated saved material.
+      function savedValues(fields) {
+        var result = {};
+        Object.keys(fields).forEach(function (key) {
+          if (Object.prototype.hasOwnProperty.call(names, key)) result[key] = fields[key];
+        });
+        return result;
+      }
+      function savedScene(id, fields) {
+        var scene = story.scenes[id];
+        return {sceneId:id, number:story.sceneOrder.indexOf(id)+1,
+          title:scene.title, savedFields:savedValues(fields)};
+      }
       var body = {
-        operation:kind, projectId:story.id, savedAt:story.updatedAt,
-        fieldNames:Object.keys(values).filter(function (key) {return !!names[key];})
+        status:'saved', operation:kind, projectId:story.id, projectTitle:story.title,
+        savedAt:story.updatedAt,
+        fieldNames:Object.keys(savedValues(values))
       };
+      if (selected.sceneId) {
+        body.scenes = [savedScene(selected.sceneId, values)];
+      } else {
+        body.savedFields = savedValues(values);
+        if (Array.isArray(selected.scenes)) {
+          body.scenes = selected.scenes.map(function (entry) {
+            var scene = story.scenes[entry.id];
+            return savedScene(entry.id, {title:scene.title, prompt:scene.prompt,
+              durationSeconds:scene.durationSeconds});
+          });
+        } else if (selected.scenes) {
+          body.scenes = Object.keys(selected.scenes).map(function (id) {
+            return savedScene(id, selected.scenes[id]);
+          });
+        }
+      }
       markStudioReadinessOutdated();
       window.studioDirectorWorkbench.updateWorkingWrite();
       window.studioDirectorWorkbench.markSavedFields(selected,story);
       var savedFields = Object.keys(values).filter(function(key){return names[key];}).map(function(key){
         return names[key] + (key === 'invariants' ? ' (' + values[key].length + ')' : '');
       });
-      if (Array.isArray(selected.scenes)) savedFields.push(selected.scenes.length + (selected.scenes.length === 1 ? ' Scene' : ' Scenes'));
+      if (body.scenes && !selected.sceneId) savedFields.push(body.scenes.length + (body.scenes.length === 1 ? ' Scene' : ' Scenes'));
       var savedTarget = selected.sceneId && story.scenes && story.scenes[selected.sceneId]
-        ? 'Scene ' + ((story.sceneOrder || []).indexOf(selected.sceneId) + 1) + ' · ' + (story.scenes[selected.sceneId].title || selected.sceneId)
+        ? (story.title || story.id) + ' · Scene ' + ((story.sceneOrder || []).indexOf(selected.sceneId) + 1) + ' · ' + (story.scenes[selected.sceneId].title || selected.sceneId)
         : story.title || story.id;
       if ((kind !== 'scenes.create' || !state.studioScenesProposal) &&
           window.studioDirectorWorkbench.completeWriteAction(kind, story, selected)) {

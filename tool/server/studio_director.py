@@ -52,9 +52,10 @@ def chat_guidance(target_model="minimax_h3"):
     """Compose the editable Studio Chat role with shared H3 model expertise."""
     if target_model != "minimax_h3":
         raise ValueError("Studio Writer's Workshop currently supports MiniMax H3.")
-    system = "\n\n".join((llm_guidance_text("studio.chat").strip(),
-                         llm_guidance_text("h3.toolkit").strip(),
-                         _h3_prompt_contract(target_model).strip()))
+    # Place the editable Chat assignment after the H3 authoring references.
+    system = "\n\n".join((llm_guidance_text("h3.toolkit").strip(),
+                         _h3_prompt_contract(target_model).strip(),
+                         llm_guidance_text("studio.chat").strip()))
     return {"targetModel": target_model, "system": system, "promptContract": ""}
 
 

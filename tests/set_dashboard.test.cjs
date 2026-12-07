@@ -6,6 +6,9 @@ const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname, '../tool/js/set_dashboard.js'), 'utf8');
 const folderSource = fs.readFileSync(path.join(__dirname, '../tool/js/folder_state.js'), 'utf8');
+const primerSource = fs.readFileSync(path.join(__dirname, '../tool/js/primer_settings.js'), 'utf8');
+const placeholderParserSource = primerSource.slice(primerSource.indexOf('function getPrimerTemplatePlaceholderKey('),
+  primerSource.indexOf('function validatePrimerTemplateCandidate('));
 const coverageSource = folderSource.slice(folderSource.indexOf('function setVariableCoverage('),
   folderSource.indexOf('function scheduleSetDefinitionSave()'));
 
@@ -52,7 +55,7 @@ function dashboard(options = {}) {
   const context = {
     document, state,
     statsGetPrimerOptionsFromDom: () => ({ template: options.template || 'example template' }),
-    getPrimerTemplatePlaceholderItems: () => (options.groups || []).map(label => ({label, placeholder:'{'+label.toLowerCase()+'}'})),
+    getPrimerTemplatePlaceholderItems: () => (options.groups || []).map(label => ({label, key:label.toLowerCase(), placeholder:'{'+label.toLowerCase()+'}'})),
     window: {
       addEventListener() {},
       getQaTrainingFocus: () => state.setTrainingFocus,
@@ -91,7 +94,7 @@ function dashboard(options = {}) {
     },
     setReviewDetailTab: () => actions.push('qa')
   };
-  vm.runInNewContext(source, context);
+  vm.runInNewContext(placeholderParserSource + source, context);
   element('set-dashboard-definition').open = true;
   context.window.openSetDashboard();
   return {
@@ -126,6 +129,23 @@ test('unused template placeholders insert into the draft, never the saved templa
   assert.equal(draft.value,'subject, {viewpoint}, {lighting}');
   app.elements['set-dashboard-template-reset'].onclick();
   assert.equal(draft.value,'subject, {viewpoint}, ');
+  assert.deepEqual(host.children.map(button => button.textContent),['Lighting']);
+});
+test('formatted template placeholders hide their group buttons until removed from the draft', () => {
+  const app = dashboard({
+    groups:['Position','Surface','Clothing','Viewpoint','Jewelry','Lighting','Hair','Traits'],
+    template:'{position}{ on a |surface|}, {CLOTHING,} {viewpoint| view.} {(jewelry)} {,hair} { traits }'
+  });
+  const draft = app.elements['set-dashboard-template-draft'];
+  const host = app.elements['set-dashboard-template-placeholders'];
+  assert.deepEqual(host.children.map(button => button.textContent),['Lighting']);
+  draft.value = draft.value.replace('{ on a |surface|}', '');
+  app.listeners['set-dashboard-template-draft:input']();
+  assert.deepEqual(host.children.map(button => button.textContent),['Surface','Lighting']);
+  draft.value += ' {lighting| lighting} {on |surface|.}';
+  app.listeners['set-dashboard-template-draft:input']();
+  assert.equal(host.children.length,0);
+  app.elements['set-dashboard-template-reset'].onclick();
   assert.deepEqual(host.children.map(button => button.textContent),['Lighting']);
 });
 test('QA is opened explicitly and reports retain direct handoffs', () => {

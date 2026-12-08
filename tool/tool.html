@@ -2034,6 +2034,7 @@
                     <div id="storyboard-library-list" class="storyboard-library-list"></div>
                     <footer class="storyboard-library-footer">
                         <button id="studio-blocks-open" type="button" class="review-captions-btn" title="Reusable Studio Ideas and Guidance" aria-label="Open Blocks"><span aria-hidden="true">▧</span><span class="storyboard-blocks-label">Blocks</span></button>
+                        <button id="vocal-blocks-open" type="button" class="review-captions-btn" title="Reusable voices">Vocal Blocks</button>
                     </footer>
                 </aside>
                 <section class="storyboard-editor" aria-label="Project editor">
@@ -4177,6 +4178,7 @@
         <script src="/static/js/director_chat.js"></script>
         <script src="/static/js/studio_director_workbench.js"></script>
 <script src="/static/js/studio_blocks.js"></script>
+<script src="/static/js/vocal_blocks.js"></script>
         <script src="/static/js/review_assistant.js"></script>
         <script src="/static/js/inference_queue.js"></script>
             <script src="/static/js/job_queues.js"></script>
@@ -4211,6 +4213,24 @@
       <label>Content<textarea id="studio-blocks-content" rows="12" placeholder="Reusable creative material or guidance…"></textarea></label>
       <p id="studio-blocks-status" role="status"></p>
       <div class="studio-blocks-actions"><button id="studio-blocks-copy" type="button" class="review-captions-btn" aria-label="Copy Block content" title="Copy content to clipboard">⧉ Copy</button><button id="studio-blocks-delete" type="button" class="review-captions-btn">Delete</button><button id="studio-blocks-save" type="button" class="storyboard-primary-btn">Save Block</button></div>
+    </section>
+  </div>
+</dialog>
+<dialog id="vocal-blocks-dialog" class="studio-blocks-dialog" aria-labelledby="vocal-blocks-heading">
+  <div class="studio-blocks-head"><h2 id="vocal-blocks-heading">Vocal Blocks</h2><button id="vocal-blocks-close" type="button" class="review-captions-btn">Close</button></div>
+  <div class="studio-blocks-layout">
+    <aside class="studio-blocks-library">
+      <input id="vocal-blocks-search" type="search" placeholder="Search Blocks…" aria-label="Search Blocks">
+      <button id="vocal-blocks-new" type="button" class="storyboard-primary-btn">New Voice</button>
+      <div id="vocal-blocks-list" class="studio-blocks-list"></div>
+    </aside>
+    <section class="studio-blocks-edit" aria-label="Voice editor">
+      
+      <label>Name<input id="vocal-blocks-title" maxlength="120" placeholder="Name this voice"></label>
+      <label>Voice description<textarea id="vocal-blocks-content" rows="5" placeholder="Describe the voice…"></textarea></label>
+      <label>Sample dialogue<textarea id="vocal-blocks-transcript" rows="5" placeholder="Text the voice should perform…"></textarea></label>
+      <p id="vocal-blocks-status" role="status"></p>
+      <div class="studio-blocks-actions"><button id="vocal-blocks-delete" type="button" class="review-captions-btn">Delete</button><button id="vocal-blocks-save" type="button" class="storyboard-primary-btn">Save Voice</button></div>
     </section>
   </div>
 </dialog>

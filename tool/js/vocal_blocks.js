@@ -22,7 +22,61 @@
     el('vocal-blocks-content').value = block ? block.description : '';
     el('vocal-blocks-delete').disabled = !block;
     el('vocal-blocks-status').textContent = '';
+    el('vocal-blocks-performance').value = '';
+    renderCandidates(block);
     render();
+  }
+  function renderCandidates(block) {
+    var host = el('vocal-blocks-candidates');
+    host.replaceChildren();
+    el('vocal-blocks-design').disabled = !block;
+    el('vocal-blocks-perform').disabled = !block || !block.selectedReferenceId;
+    if (!block || !(block.candidates || []).length) {
+      host.textContent = block ? 'No voice candidates yet.' : 'Save a voice first.';
+      return;
+    }
+    block.candidates.forEach(function (candidate) {
+      var row = document.createElement('div');
+      var transcript = document.createElement('p');
+      transcript.textContent = candidate.transcript;
+      var audio = document.createElement('audio');
+      audio.controls = true;
+      audio.preload = 'none';
+      var path = '/' + encodeURIComponent(block.id) + '/reference/' + encodeURIComponent(candidate.id);
+      audio.src = '/fs/vocal-blocks' + path;
+      var select = document.createElement('button');
+      select.type = 'button';
+      select.className = 'review-captions-btn';
+      select.disabled = block.selectedReferenceId === candidate.id;
+      select.textContent = select.disabled ? 'Selected voice' : 'Select voice';
+      select.onclick = async function () {
+        try {
+          var result = await api(path, {method:'PUT'});
+          await reload();
+          if (selectedId === block.id) renderCandidates(result.block);
+        } catch (error) { report(error); }
+      };
+      row.append(transcript, audio, select);
+      host.append(row);
+    });
+  }
+  async function generate(mode) {
+    var block = current();
+    if (!block) return;
+    var button = el(mode === 'design' ? 'vocal-blocks-design' : 'vocal-blocks-perform');
+    button.disabled = true;
+    try {
+      await api('/' + encodeURIComponent(block.id) + '/generate', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({mode:mode, text:el('vocal-blocks-performance').value})
+      });
+      await reload();
+      if (selectedId === block.id) renderCandidates(current());
+    } catch (error) { report(error); }
+    finally {
+      var active = current();
+      button.disabled = !active || (mode === 'performance' && !active.selectedReferenceId);
+    }
   }
   function render() {
     var needle = el('vocal-blocks-search').value.toLocaleLowerCase();
@@ -36,7 +90,7 @@
         button.className = 'studio-blocks-list-item' + (selectedId === b.id ? ' selected' : '');
         var name = document.createElement('strong'), kind = document.createElement('small');
         name.textContent = b.title;
-        kind.textContent = 'Voice draft';
+        kind.textContent = b.selectedReferenceId ? 'Cast voice' : 'Voice draft';
         button.append(name, kind);
         button.onclick = function () { edit(b); };
         list.append(button);
@@ -84,6 +138,8 @@
     el('vocal-blocks-save').onclick = save;
     el('vocal-blocks-delete').onclick = remove;
     el('vocal-blocks-search').oninput = render;
+    el('vocal-blocks-design').onclick = function () { generate('design'); };
+    el('vocal-blocks-perform').onclick = function () { generate('performance'); };
     edit(null);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);

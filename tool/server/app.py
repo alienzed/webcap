@@ -114,6 +114,8 @@ register_model_lab_routes(app)
 register_storyboard_first_cut_routes(app)
 from .studio_blocks import register_routes as register_studio_blocks_routes
 register_studio_blocks_routes(app)
+from .vocal_blocks import register_routes as register_vocal_blocks_routes
+register_vocal_blocks_routes(app)
 
 
 

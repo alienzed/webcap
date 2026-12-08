@@ -4220,7 +4220,7 @@
   <div class="studio-blocks-head"><h2 id="vocal-blocks-heading">Vocal Blocks</h2><button id="vocal-blocks-close" type="button" class="review-captions-btn">Close</button></div>
   <div class="studio-blocks-layout">
     <aside class="studio-blocks-library">
-      <input id="vocal-blocks-search" type="search" placeholder="Search Blocks…" aria-label="Search Blocks">
+      <input id="vocal-blocks-search" type="search" placeholder="Search voices…" aria-label="Search voices">
       <button id="vocal-blocks-new" type="button" class="storyboard-primary-btn">New Voice</button>
       <div id="vocal-blocks-list" class="studio-blocks-list"></div>
     </aside>
@@ -4229,6 +4229,12 @@
       <label>Name<input id="vocal-blocks-title" maxlength="120" placeholder="Name this voice"></label>
       <label>Voice description<textarea id="vocal-blocks-content" rows="5" placeholder="Describe the voice…"></textarea></label>
       <label>Sample dialogue<textarea id="vocal-blocks-transcript" rows="5" placeholder="Text the voice should perform…"></textarea></label>
+      <div class="studio-blocks-actions"><button id="vocal-blocks-design" type="button" class="storyboard-primary-btn">Generate Candidate</button></div>
+      <h3>Voice candidates</h3>
+      <div id="vocal-blocks-candidates"></div>
+      <h3>Performance</h3>
+      <label>Dialogue<textarea id="vocal-blocks-performance" rows="4" placeholder="Dialogue to perform with the selected voice…"></textarea></label>
+      <button id="vocal-blocks-perform" type="button" class="storyboard-primary-btn">Generate Speech</button>
       <p id="vocal-blocks-status" role="status"></p>
       <div class="studio-blocks-actions"><button id="vocal-blocks-delete" type="button" class="review-captions-btn">Delete</button><button id="vocal-blocks-save" type="button" class="storyboard-primary-btn">Save Voice</button></div>
     </section>

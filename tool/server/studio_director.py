@@ -53,9 +53,13 @@ def chat_guidance(target_model="minimax_h3"):
     if target_model != "minimax_h3":
         raise ValueError("Studio Writer's Workshop currently supports MiniMax H3.")
     # Place the editable Chat assignment after the H3 authoring references.
-    system = "\n\n".join((llm_guidance_text("h3.toolkit").strip(),
-                         _h3_prompt_contract(target_model).strip(),
-                         llm_guidance_text("studio.chat").strip()))
+    model_reference = ("<generation_model_reference>\n"
+                       "  <purpose>Reference knowledge describing the generation model's capabilities, "
+                       "limitations, production techniques and Scene Prompt authoring conventions.</purpose>\n\n"
+                       + llm_guidance_text("h3.toolkit").strip() + "\n\n"
+                       + _h3_prompt_contract(target_model).strip()
+                       + "\n</generation_model_reference>")
+    system = model_reference + "\n\n" + llm_guidance_text("studio.chat").strip()
     return {"targetModel": target_model, "system": system, "promptContract": ""}
 
 

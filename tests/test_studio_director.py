@@ -479,9 +479,10 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
     assert list(root).index(root.find("operation_instructions")) > list(root).index(domain)
     assert "Conversation can explore or draft material" not in role
     assert domain.findtext("scope") == (
-        "Apply the shared domain knowledge, quality criteria and supplied generation-model references according to the current operation."
+        "Draw upon the supplied domain knowledge, artifact definitions and generation-model references to inform creative decisions."
     )
-    criteria = domain.findall("project_parameters/fields/field[@name='Concept / overview']/criteria/criterion")
+    artifacts = domain.find("artifact_definitions")
+    criteria = artifacts.findall("project_parameters/fields/field[@name='Concept / overview']/criteria/criterion")
     assert [node.get("name") for node in criteria] == [
         "Premise", "Appeal", "Content", "Structure", "Progression", "Pacing", "Consistency and Variation"]
     from tool.server.studio_guidance_defaults import (
@@ -489,21 +490,15 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
         _PROJECT_PARAMETERS, _SCENE_DEFINITION,
     )
     assert domain.findtext("creative_development/instruction") == (
-        "Generally develop a precise overall creative vision through the Project Parameters "
-        "before developing individual Scenes. Exercise coherent creative judgment on details the user leaves open."
+        "Generally establish a precise overall creative vision before developing individual Scenes."
     )
-    assert domain.findall("creative_development/instruction")[1].text == (
-        "When developing and authoring Scenes, apply the supplied generation model capabilities, "
-        "limitations and prompt-authoring requirements to realize the intended audiovisual experience."
-    )
+    assert len(domain.findall("creative_development/instruction")) == 1
     assert "Prioritize motivated actions" in domain.findtext("directorial_judgment")
     assert root.findtext("operation_instructions/instruction") == (
-        "Keep ordinary conversation concise and high-level. "
-        "Develop the creative vision incrementally, focusing on one aspect at a time. "
-        "Discuss the creative content and treatment of Scenes at the level needed for the current decision. "
-        "Reserve complete Project fields and Scene specifications for explicit requests to see them in Chat."
+        "Develop and refine the author's creative vision through concise, natural conversation, focusing on one aspect at a time. "
+        "Progressively establish creative decisions, discussing specific content and audiovisual treatment as appropriate."
     )
-    assert domain.findtext("project_parameters/fields/field[@name='Concept / overview']/quality_criteria") == (
+    assert artifacts.findtext("project_parameters/fields/field[@name='Concept / overview']/quality_criteria") == (
         "When developing the Overview, integrate these considerations into a coherent creative blueprint "
         "that establishes the overall creative vision and provides sufficient direction for subsequent "
         "Scene development while preserving creative freedom."
@@ -512,7 +507,7 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
     assert all("concrete Scene map" not in guidance(profile=profile["id"])["system"] for profile in PROFILES)
     for block in (_CREATIVE_DEVELOPMENT, _DIRECTORIAL_JUDGMENT, _OVERVIEW_FIELD,
                   _PROJECT_PARAMETERS, _SCENE_DEFINITION):
-        assert role.count(block) == 1
+        assert role.count(block) == (0 if block == _CREATIVE_DEVELOPMENT else 1)
         for profile in PROFILES:
             for include_prompt_contract in (False, True):
                 written = guidance(profile=profile["id"], include_prompt_contract=include_prompt_contract)
@@ -524,10 +519,12 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
     for path in ("scene_definition", "project_parameters/fields/field[@name='Title']",
                  "project_parameters/fields/field[@name='Visual / atmosphere']",
                  "project_parameters/fields/field[@name='Invariants']"):
-        assert ET.tostring(domain.find(path)).strip() == ET.tostring(frozen.find(path)).strip()
+        assert ET.tostring(artifacts.find(path)).strip() == ET.tostring(frozen.find(path)).strip()
     reference = llm_guidance_text("h3.authoring")
     payload = chat_guidance()
-    assert payload["system"] == "\n\n".join((llm_guidance_text("h3.toolkit").strip(), reference.strip(), role.strip()))
+    assert payload["system"].startswith("<generation_model_reference>")
+    assert payload["system"].endswith("</generation_model_reference>\n\n" + role.strip())
+    assert payload["system"].count(llm_guidance_text("h3.toolkit").strip()) == 1
     assert payload["system"].count(reference) == 1
     assert payload["promptContract"] == ""
 
@@ -547,9 +544,11 @@ def test_chat_guidance_is_independent_of_existing_write_selection(monkeypatch):
     for profile in ("classic", "current", "imaginative", "render"):
         response = client.get("/fs/studio/director/guidance?operation=studio_chat&profile=" + profile)
         assert response.status_code == 200
-        assert response.json["system"] == ("Custom toolkit.\n\nCustom Rulebook."
-                                           "\n\nUSER'S H3 PRODUCTION PLAYBOOK (empirical methods):\nWrite playbook."
-                                           "\n\nCustom Chat.")
+        system = response.json["system"]
+        assert system.startswith("<generation_model_reference>")
+        assert ("Custom toolkit.\n\nCustom Rulebook."
+                "\n\nUSER'S H3 PRODUCTION PLAYBOOK (empirical methods):\nWrite playbook.") in system
+        assert system.endswith("</generation_model_reference>\n\nCustom Chat.")
         assert response.json["promptContract"] == ""
     project = client.get("/fs/studio/director/guidance?profile=classic&includePromptContract=0").json
     scene = client.get("/fs/studio/director/guidance?profile=classic&includePromptContract=1").json

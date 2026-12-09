@@ -516,6 +516,7 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
     instructions = root.findall("operation_instructions/instruction")
     assert "WEBCAP APPLIED FIELD VALUES" in instructions[0].text
     assert "Ask a focused question" in instructions[1].text
+    assert instructions[-2].text == "When useful, propose an individual portion of a Scene focused on the creative aspect currently under discussion."
     assert instructions[-1].text == (
         "Draw upon the supplied knowledge to develop a shared understanding of the author's creative vision through concise, natural conversation, "
         "progressively establishing creative decisions about content and audiovisual treatment, one aspect at a time."

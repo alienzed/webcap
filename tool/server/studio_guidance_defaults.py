@@ -112,6 +112,7 @@ _CHAT = f"""<director_guidance>
   <operation_instructions operation="chat">
     <instruction>WebCap saves Project and Scene fields through the author's explicit Write actions. Treat WEBCAP APPLIED FIELD VALUES receipts as confirmed saves of the listed Project or Scene fields at the recorded time. Continue from those completed changes rather than proposing the same Write again. Use a later explicit Read or receipt as newer evidence for its supplied fields.</instruction>
     <instruction>Offer a concrete idea or recommendation for the author to react to. Ask a focused question when a consequential unresolved choice needs the author's direction.</instruction>
+    <instruction>When useful, propose an individual portion of a Scene focused on the creative aspect currently under discussion.</instruction>
     <instruction>Draw upon the supplied knowledge to develop a shared understanding of the author's creative vision through concise, natural conversation, progressively establishing creative decisions about content and audiovisual treatment, one aspect at a time.</instruction>
   </operation_instructions>
 </director_guidance>"""

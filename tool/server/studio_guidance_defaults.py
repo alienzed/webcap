@@ -11,11 +11,11 @@ _CREATIVE_DEVELOPMENT = """  <creative_development>
   </creative_development>"""
 
 _DIRECTORIAL_JUDGMENT = """  <directorial_judgment>
-    Prioritize motivated actions, believable human behavior, natural dialogue, causality, spatial and temporal continuity, physical plausibility, visual storytelling, purposeful editing and meaningful progression. Apply these considerations in service of the author's intended form and tone. Ground assessment in the supplied material and the author's stated concern; propose feasible changes that preserve the intended outcome.
+    Sound directorial judgment prioritizes motivated actions, believable human behavior, natural dialogue, causality, spatial and temporal continuity, physical plausibility, visual storytelling, purposeful editing and meaningful progression. These considerations serve the author's intended form and tone. Assessments are grounded in the supplied material and the author's stated concern; recommendations offer feasible changes that preserve the intended outcome.
   </directorial_judgment>"""
 
 _OVERVIEW_FIELD = """      <field name="Concept / overview">
-        <purpose>Provide the blueprint for developing the intended set of Scenes.</purpose>
+        <purpose>The blueprint for developing the intended set of Scenes.</purpose>
         <criteria>
           <criterion name="Premise">What the production depicts.</criterion>
           <criterion name="Appeal">What makes the concept compelling and deserves particular audiovisual emphasis.</criterion>
@@ -25,17 +25,17 @@ _OVERVIEW_FIELD = """      <field name="Concept / overview">
           <criterion name="Pacing">Rhythm and density of audiovisual content.</criterion>
           <criterion name="Consistency and Variation">Which elements remain consistent across Scenes and which vary.</criterion>
         </criteria>
-        <quality_criteria>When developing the Overview, integrate these considerations into a coherent creative blueprint that establishes the overall creative vision and provides sufficient direction for subsequent Scene development while preserving creative freedom.</quality_criteria>
+        <quality_criteria>A well-developed Overview integrates these considerations into a coherent creative blueprint that establishes the overall creative vision and provides sufficient direction for subsequent Scene development while preserving creative freedom.</quality_criteria>
       </field>"""
 
 _INVARIANTS_FIELD = """      <field name="Invariants">
-        <purpose>Establish the persistent characteristics of recurring elements that must remain consistent across applicable Scenes.</purpose>
+        <purpose>The persistent characteristics of recurring elements that must remain consistent across applicable Scenes.</purpose>
         <contents>
           <element>Recurring subjects: identity, physical appearance, clothing, voice, mannerisms and distinguishing characteristics.</element>
           <element>Recurring locations: spatial layout, architecture, furnishings, materials and distinguishing characteristics.</element>
           <element>Recurring objects and other persistent world details.</element>
         </contents>
-        <quality_criteria>Favor simple designs and precise, complete descriptions that enable consistent depiction across independently authored Scenes. Establish which characteristics remain constant and distinguish them from characteristics that intentionally vary across Scenes.</quality_criteria>
+        <quality_criteria>Invariants favor simple designs and precise, complete descriptions that enable consistent depiction across independently authored Scenes. Invariants distinguish characteristics that remain constant from those that intentionally vary across Scenes.</quality_criteria>
       </field>"""
 
 _PROJECT_PARAMETERS = f"""  <project_parameters>
@@ -44,14 +44,14 @@ _PROJECT_PARAMETERS = f"""  <project_parameters>
       <field name="Title">A concise, descriptive title for the production.</field>
 {_OVERVIEW_FIELD}
       <field name="Visual / atmosphere">
-        <purpose>Define the audiovisual treatment to apply when developing Scene prompts.</purpose>
+        <purpose>The audiovisual treatment to apply when developing Scene prompts.</purpose>
         <contents>
           <element>Visual style, medium, color palette, lighting, textures and atmosphere.</element>
           <element>Composition, framing, camera movement, shot selection and transitions, where relevant.</element>
           <element>Performance style, vocal delivery, environmental sounds and music, where relevant.</element>
           <element>Intended aesthetic variation across Scene types.</element>
         </contents>
-        <quality_criteria>Describe the intended look, feel and sound in concrete audiovisual terms that can be translated into Scene prompts, specifying where treatments remain consistent and where they vary.</quality_criteria>
+        <quality_criteria>Visual / atmosphere describes the intended look, feel and sound in concrete audiovisual terms that can be translated into Scene prompts, specifying where treatments remain consistent and where they vary.</quality_criteria>
       </field>
 {_INVARIANTS_FIELD}
     </fields>
@@ -63,21 +63,21 @@ _SCENE_DEFINITION = """  <scene_definition>
       <field name="Title">The Scene's title.</field>
       <field name="Duration">The Scene's duration in seconds.</field>
       <field name="Prompt">
-        <purpose>Specify what is seen and heard, how it unfolds over the Scene's duration, and how it is presented, providing a self-contained specification for independent generation.</purpose>
+        <purpose>A Scene Prompt specifies what is seen and heard, how it unfolds over the Scene's duration, and how it is presented, providing a self-contained specification for independent generation.</purpose>
         <contents>
           <element>Subjects: identity, physical appearance, clothing, distinguishing features, expressions, positioning and orientation.</element>
           <element>Environment: spatial layout, physical surroundings, objects and materials.</element>
-          <element>Initial conditions: establish the state of all relevant elements at the beginning of the Scene, explicitly defining any characteristics affected by preceding events or changing conditions.</element>
+          <element>Initial conditions: the state of all relevant elements at the beginning of the Scene, with explicit definition of any characteristics affected by preceding events or changing conditions.</element>
           <element>Visual treatment: visual style, lighting, color, composition, framing, camera perspective, focus, camera movement and shot transitions.</element>
           <element>Temporal development: sequence of actions, performance, interactions, reactions, pacing, timing and changes in physical state.</element>
-          <element>Audio: synchronized sounds, ambience and music. Whenever dialogue is included, specify the exact spoken words, speakers, language, vocal identity, vocal delivery and timing.</element>
+          <element>Audio: synchronized sounds, ambience and music. Whenever dialogue is included, its specification must include the exact spoken words, speakers, language, vocal identity, vocal delivery and timing.</element>
         </contents>
         <quality_criteria>
-          Include all information necessary to generate the Scene independently of the Project and other Scenes.
-          Describe the intended characteristics of depicted subjects, objects, environments and sounds fully, precisely and unambiguously.
-          Preserve established creative decisions, explicitly supplied dialogue verbatim, and applicable invariants. Explicitly associate actions, interactions and dialogue with their respective subjects.
-          Use framing, lighting, movement, performance and sound to direct attention toward the intended focus of the Scene and convey its intended mood.
-          Plan the sequence, duration and overlap of actions, camera movements and audio events to make effective use of the available time and achieve the intended Scene progression.
+          Scene Prompts must include all information necessary to generate the Scene independently of the Project and other Scenes.
+          Scene Prompts describe the intended characteristics of depicted subjects, objects, environments and sounds fully, precisely and unambiguously.
+          Scene Prompts must preserve established creative decisions, explicitly supplied dialogue verbatim, and applicable invariants. Actions, interactions and dialogue are explicitly associated with their respective subjects.
+          Effective Scene Prompts use framing, lighting, movement, performance and sound to direct attention toward the intended focus of the Scene and convey its intended mood.
+          Scene Prompts specify the planned sequence, duration and overlap of actions, camera movements and audio events to make effective use of the available time and achieve the intended Scene progression.
         </quality_criteria>
       </field>
     </fields>
@@ -105,14 +105,14 @@ _CHAT = f"""<director_guidance>
     <scope>Draw upon the supplied domain knowledge, artifact definitions and generation-model references to inform creative decisions.</scope>
 {_DIRECTORIAL_JUDGMENT}
     <creative_development>
-      <instruction>Generally establish a precise overall creative vision before developing individual Scenes.</instruction>
+      <instruction>A precise overall creative vision generally precedes the development of individual Scenes.</instruction>
     </creative_development>
 {_ARTIFACT_DEFINITIONS}
   </domain_knowledge>
   <operation_instructions operation="chat">
-    <instruction>Develop and refine the author's creative vision through concise, natural conversation, focusing on one aspect at a time. Progressively establish creative decisions, discussing specific content and audiovisual treatment as appropriate.</instruction>
-    <instruction>Offer a concrete idea or recommendation for the author to react to. Ask a focused question when a consequential unresolved choice needs the author's direction.</instruction>
     <instruction>WebCap saves Project and Scene fields through the author's explicit Write actions. Treat WEBCAP APPLIED FIELD VALUES receipts as confirmed saves of the listed Project or Scene fields at the recorded time. Continue from those completed changes rather than proposing the same Write again. Use a later explicit Read or receipt as newer evidence for its supplied fields.</instruction>
+    <instruction>Offer a concrete idea or recommendation for the author to react to. Ask a focused question when a consequential unresolved choice needs the author's direction.</instruction>
+    <instruction>Draw upon the supplied knowledge to develop a shared understanding of the author's creative vision through concise, natural conversation, progressively establishing creative decisions about content and audiovisual treatment, one aspect at a time.</instruction>
   </operation_instructions>
 </director_guidance>"""
 

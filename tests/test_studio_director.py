@@ -159,9 +159,9 @@ def test_unsupported_generation_model_fails_instead_of_misapplying_h3_guidance()
 
 def test_h3_runtime_reference_uses_current_studio_fields_and_conditional_legacy_guidelines():
     prompt = guidance(profile="current")["promptContract"]
-    assert "Use supplied Project Concept, Visual / atmosphere, relevant Invariants, Story facts and references as established generation context." in prompt
-    assert "Use the saved Scene Prompt when revising" in prompt
-    assert "legacy Story Guidelines only when explicitly supplied" in prompt
+    assert "Supplied Project Concept, Visual / atmosphere, relevant Invariants, Story facts and references constitute established generation context." in prompt
+    assert "Scene revisions use the saved Scene Prompt" in prompt
+    assert "legacy Story Guidelines apply only when explicitly supplied" in prompt
     assert "integrated_multimodal_description:" in prompt
 
 
@@ -469,6 +469,25 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
         "Preserve established creative decisions and applicable invariants. Explicitly associate actions, interactions and dialogue with their respective subjects.",
         "Preserve established creative decisions, explicitly supplied dialogue verbatim, and applicable invariants. Explicitly associate actions, interactions and dialogue with their respective subjects.",
     )
+    # The frozen candidate remains unchanged; account for the approved wording-only
+    # changes before checking the shared artifact definitions for parity.
+    replacements = (
+        ("Establish the persistent characteristics of recurring elements that must remain consistent across applicable Scenes.", "The persistent characteristics of recurring elements that must remain consistent across applicable Scenes."),
+        ("Favor simple designs and precise, complete descriptions that enable consistent depiction across independently authored Scenes. Establish which characteristics remain constant and distinguish them from characteristics that intentionally vary across Scenes.", "Invariants favor simple designs and precise, complete descriptions that enable consistent depiction across independently authored Scenes. Invariants distinguish characteristics that remain constant from those that intentionally vary across Scenes."),
+        ("Define the audiovisual treatment to apply when developing Scene prompts.", "The audiovisual treatment to apply when developing Scene prompts."),
+        ("Describe the intended look, feel and sound in concrete audiovisual terms that can be translated into Scene prompts, specifying where treatments remain consistent and where they vary.", "Visual / atmosphere describes the intended look, feel and sound in concrete audiovisual terms that can be translated into Scene prompts, specifying where treatments remain consistent and where they vary."),
+        ("Specify what is seen and heard, how it unfolds over the Scene's duration, and how it is presented, providing a self-contained specification for independent generation.", "A Scene Prompt specifies what is seen and heard, how it unfolds over the Scene's duration, and how it is presented, providing a self-contained specification for independent generation."),
+        ("Initial conditions: establish the state of all relevant elements at the beginning of the Scene, explicitly defining any characteristics affected by preceding events or changing conditions.", "Initial conditions: the state of all relevant elements at the beginning of the Scene, with explicit definition of any characteristics affected by preceding events or changing conditions."),
+        ("Whenever dialogue is included, specify the exact spoken words, speakers, language, vocal identity, vocal delivery and timing.", "Whenever dialogue is included, its specification must include the exact spoken words, speakers, language, vocal identity, vocal delivery and timing."),
+        ("Include all information necessary to generate the Scene independently of the Project and other Scenes.", "Scene Prompts must include all information necessary to generate the Scene independently of the Project and other Scenes."),
+        ("Describe the intended characteristics of depicted subjects, objects, environments and sounds fully, precisely and unambiguously.", "Scene Prompts describe the intended characteristics of depicted subjects, objects, environments and sounds fully, precisely and unambiguously."),
+        ("Preserve established creative decisions, explicitly supplied dialogue verbatim, and applicable invariants. Explicitly associate actions, interactions and dialogue with their respective subjects.", "Scene Prompts must preserve established creative decisions, explicitly supplied dialogue verbatim, and applicable invariants. Actions, interactions and dialogue are explicitly associated with their respective subjects."),
+        ("Use framing, lighting, movement, performance and sound to direct attention toward the intended focus of the Scene and convey its intended mood.", "Effective Scene Prompts use framing, lighting, movement, performance and sound to direct attention toward the intended focus of the Scene and convey its intended mood."),
+        ("Plan the sequence, duration and overlap of actions, camera movements and audio events to make effective use of the available time and achieve the intended Scene progression.", "Scene Prompts specify the planned sequence, duration and overlap of actions, camera movements and audio events to make effective use of the available time and achieve the intended Scene progression."),
+    )
+    for previous, revised in replacements:
+        assert previous in original
+        original = original.replace(previous, revised)
     role = llm_guidance_text("studio.chat")
     root, frozen = ET.fromstring(role), ET.fromstring(original)
     assert root.tag == "director_guidance"
@@ -490,16 +509,19 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
         _PROJECT_PARAMETERS, _SCENE_DEFINITION,
     )
     assert domain.findtext("creative_development/instruction") == (
-        "Generally establish a precise overall creative vision before developing individual Scenes."
+        "A precise overall creative vision generally precedes the development of individual Scenes."
     )
     assert len(domain.findall("creative_development/instruction")) == 1
-    assert "Prioritize motivated actions" in domain.findtext("directorial_judgment")
-    assert root.findtext("operation_instructions/instruction") == (
-        "Develop and refine the author's creative vision through concise, natural conversation, focusing on one aspect at a time. "
-        "Progressively establish creative decisions, discussing specific content and audiovisual treatment as appropriate."
+    assert "Sound directorial judgment prioritizes motivated actions" in domain.findtext("directorial_judgment")
+    instructions = root.findall("operation_instructions/instruction")
+    assert "WEBCAP APPLIED FIELD VALUES" in instructions[0].text
+    assert "Ask a focused question" in instructions[1].text
+    assert instructions[-1].text == (
+        "Draw upon the supplied knowledge to develop a shared understanding of the author's creative vision through concise, natural conversation, "
+        "progressively establishing creative decisions about content and audiovisual treatment, one aspect at a time."
     )
     assert artifacts.findtext("project_parameters/fields/field[@name='Concept / overview']/quality_criteria") == (
-        "When developing the Overview, integrate these considerations into a coherent creative blueprint "
+        "A well-developed Overview integrates these considerations into a coherent creative blueprint "
         "that establishes the overall creative vision and provides sufficient direction for subsequent "
         "Scene development while preserving creative freedom."
     )

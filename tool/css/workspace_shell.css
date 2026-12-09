@@ -4451,6 +4451,11 @@ html[data-theme="dark"] .app-frame > #console-panel .console-panel-header {
   min-height: 47px;
   padding: 8px 12px;
 }
+.director-chat-drawer.studio-director #studio-dw-write-project:not(:disabled) {
+  font-size: 20px;
+  font-weight: 700;
+  border-color: var(--accent);
+}
 .director-chat-drawer.studio-director .studio-director-workbench .studio-dw-primary {
   min-height: 46px;
   font-size: 17px;

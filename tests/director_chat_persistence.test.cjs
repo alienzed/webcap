@@ -87,6 +87,18 @@ test('Send commits the user message before enqueueing the LLM job', () => {
   assert.match(send, /return persistSession\(activeChatMode\)/);
 });
 
+test('Studio follows sent and received messages after composer and progress updates', () => {
+  const send = block('  function sendMessage() {', '  function syncPinnedUi() {');
+  assert.match(send, /renderMessages\(\);\s*syncControls\(\);\s*startProgress\(\);\s*scrollStudioChatToLatest\(\);/);
+  assert.match(send, /renderMessages\(\);\s*syncControls\(\);\s*if \(input\) input\.focus\(\);\s*if \(messages\[messages\.length - 1\]\.role === 'assistant'\) scrollStudioChatToLatest\(\);/);
+  const restore = block('  function restoreSession(chat) {', '  function loadSessionHistory() {');
+  assert.match(restore, /syncModeUi\(\);\s*scrollStudioChatToLatest\(\);/);
+  const render = block('  function renderMessages() {', '  function renderStudioOperations() {');
+  assert.match(render, /var followLatest = host\.scrollHeight - host\.scrollTop - host\.clientHeight < 80;/);
+  assert.match(render, /if \(followLatest\) host\.scrollTop = host\.scrollHeight;/);
+  assert.doesNotMatch(render, /scrollStudioChatToLatest\(/, 'ordinary refreshes respect manual scrolling');
+});
+
 test('Draft autosave is queued and Storyboard navigation preserves discussion', () => {
   assert.match(source, /state\.draftByMode\[state\.activeMode\] = input\.value/);
   assert.match(source, /scheduleSessionSave\(\)/);
@@ -100,6 +112,7 @@ test('Draft autosave is queued and Storyboard navigation preserves discussion', 
 test('global Assistant opens Chat, never stale Studio Director outside Studio', async () => {
   const state = {activeMode: 'storyboard', open: false, pending: false, pinned: false};
   const properties = {hidden: true, active: false};
+  const messages = {scrollTop: 25, scrollHeight: 1000};
   const drawer = {
     classList: {toggle(name, enabled) { if (name === 'hidden') properties.hidden = enabled; }},
     setAttribute: () => {}
@@ -114,20 +127,22 @@ test('global Assistant opens Chat, never stale Studio Director outside Studio', 
     setMode: mode => {if (!state.pending) state.activeMode = mode;},
     el: id => ({'director-chat-drawer': drawer, 'director-chat-rail-btn': toggle,
       'app-frame':{classList:{toggle(name,on){if(name==='studio-director-active')properties.studio=on;}}},
-      'director-chat-input': {focus() {}}})[id],
-    syncPinnedUi: () => {}, syncModeUi: () => {}, syncTaskConversationSurface: () => {},
+      'director-chat-input': {focus() {}}, 'director-chat-messages': messages})[id],
+    syncPinnedUi: () => {}, syncModeUi: () => { messages.scrollHeight = 1200; }, syncTaskConversationSurface: () => {},
     setStudioSettingsOpen: () => { properties.settingsDismissed = true; },
     loadModels: async () => {}, maybeOpenNewStudioConversation: () => {
       throw Error('Studio startup must not happen outside Studio.');
     },
     window: {}
   });
-  vm.runInContext(block('  function setOpen(open, modeId) {', '  function bind() {'), context);
+  vm.runInContext(block('  function scrollStudioChatToLatest() {', '  function renderMessages() {') +
+    block('  function setOpen(open, modeId) {', '  function bind() {'), context);
   const setOpen = vm.runInContext('setOpen', context);
   setOpen(true); // global activity path has no mode argument
   assert.equal(state.activeMode, 'chat');
   assert.equal(state.open, true);
   assert.equal(properties.hidden, false);
+  assert.equal(messages.scrollTop, 25, 'General Chat retains its existing behavior');
   setOpen(false);
   assert.equal(properties.settingsDismissed, true, 'Closing Assistant dismisses Director settings');
 
@@ -142,6 +157,12 @@ test('global Assistant opens Chat, never stale Studio Director outside Studio', 
   state.pending=false;
   setOpen(true,'storyboard');
   assert.equal(properties.studio,true);
+  assert.equal(messages.scrollTop, 1200, 'opening Studio follows the latest message after layout');
+  messages.scrollTop = 100;
+  setOpen(false);
+  assert.equal(messages.scrollTop, 100, 'closing does not scroll the hidden conversation');
+  setOpen(true,'storyboard');
+  assert.equal(messages.scrollTop, 1200, 'reopening follows the latest message rather than the old position');
   setOpen(false);
   assert.equal(properties.studio,false,'returning to the editor releases the Director work area');
 });
@@ -160,7 +181,8 @@ test('Studio mode selection is unavailable outside its workspace', () => {
     contextualModes: {}, persistentMode: () => true,
     finishProgress: () => {}, syncModeUi: () => {},
   });
-  vm.runInContext(block('  function studioWorkspaceVisible() {', '  function registerContextMode(mode) {'), context);
+  vm.runInContext(block('  function scrollStudioChatToLatest() {', '  function renderMessages() {') +
+    block('  function studioWorkspaceVisible() {', '  function registerContextMode(mode) {'), context);
   vm.runInContext('setMode("storyboard")', context);
   assert.equal(state.activeMode, 'chat');
   assert.equal(input.value, 'regular');

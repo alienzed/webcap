@@ -56,7 +56,7 @@ Audience-only score and its development.
 
   <dialogue_and_sound>
     <instruction>Place synchronized dialogue and sound with their shot.</instruction>
-    <instruction>Use stable speaker IDs and MiniMax H3 dialogue notation such as <![CDATA[<d>[English] Spoken line.</d>]]>.</instruction>
+    <instruction>Use stable speaker IDs and MiniMax H3 dialogue notation such as <d>[English] Spoken line.</d>.</instruction>
   </dialogue_and_sound>
 
   <generation_context>

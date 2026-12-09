@@ -3,6 +3,7 @@
   var readStory = null, writeStory = null, projects = [], proposedScene = null, proposedBatch = null;
   var readChoices = {}, writeOperationChosen = false;
   var sceneSelectionManual = false, sceneSelectionProject = '';
+  var writeFormRevision = 0;
   var lastQuickAction = 'write';
   var sceneFields = ['prompt', 'title', 'durationSeconds'];
   var projectFields = ['title', 'concept', 'style', 'invariants'];
@@ -406,6 +407,7 @@
       return Promise.resolve();
     }
     var reading = action.kind === 'read';
+    if (!reading) writeFormRevision++;
     var which = reading ? 'read' : 'write';
     return revealAdvisorPanel(which).then(function () {
       if (!window.studioDirectorBridge.isCurrentConversation(scope.conversationId)) return;
@@ -550,6 +552,7 @@
     updateScope();
   }
   function selectWriteScenes(checked) {
+    writeFormRevision++;
     var inputs = Array.from(el('studio-dw-batch-scenes').querySelectorAll('input[type="checkbox"]'));
     inputs.forEach(function (input) { input.checked = checked; });
     sceneSelectionManual = true;
@@ -658,6 +661,7 @@
   }
 
   function openWriteForCapture() {
+    writeFormRevision++;
     el('director-chat-drawer').classList.add('studio-actions-open');
     el('studio-dw-open-tools').setAttribute('aria-expanded','true');
     // Keep the existing Scene checklist when a conversational action needs targets.
@@ -717,21 +721,45 @@
     el('studio-dw-close-actions').click();
     el('director-chat-input').focus();
   }
+  function resetCompletedWrite(revision) {
+    // A later form edit belongs to the next Write, not the completed one.
+    if (writeFormRevision !== revision) return;
+    dismissWriteActions();
+    var instruction = el('studio-dw-write-instruction');
+    instruction.value = '';
+    delete instruction.dataset.instructionSeeded;
+    el('studio-dw-write-project-fields').querySelectorAll('input').forEach(function (input) {
+      input.checked = true;
+    });
+    writeOperationChosen = false;
+    sceneSelectionManual = false;
+    sceneSelectionProject = '';
+    writeStory = null;
+    el('studio-dw-write-project').value = '';
+    el('studio-dw-scene-mode').value = 'create';
+    el('studio-dw-batch-scenes').replaceChildren();
+    // Reopening Write will load the current destination and contextual defaults.
+    el('studio-dw-write-panel').classList.add('hidden');
+    el('studio-dw-write').setAttribute('aria-expanded','false');
+    updateScope();
+  }
   async function submitWrite() {
-    var operation = el('studio-dw-write-operation').value;
-    var projectId = el('studio-dw-write-project').value;
+    var revision = writeFormRevision;
+    var batch = el('studio-dw-write-operation').value === 'scene-write' &&
+      el('studio-dw-scene-mode').value === 'revise';
     try {
-      var result = await writePrepare();
-      if (result && (result.story || (Array.isArray(result.saved) && result.saved.length)) &&
-          el('studio-dw-write-operation').value === operation &&
-          el('studio-dw-write-project').value === projectId) {
-        dismissWriteActions();
+      var request = writePrepare();
+      if (!request) return; // Input validation did not launch a Write.
+      // Batch progress and its per-Scene outcome are shown in the setup panel.
+      if (!batch) dismissWriteActions();
+      var result = await request;
+      if (result && (result.story || (Array.isArray(result.saved) && result.saved.length &&
+          !result.failed.length && !result.notAttempted.length))) {
+        resetCompletedWrite(revision);
       }
     } catch (error) {
-      if (error.saved &&
-          el('studio-dw-write-operation').value === operation &&
-          el('studio-dw-write-project').value === projectId) dismissWriteActions();
-      // The writer already reports failures; do not reopen dismissed setup.
+      if (error.saved) resetCompletedWrite(revision);
+      // The writer already reports failures; preserve unsaved setup for retry.
     }
   }
   function prepareProjectCoherence(storyId) {
@@ -1486,6 +1514,7 @@
       }, null, 2);
     },
     resetConversation: function () {
+      writeFormRevision++;
       clearActionAdvice();
       var instruction = el('studio-dw-write-instruction');
       instruction.value = '';
@@ -1626,6 +1655,7 @@
         closeMenu();
         if (tool === 'read') return openDirectAction('read');
         if (tool === 'scene' || tool === 'project') {
+          writeFormRevision++;
           return openDirectAction('write').then(function () {
             var operation = el('studio-dw-write-operation');
             operation.value = tool === 'scene' ? 'scene-write' :
@@ -1669,6 +1699,7 @@
     el('studio-dw-read-all').onclick=selectEntireReadProject;
     el('studio-dw-scenes-select-all').onclick=function () {selectWriteScenes(true);};
     el('studio-dw-scenes-select-none').onclick=function () {selectWriteScenes(false);};
+    el('studio-dw-write-panel').addEventListener('input', function () {writeFormRevision++;});
     el('studio-dw-write-prepare').onclick=submitWrite;
     el('studio-dw-scene-apply').onclick=applyScene;
     el('studio-dw-batch-apply').onclick=applyBatchScenes;

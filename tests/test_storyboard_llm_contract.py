@@ -52,7 +52,7 @@ def test_write_prompt_gives_director_context_without_postprocessing_contract():
     assert "[STORY INVARIANTS]" in prompt
     assert "Mara has a dark bob" in prompt
     assert "[REFERENCE MODE]\nI2VA" in prompt
-    assert "State persistent identities and starting conditions once." in prompt
+    assert "Persistent identities and starting conditions are stated once." in prompt
     assert "Treat the supplied Story concept, Visual / Atmosphere, populated Directing Guidelines" in prompt
     assert "--- BEGIN EXAMPLE PROMPT SHAPE ---" in prompt
     assert "Environment / Continuity Anchors:" in prompt
@@ -401,12 +401,12 @@ def test_individual_development_scene_uses_whole_outline_and_previous_authored_s
 def test_director_guidance_resolves_cross_scene_references_without_changing_h3_structure():
     request = storyboard_llm_contract.build_request(_story(), "", "develop_story")
     prompt = request["prompt"]
-    assert "Include all information necessary to generate the Scene independently" in prompt
-    assert "Preserve established creative decisions, explicitly supplied dialogue verbatim" in prompt
+    assert "Scene Prompts must include all information necessary to generate the Scene independently" in prompt
+    assert "Scene Prompts must preserve established creative decisions, explicitly supplied dialogue verbatim" in prompt
     assert "--- BEGIN EXAMPLE PROMPT SHAPE ---" in prompt
     assert "Environment / Continuity Anchors:" in prompt
     assert "integrated_multimodal_description:" in prompt
-    assert "State persistent identities and starting conditions once" in prompt
+    assert "Persistent identities and starting conditions are stated once" in prompt
     assert "invariants" in prompt
 
 

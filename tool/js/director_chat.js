@@ -668,6 +668,7 @@
     finishProgress(null);
     syncModeUi();
     if (input) input.focus();
+    scrollStudioChatToLatest();
   }
 
   function registerContextMode(mode) {
@@ -989,6 +990,7 @@
       inputHistoryIndex = inputHistory.length;
       inputHistoryDraft = state.draftByMode[chat.mode];
       syncModeUi();
+      scrollStudioChatToLatest();
     }
     upsertSessionSummary(chat);
     showSessionStatus('Conversation saved', false);
@@ -1589,6 +1591,14 @@
       return {label:'✓ Saved', summary:receipt, details:'View saved details'};
     }
     return null;
+  }
+
+  // Explicit conversation transitions follow the latest message after layout updates.
+  // Ordinary message refreshes keep the renderer's existing near-bottom behavior.
+  function scrollStudioChatToLatest() {
+    if (!state.open || state.activeMode !== 'storyboard') return;
+    var host = el('director-chat-messages');
+    host.scrollTop = host.scrollHeight;
   }
 
   function renderMessages() {
@@ -3865,6 +3875,7 @@
     renderMessages();
     syncControls();
     startProgress();
+    scrollStudioChatToLatest();
     if (activeChatMode === 'storyboard') {
       state.lastStudioIoError = '';
       state.lastStudioIoRaw = '';
@@ -3958,6 +3969,7 @@
       renderMessages();
       syncControls();
       if (input) input.focus();
+      if (messages[messages.length - 1].role === 'assistant') scrollStudioChatToLatest();
       if (!requestError && activeChatMode === 'storyboard' && state.sessionByMode.storyboard) {
         // Sidecar has its own job and UI; it cannot delay or fail this chat turn.
         var scope = {
@@ -4027,6 +4039,7 @@
 
     if (state.open) {
       syncModeUi();
+      scrollStudioChatToLatest();
       return (state.modelsLoaded ? Promise.resolve() : loadModels()).then(function () {
         // An async model refresh may finish after Studio was closed or left.
         if (!state.open) return;

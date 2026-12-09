@@ -119,7 +119,8 @@ test('loading a different conversation resets the browsing cursor and displays i
     el: id => id === 'director-chat-input' ? input : inspect,
     syncModeUi() {}, upsertSessionSummary() {}, showSessionStatus() {}
   });
-  vm.runInContext(source.slice(start, end), context);
+  vm.runInContext(source.slice(source.indexOf('  function scrollStudioChatToLatest() {'),
+    source.indexOf('  function renderMessages() {')) + source.slice(start, end), context);
   vm.runInContext('restoreSession({id: "another", mode: "chat", messages: [], draft: "new draft"})', context);
   assert.equal(input.value, 'new draft');
   assert.equal(context.inputHistoryIndex, 1);

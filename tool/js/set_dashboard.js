@@ -379,11 +379,11 @@
   var templatePlaceholderSignature = null;
   function renderTemplatePlaceholders() {
     var draft = el('set-dashboard-template-draft');
-    var used = new Set((draft.value.match(/\{[^{}]+\}/g) || []).map(function (value) {
-      return value.toLowerCase();
+    var used = new Set(Array.from(draft.value.matchAll(/\{([^{}]+)\}/g), function (match) {
+      return getPrimerTemplatePlaceholderKey(match[1]);
     }));
     var unused = getPrimerTemplatePlaceholderItems().filter(function (item) {
-      return !used.has(item.placeholder.toLowerCase());
+      return !used.has(item.key);
     });
     var signature = JSON.stringify(unused);
     if (signature === templatePlaceholderSignature) return;

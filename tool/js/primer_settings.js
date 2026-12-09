@@ -1337,6 +1337,19 @@ function buildPrimerTemplateAssistRequest() {
   };
 }
 
+function getPrimerTemplatePlaceholderKey(rawInner) {
+  var inner = String(rawInner || '');
+  var parts = inner.split('|');
+  var key = '';
+  if (parts.length === 2) key = String(parts[0] || '').trim().toLowerCase();
+  else if (parts.length === 3) key = String(parts[1] || '').trim().toLowerCase();
+  else {
+    var punctuated = inner.match(/^([^A-Za-z0-9_]*)([A-Za-z0-9_]+)([^A-Za-z0-9_]*)$/);
+    key = punctuated ? String(punctuated[2] || '').toLowerCase() : String(inner || '').trim().toLowerCase();
+  }
+  return key;
+}
+
 function validatePrimerTemplateCandidate(template, request) {
   var text = String(template || '').trim();
   if (!text) throw new Error('Template Assist returned an empty template.');
@@ -1349,14 +1362,7 @@ function validatePrimerTemplateCandidate(template, request) {
   var stripped = text.replace(/\{([^{}]+)\}/g, function (_, rawInner) {
     placeholderCount += 1;
     var inner = String(rawInner || '');
-    var parts = inner.split('|');
-    var key = '';
-    if (parts.length === 2) key = String(parts[0] || '').trim().toLowerCase();
-    else if (parts.length === 3) key = String(parts[1] || '').trim().toLowerCase();
-    else {
-      var punctuated = inner.match(/^([^A-Za-z0-9_]*)([A-Za-z0-9_]+)([^A-Za-z0-9_]*)$/);
-      key = punctuated ? String(punctuated[2] || '').toLowerCase() : String(inner || '').trim().toLowerCase();
-    }
+    var key = getPrimerTemplatePlaceholderKey(inner);
     if (!key || !available[key]) throw new Error('Template Assist invented an unavailable placeholder: {' + inner + '}');
     return '';
   });

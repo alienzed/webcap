@@ -4523,6 +4523,7 @@
   }
 
   window.studioDirectorBridge = {
+    reportWriteStatus: studioActionStatus,
     placeSuggestedAction: placeStudioSuggestion,
     markWriteActionEdited:function (action) {
       var entry = state.modeMessages.storyboard[state.studioActionIndex];

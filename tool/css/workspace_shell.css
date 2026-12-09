@@ -2693,9 +2693,13 @@ html[data-theme="dark"] .app-frame > #console-panel .console-panel-header {
   padding: 7px 10px;
 }
 .director-chat-drawer.studio-director .director-studio-action-status {
-  font-size: 13px;
-  margin: 10px 0 0;
+  font-size: 16px;
+  margin: 0;
+  max-height: 120px;
+  overflow: auto;
+  overflow-wrap: anywhere;
 }
+.director-chat-drawer:not(.studio-director) .director-studio-action-status { display: none; }
 /* Pinned and narrow Studio use a compact action strip without squeezing chat. */
 @container (max-width: 820px) {
   .director-chat-drawer.studio-director .director-chat-layout {

@@ -41,6 +41,7 @@
     sessionActiveByMode: {},
     sessionList: [],
     sessionReady: false,
+    sessionMutationPending: false,
     sessionWrite: Promise.resolve(),
     sessionSaving: false,
     sessionTimer: 0,
@@ -1016,6 +1017,7 @@
   function selectSession(chatId) {
     if (!state.sessionReady || state.pending || state.attachmentPending) return;
     state.pending = true;
+    state.sessionMutationPending = true;
     syncControls();
     flushSessionSave().then(function () {
       return requestJson('/fs/director/chats/' + encodeURIComponent(chatId));
@@ -1029,6 +1031,7 @@
       syncModeUi();
     }).catch(showSessionFailure).finally(function () {
       state.pending = false;
+      state.sessionMutationPending = false;
       syncControls();
     });
   }
@@ -1041,6 +1044,7 @@
   function selectSessionForEdit(chatId, edit) {
     if (!state.sessionReady || state.pending) return;
     state.pending = true;
+    state.sessionMutationPending = true;
     syncControls();
     flushSessionSave().then(function () {
       return requestJson('/fs/director/chats/' + encodeURIComponent(chatId) + '?inspect=1');
@@ -1062,6 +1066,7 @@
       showSessionStatus('Conversation saved', false);
     }).catch(showSessionFailure).finally(function () {
       state.pending = false;
+      state.sessionMutationPending = false;
       syncControls();
     });
   }
@@ -1125,6 +1130,7 @@
     if (chatId && !state.sessionList.some(function (item) { return item.id === chatId; })) return;
     if (!chatId && !state.sessionList.length) return;
     state.pending = true;
+    state.sessionMutationPending = true;
     syncControls();
     var failures = [];
     var deleted = 0;
@@ -1152,6 +1158,7 @@
       showSessionStatus(chatId ? 'Conversation deleted' : 'All conversations deleted', false);
     }).catch(showSessionFailure).finally(function () {
       state.pending = false;
+      state.sessionMutationPending = false;
       syncControls();
     });
   }
@@ -2022,7 +2029,8 @@
       studioRevisionRunning || revisionSelected === 0;
     el('director-studio-revision-fresh').disabled = studioRevisionRunning;
     el('director-studio-composer-mode-select').disabled = studioRevisionRunning;
-    if (input) input.disabled = state.pending || (persistentMode(state.activeMode) && !state.sessionReady);
+    // Compose the next message during inference; session replacement still owns the draft.
+    if (input) input.disabled = state.sessionMutationPending || (persistentMode(state.activeMode) && !state.sessionReady);
     if (model) model.disabled = state.pending || !state.modelsLoaded;
     if (refresh) refresh.disabled = state.pending;
     if (clear) clear.disabled = state.pending || (persistentMode(state.activeMode) && !state.sessionReady);
@@ -3331,6 +3339,7 @@
     var mode = state.activeMode;
     var created = false;
     state.pending = true;
+    state.sessionMutationPending = true;
     syncControls();
     flushSessionSave().then(function () {
       return requestJson('/fs/director/chats', {
@@ -3385,6 +3394,7 @@
       el('director-chat-input').focus();
     }).catch(showSessionFailure).finally(function () {
       state.pending = false;
+      state.sessionMutationPending = false;
       syncControls();
       // Opening a Studio conversation is passive. The author sends the first request.
     });

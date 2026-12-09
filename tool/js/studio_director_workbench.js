@@ -745,15 +745,12 @@
   }
   async function submitWrite() {
     var revision = writeFormRevision;
-    var batch = el('studio-dw-write-operation').value === 'scene-write' &&
-      el('studio-dw-scene-mode').value === 'revise';
     try {
       var request = writePrepare();
       if (!request) return; // Input validation did not launch a Write.
-      // Batch progress and its per-Scene outcome are shown in the setup panel.
-      if (!batch) dismissWriteActions();
+      dismissWriteActions();
       var result = await request;
-      if (result && (result.story || (Array.isArray(result.saved) && result.saved.length &&
+      if (result && (result.story || (Array.isArray(result.saved) &&
           !result.failed.length && !result.notAttempted.length))) {
         resetCompletedWrite(revision);
       }
@@ -876,7 +873,7 @@
       .map(function (node) { return node.value; });
     if (!ids.length || ids.length > 32) {
       status('Choose one to 32 Scenes to revise.', true);
-      return Promise.resolve();
+      return;
     }
     // An explicit Write selection provides the operation. Conversation
     // history provides the creative brief even if this optional box is empty.
@@ -890,12 +887,13 @@
     button.disabled = true;
     var outcome = {saved:[],unchanged:[],failed:[],notAttempted:[],reportingErrors:[]};
     var current = 0, story;
-    status('Writing ' + ids.length + ' selected Scenes · saves occur after each Scene.',false,true);
+    var report = window.studioDirectorBridge.reportWriteStatus;
+    report('Writing ' + ids.length + ' selected Scenes · saves occur after each Scene.',false,true);
     function run() {
       if (current >= ids.length) return Promise.resolve(outcome);
       var id = ids[current++], position = story.sceneOrder.indexOf(id) + 1;
       var label = 'Scene ' + position + ' · ' + (story.scenes[id].title || id);
-      status('Writing ' + label + ' (' + current + '/' + ids.length + ') · Save on completion',false,true);
+      report('Writing ' + label + ' (' + current + '/' + ids.length + ') · Save on completion',false,true);
       return window.studioDirectorBridge.writeSelectedScene({
         projectId:storyId,sceneId:id,instruction:instruction,fields:fields.slice(),
         forceAuthor:true
@@ -941,10 +939,10 @@
         (outcome.notAttempted.length ? ': ' + outcome.notAttempted.join(', ') : '');
       if (outcome.reportingErrors.length) summary +=
         ' · Saved but follow-up reporting failed: ' + outcome.reportingErrors.join(', ');
-      status(summary,!!(outcome.failed.length || outcome.notAttempted.length || outcome.reportingErrors.length),true);
+      report(summary,!!(outcome.failed.length || outcome.notAttempted.length || outcome.reportingErrors.length),true);
       return outcome;
     }).catch(function (error) {
-      status('Selected Scene write could not start: ' + String(error.message || error),true);
+      report('Selected Scene write could not start: ' + String(error.message || error),true);
       throw error;
     }).finally(function () { button.disabled = false; });
   }
@@ -1540,6 +1538,7 @@
       el('director-studio-actions-menu').classList.add('hidden');
       el('director-studio-actions-toggle').setAttribute('aria-expanded','false');
       status('', false);
+      window.studioDirectorBridge.reportWriteStatus('', false);
       updateScope();
     }
   };
@@ -1655,9 +1654,11 @@
         closeMenu();
         if (tool === 'read') return openDirectAction('read');
         if (tool === 'scene' || tool === 'project') {
-          writeFormRevision++;
           return openDirectAction('write').then(function () {
             var operation = el('studio-dw-write-operation');
+            // Reopening the same Write type preserves a failed submission for retry.
+            if (writeOperationChosen && (operation.value === 'scene-write') === (tool === 'scene')) return;
+            writeFormRevision++;
             operation.value = tool === 'scene' ? 'scene-write' :
               (el('studio-dw-write-project').value ? 'project' : 'new-project');
             if (tool === 'scene') el('studio-dw-scene-mode').value = 'create';

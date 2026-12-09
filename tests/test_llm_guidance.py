@@ -37,7 +37,7 @@ def test_h3_authoring_default_has_structured_rules_and_literal_prompt_example():
     assert [node.text for node in root.findall("scene_duration/instruction")] == [
         "Scenes default to 15 seconds.",
         "Shot timestamps span the Scene's duration.",
-        "Preserve the saved duration when revising a Scene unless instructed otherwise.",
+        "Scene revisions preserve the saved duration unless instructed otherwise.",
     ]
     example = root.findtext("prompt_format/example")
     assert example.strip().startswith("--- BEGIN EXAMPLE PROMPT SHAPE ---")
@@ -48,7 +48,9 @@ def test_h3_authoring_default_has_structured_rules_and_literal_prompt_example():
         assert heading in example
     notation = "<d>[English] Spoken line.</d>"
     assert notation in reference
-    assert notation in "".join(root.find("dialogue_and_sound").itertext())
+    dialogue = root.find("dialogue_and_sound/instruction/d")
+    assert dialogue is not None and dialogue.text == "[English] Spoken line."
+    assert "<![CDATA[" not in reference
 
 
 def test_overrides_replace_named_defaults_and_reset_by_absence(monkeypatch):

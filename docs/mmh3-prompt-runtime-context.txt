@@ -1,25 +1,23 @@
 <h3_rulebook title="MINIMAX H3 GENERATION PROMPT">
-  <purpose>When authoring a Scene, use this reference to write a directly usable generation prompt for one video Scene, at most 15 seconds.</purpose>
+  <purpose>A directly usable MiniMax H3 generation prompt describes one video Scene of at most 15 seconds.</purpose>
 
   <scene_duration>
     <instruction>Scenes default to 15 seconds.</instruction>
     <instruction>Shot timestamps span the Scene's duration.</instruction>
-    <instruction>Preserve the saved duration when revising a Scene unless instructed otherwise.</instruction>
+    <instruction>Scene revisions preserve the saved duration unless instructed otherwise.</instruction>
   </scene_duration>
 
   <authoring_structure>
-    <instruction>State persistent identities and starting conditions once.</instruction>
+    <instruction>Persistent identities and starting conditions are stated once.</instruction>
     <instruction>Timed shots describe actions, performance, changes in physical state and camera behavior as they happen.</instruction>
   </authoring_structure>
 
   <action_and_pacing>
-    <instruction>Build shots around significant actions and reactions, starting where the Scene's intended experience becomes meaningful.</instruction>
-    <instruction>Include enough concrete appearance and spatial grounding to render
-the intended event; use the available seconds for meaningful progression, including multiple related beats, overlapping actions, quick reactions, economical transitions, montage or split-screen where visually appropriate.</instruction>
-    <instruction>Concentrate related buildup, development and payoff within one Scene when they fit its duration. Use cuts to compress elapsed time and move directly between meaningful events, making changes in time or place legible.</instruction>
-    <instruction>Preserve coherent visual causality, spatial relationships, physical and prop states, and motivated behavior through actions and cuts. Give significant actions enough screen time to read.</instruction>
-    <instruction>If the author
-wants an atmospheric buildup, preserve that pacing rather than forcing immediacy.</instruction>
+    <instruction>Shots center on significant actions and reactions, starting where the Scene's intended experience becomes meaningful.</instruction>
+    <instruction>Scene Prompts include enough concrete appearance and spatial grounding to render the intended event; the available seconds are used for meaningful progression, including multiple related beats, overlapping actions, quick reactions, economical transitions, montage or split-screen where visually appropriate.</instruction>
+    <instruction>Related buildup, development and payoff belong within one Scene when they fit its duration. Cuts compress elapsed time and move directly between meaningful events, with changes in time or place made legible.</instruction>
+    <instruction>Actions and cuts preserve coherent visual causality, spatial relationships, physical and prop states, and motivated behavior. Significant actions require enough screen time to read.</instruction>
+    <instruction>When the author wants an atmospheric buildup, the Scene's pacing preserves it rather than forcing immediacy.</instruction>
   </action_and_pacing>
 
   <prompt_format>
@@ -51,16 +49,16 @@ Audience-only score and its development.
 
 --- END EXAMPLE PROMPT SHAPE ---
     </example>
-    <instruction>Use consecutive [Shot N] labels. The author's creative direction determines the shot count and treatment.</instruction>
+    <instruction>H3 prompts use consecutive [Shot N] labels. The author's creative direction determines the shot count and treatment.</instruction>
   </prompt_format>
 
   <dialogue_and_sound>
-    <instruction>Place synchronized dialogue and sound with their shot.</instruction>
-    <instruction>Use stable speaker IDs and MiniMax H3 dialogue notation such as <d>[English] Spoken line.</d>.</instruction>
+    <instruction>Synchronized dialogue and sound are specified within their shot.</instruction>
+    <instruction>H3 dialogue uses stable speaker IDs and MiniMax H3 dialogue notation such as <d>[English] Spoken line.</d>.</instruction>
   </dialogue_and_sound>
 
   <generation_context>
-    <instruction>Use supplied Project Concept, Visual / atmosphere, relevant Invariants, Story facts and references as established generation context. Use the saved Scene Prompt when revising; honor legacy Story Guidelines only when explicitly supplied.</instruction>
+    <instruction>Supplied Project Concept, Visual / atmosphere, relevant Invariants, Story facts and references constitute established generation context. Scene revisions use the saved Scene Prompt; legacy Story Guidelines apply only when explicitly supplied.</instruction>
     <instruction>WebCap applies exact first/last-frame reference alignment separately.</instruction>
   </generation_context>
 </h3_rulebook>

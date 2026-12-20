@@ -1,4 +1,4 @@
-/* Standalone Studio Blocks library. No Director integration. */
+/* Standalone Studio Blocks library with explicit, visible Director insertion. */
 (function () {
   'use strict';
   var blocks = [], selectedId = null;
@@ -174,7 +174,13 @@
       if (!current) { close(); return; }
       var target = input, before = target.value.slice(0, current.start);
       var after = target.value.slice(current.end);
-      var replacement = item.text + (/\s$/.test(item.text) || /^\s/.test(after) ? '' : ' ');
+      // Studio Chat keeps the selected Block's visible identity so Director can
+      // understand and discuss it. Invariant editors still receive field text only.
+      var inserted = target === chat && item.source === 'block'
+        ? '[Studio Block · ' + item.kind.replace(' Block', '') + ': ' + item.title + ']\n' +
+          item.text + '\n[/Studio Block]'
+        : item.text;
+      var replacement = inserted + (/\s$/.test(inserted) || /^\s/.test(after) ? '' : ' ');
       target.value = before + replacement + after;
       var caret = before.length + replacement.length;
       close();

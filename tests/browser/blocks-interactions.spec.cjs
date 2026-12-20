@@ -52,8 +52,9 @@ test('Flow 8 — Block edit, copy, delete and keyboard insertion preserve author
   await input.press('ArrowDown');
   await input.press('Enter');
   await expect(picker).toBeHidden();
-  await expect(input).toHaveValue('Before '+revised+' After');
-  await expect(page.locator('#director-chat-messages')).not.toContainText('Before '+revised+' After');
+  const inserted='Before [Studio Block · Idea: '+title+']\n'+revised+'\n[/Studio Block] After';
+  await expect(input).toHaveValue(inserted);
+  await expect(page.locator('#director-chat-messages')).not.toContainText(inserted);
   expect((await observedModels(request)).calls).toHaveLength(0);
   await input.fill('Author edited '+revised);
 

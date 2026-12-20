@@ -35,7 +35,9 @@ test('Flow 8 — Studio Block is saved, restored and explicitly inserted into a 
   await composer.evaluate(node=>{const pos=node.value.indexOf(' After');node.setSelectionRange(pos,pos);node.dispatchEvent(new Event('input',{bubbles:true}));});
   await expect(page.locator('#studio-blocks-slash')).toBeVisible();
   await page.locator('#studio-blocks-slash').getByRole('option',{name:/Rainy Library Detail/}).click();
-  await expect(composer).toHaveValue('Before Amber light reflects on wet cobblestones. After');
+  const inserted='Before [Studio Block · Idea: Rainy Library Detail]\n'+
+    'Amber light reflects on wet cobblestones.\n[/Studio Block] After';
+  await expect(composer).toHaveValue(inserted);
   await expect(page.locator('#studio-blocks-slash')).toBeHidden();
   const model=page.locator('#app-header-director-model');
   await expect(model.locator('option[value="acceptance::acceptance-model"]')).toHaveCount(1);
@@ -46,6 +48,6 @@ test('Flow 8 — Studio Block is saved, restored and explicitly inserted into a 
   const calls=(await observedModels(request)).calls;
   expect(calls).toHaveLength(1);
   expect(calls[0].messages.some(item=>item.role==='user' &&
-    String(item.content).includes('Before Amber light reflects on wet cobblestones. After'))).toBeTruthy();
+    String(item.content).includes(inserted))).toBeTruthy();
   expect(browserErrors).toEqual([]);
 });

@@ -79,7 +79,7 @@ function setup(blocks,isStudio,{invariants=[]}={}) {
 }
 function tick(){return new Promise(resolve=>setImmediate(resolve));}
 
-test('type / to search, Enter inserts exact Block text and retains surrounding draft', async()=>{
+test('type / to search, Enter visibly identifies the Block and retains surrounding draft', async()=>{
   const {input,host,calls}=setup([
     {title:'Early hook',type:'idea',content:'A striking opening moment.'},
     {title:'H3 rhythm',type:'guidance',content:'Each beat has a clear physical action.'}
@@ -93,7 +93,8 @@ test('type / to search, Enter inserts exact Block text and retains surrounding d
   let stopped=false;
   input.dispatchEvent({type:'keydown',key:'Enter',preventDefault(){},stopImmediatePropagation(){stopped=true;}});
   assert.equal(stopped,true);
-  assert.equal(input.value,'Before A striking opening moment. after');
+  assert.equal(input.value,
+    'Before [Studio Block · Idea: Early hook]\nA striking opening moment.\n[/Studio Block] after');
   assert.equal(host.classList.contains('hidden'),true);
   assert.equal(input.attrs['aria-expanded'],'false');
 });

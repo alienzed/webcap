@@ -501,6 +501,13 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
         "Draw upon the supplied domain knowledge, artifact definitions and generation-model references to inform creative decisions."
     )
     artifacts = domain.find("artifact_definitions")
+    blocks = artifacts.find("studio_blocks")
+    assert blocks is not None
+    assert "globally stored, reusable author material" in blocks.findtext("definition")
+    assert [field.get("name") for field in blocks.findall("fields/field")] == [
+        "Type", "Title", "Content"]
+    assert "Help the author draft and revise Studio Blocks" in blocks.findtext("collaboration")
+    assert "remain unsaved until the author saves them through the Blocks editor" in blocks.findtext("collaboration")
     criteria = artifacts.findall("project_parameters/fields/field[@name='Concept / overview']/criteria/criterion")
     assert [node.get("name") for node in criteria] == [
         "Premise", "Appeal", "Content", "Structure", "Progression", "Pacing", "Consistency and Variation"]

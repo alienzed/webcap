@@ -4653,4 +4653,4 @@ if __name__ == "__main__":
     start_training_runner_observer()
     # Only bind to localhost for desktop/offline use.
     # Disable Flask debug mode for a production-like local runtime.
-    app.run(host="127.0.0.1", port=4200, debug=False)
+    app.run(host="127.0.0.1", port=int(os.environ.get("WEBCAP_PORT", "4200")), debug=False)

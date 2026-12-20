@@ -1,5 +1,7 @@
 'use strict';
 const {defineConfig} = require('@playwright/test');
+const acceptancePort=Number(process.env.WEBCAP_ACCEPTANCE_PORT||4200);
+const acceptanceUrl='http://127.0.0.1:'+acceptancePort;
 module.exports=defineConfig({
   testDir:'./tests/browser',
   testMatch:'*.spec.cjs',
@@ -10,7 +12,7 @@ module.exports=defineConfig({
   reporter:[['list'],['html',{open:'never',outputFolder:'test-results/studio-html'}]],
   outputDir:'test-results/studio-artifacts',
   use:{
-    baseURL:'http://127.0.0.1:4200',
+    baseURL:acceptanceUrl,
     actionTimeout:10_000,
     navigationTimeout:15_000,
     browserName:'chromium',
@@ -19,7 +21,7 @@ module.exports=defineConfig({
   },
   webServer:{
     command:'node tests/browser/serve-isolated.cjs',
-    url:'http://127.0.0.1:4200/',
+    url:acceptanceUrl+'/',
     reuseExistingServer:false,
     timeout:60_000,
   }

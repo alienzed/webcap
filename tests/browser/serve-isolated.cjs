@@ -9,6 +9,7 @@ const {spawn} = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'webcap-browser-'));
 const logFile = path.join(root, 'test-results', 'studio-backend.log');
+const acceptancePort=Number(process.env.WEBCAP_ACCEPTANCE_PORT||4200);
 let child, modelProcess, cleaning = false;
 function cleanup(code) {
   if (cleaning) return;
@@ -31,9 +32,9 @@ function portAvailableOn(port) {
     server.listen(port, '127.0.0.1', () => server.close(resolve));
   });
 }
-function portAvailable() { return portAvailableOn(4200); }
+function portAvailable() { return portAvailableOn(acceptancePort); }
 (async () => {
-  await portAvailable(); // Refuse to reuse a running WebCap process on port 4200.
+  await portAvailable(); // Refuse to reuse a running WebCap process on the acceptance port.
   const useLocalModels=process.env.WEBCAP_ACCEPTANCE_MODE==='live';
   if (!useLocalModels) await portAvailableOn(4211);
   for (const name of ['tool','docs','scripts']) {
@@ -99,7 +100,7 @@ function portAvailable() { return portAvailableOn(4200); }
   const python = process.env.WEBCAP_TEST_PYTHON ||
     (fs.existsSync(venvPython) ? venvPython : (process.platform === 'win32' ? 'python' : 'python3'));
   child=spawn(python,['-m','tool.server.app'],{
-    cwd:temp,env:{...process.env,PYTHONPATH:temp,PYTHONUNBUFFERED:'1'},
+    cwd:temp,env:{...process.env,PYTHONPATH:temp,PYTHONUNBUFFERED:'1',WEBCAP_PORT:String(acceptancePort)},
     stdio:['ignore',logs,logs]
   });
   child.once('error',error=>{

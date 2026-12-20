@@ -1,5 +1,6 @@
 'use strict';
 const {test:base,expect}=require('@playwright/test');
+const acceptanceOrigin='http://127.0.0.1:'+(process.env.WEBCAP_ACCEPTANCE_PORT||4200)+'/';
 // Keep failures self-diagnosing without changing WebCap routes or DOM.
 const test=base.extend({
   // General Studio tests control their own inference responses. The optional
@@ -34,7 +35,7 @@ const test=base.extend({
     });
     page.on('requestfailed',request=>{
       const url=request.url();
-      if(url.startsWith('http://127.0.0.1:4200/'))
+      if(url.startsWith(acceptanceOrigin))
         problems.push('NETWORK FAILED '+request.method()+' '+url+' : '+String(request.failure()?.errorText));
     });
     await use(page);

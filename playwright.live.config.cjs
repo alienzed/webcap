@@ -4,6 +4,8 @@
 // intentionally makes real inference calls. Never part of automatic CI.
 process.env.WEBCAP_ACCEPTANCE_MODE='live';
 const {defineConfig}=require('@playwright/test');
+const acceptancePort=Number(process.env.WEBCAP_ACCEPTANCE_PORT||4200);
+const acceptanceUrl='http://127.0.0.1:'+acceptancePort;
 module.exports=defineConfig({
   testDir:'./tests/live',
   testMatch:'*.spec.cjs',
@@ -14,7 +16,7 @@ module.exports=defineConfig({
   reporter:[['list'],['html',{open:'never',outputFolder:'test-results/studio-live-html'}]],
   outputDir:'test-results/studio-live-artifacts',
   use:{
-    baseURL:'http://127.0.0.1:4200',
+    baseURL:acceptanceUrl,
     browserName:'chromium',
     actionTimeout:15_000,
     navigationTimeout:20_000,
@@ -23,7 +25,7 @@ module.exports=defineConfig({
   },
   webServer:{
     command:'node tests/browser/serve-isolated.cjs',
-    url:'http://127.0.0.1:4200/',
+    url:acceptanceUrl+'/',
     reuseExistingServer:false,
     timeout:90_000,
     env:{WEBCAP_ACCEPTANCE_MODE:'live'}

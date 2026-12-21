@@ -69,6 +69,6 @@ test('ordinary Chat receives compact WebCap vocabulary without Studio authoring 
   expect(calls).toHaveLength(1);
   const system=calls[0].messages.find(item=>item.role==='system');
   expect(system?.content).toContain('<webcap_environment>');
-  expect(system?.content).toContain('<studio_block>');
+  expect(system?.content).toContain('<blocks>Studio Blocks are global reusable text');
   expect(system?.content).not.toContain('integrated_multimodal_description:');
 });

@@ -550,12 +550,15 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
     assert environment_root.tag == "webcap_environment"
     assert len(environment) < 1100
     assert len(environment.split()) <= 110
-    assert set(child.tag for child in environment_root.find("artifacts")) == {
-        "set", "project", "scene", "take", "invariant", "studio_block"}
-    assert "Idea or Guidance" in environment_root.findtext("artifacts/studio_block")
-    assert "Help draft or revise it" in environment_root.findtext("artifacts/studio_block")
-    assert "reveal no saved contents" in environment_root.findtext("grounding")
-    assert "Drafts are unsaved" in environment_root.findtext("authority")
+    assert [child.tag for child in environment_root] == [
+        "identity", "ownership", "blocks", "grounding"]
+    assert "local-first, file-based" in environment_root.findtext("identity")
+    assert "Prep owns source Sets" in environment_root.findtext("ownership")
+    assert "Projects composed of Scenes and generated Takes" in environment_root.findtext("ownership")
+    assert "Idea or Guidance" in environment_root.findtext("blocks")
+    assert "Chat may draft them" in environment_root.findtext("blocks")
+    assert "grants no data access" in environment_root.findtext("grounding")
+    assert "Treat drafts as unsaved" in environment_root.findtext("grounding")
     payload = chat_guidance()
     assert payload["system"].startswith("<generation_model_reference>")
     assert payload["system"].endswith(environment)

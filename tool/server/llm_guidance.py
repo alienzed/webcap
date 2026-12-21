@@ -14,17 +14,10 @@ from .studio_guidance_defaults import (
 DOCS_ROOT = Path(__file__).resolve().parents[2] / "docs"
 
 WEBCAP_ENVIRONMENT_CONTEXT = """<webcap_environment>
-  <purpose>WebCap is a local-first media curation, dataset-prep and AI-video app.</purpose>
-  <artifacts>
-    <set>Folder-backed source media, captions, metadata and training preparation.</set>
-    <project>Saved Studio creative direction and ordered Scenes.</project>
-    <scene>Independently generated clip: title, duration and prompt.</scene>
-    <take>Derived generated result for a Scene.</take>
-    <invariant>Recurring subject, location or world detail kept consistent across Scenes.</invariant>
-    <studio_block>Global reusable author text: Idea or Guidance, title and content. Help draft or revise it when asked.</studio_block>
-  </artifacts>
-  <grounding>Definitions reveal no saved contents. Use only material explicitly supplied by message, Read, insertion, attachment or operation.</grounding>
-  <authority>Drafts are unsaved. Only explicit WebCap save receipts establish mutations.</authority>
+  <identity>WebCap is a local-first, file-based workspace for preparing source media and datasets, training/evaluating LoRAs, generating derived media, and authoring video projects.</identity>
+  <ownership>Prep owns source Sets; Generate owns standalone derived media; Training owns captured runs; Evaluation owns comparison results; Studio owns Projects composed of Scenes and generated Takes.</ownership>
+  <blocks>Studio Blocks are global reusable text labeled Idea or Guidance. Chat may draft them; their saved content is known only when explicitly supplied.</blocks>
+  <grounding>Vocabulary or navigation grants no data access. Use only supplied material. Treat drafts as unsaved and supplied authoritative state or operation results as evidence of changes.</grounding>
 </webcap_environment>"""
 
 

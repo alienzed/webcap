@@ -60,7 +60,7 @@ function setup(blocks,isStudio,{invariants=[]}={}) {
     }
   };
   const window={
-    studioDirectorBridge:{isStudioMode:isStudio},
+    studioDirectorBridge:{isStudioMode:isStudio,canInsertBlocks:()=>true},
     getStoryboardSlashInvariants:()=>invariants,
     addEventListener(){},
     innerWidth:1440,innerHeight:900
@@ -98,12 +98,17 @@ test('type / to search, Enter visibly identifies the Block and retains surroundi
   assert.equal(host.classList.contains('hidden'),true);
   assert.equal(input.attrs['aria-expanded'],'false');
 });
-test('slash never fetches Blocks in ordinary Chat mode',async()=>{
-  const {input,calls}=setup([{title:'A',type:'idea',content:'Words'}],()=>false);
+test('ordinary Chat slash inserts Blocks without exposing Project Invariants',async()=>{
+  const {input,host,calls}=setup([{title:'A',type:'idea',content:'Words'}],()=>false,
+    {invariants:[{title:'Private Project Fact',kind:'Project',text:'Not available here.'}]});
   input.value='/a';input.setSelectionRange(2,2);
   input.dispatchEvent({type:'input'});
   await tick();
-  assert.deepEqual(calls,[]);
+  assert.deepEqual(calls,['load']);
+  assert.equal(host.children.length,1);
+  assert.equal(host.children[0].children[0].textContent,'A');
+  input.dispatchEvent({type:'keydown',key:'Enter',preventDefault(){},stopImmediatePropagation(){}});
+  assert.equal(input.value,'[Studio Block · Idea: A]\nWords\n[/Studio Block] ');
 });
 
 

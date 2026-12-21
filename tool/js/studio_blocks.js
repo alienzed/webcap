@@ -109,7 +109,10 @@
       return !!element && element.matches('[data-story-invariant-text]');
     }
     function isSupported(element) {
-      return element === chat ? window.studioDirectorBridge.isStudioMode() : isInvariant(element);
+      return element === chat ? window.studioDirectorBridge.canInsertBlocks() : isInvariant(element);
+    }
+    function chatReferences() {
+      return window.studioDirectorBridge.isStudioMode() ? invariants() : [];
     }
     function close() {
       requestId++;
@@ -148,7 +151,8 @@
         var note = document.createElement('p');
         note.className = 'studio-blocks-slash-empty';
         note.textContent = loading ? 'Loading Blocks…' : error ||
-          (isInvariant(input) ? 'No matching Blocks.' : 'No matching Blocks or Invariants.');
+          (isInvariant(input) || !window.studioDirectorBridge.isStudioMode()
+            ? 'No matching Blocks.' : 'No matching Blocks or Invariants.');
         host.appendChild(note);
         return;
       }
@@ -204,13 +208,13 @@
       if (!switched) {
         // Project Invariants are read from the live editor, not an old saved copy.
         if (host === chatHost) available = available.filter(function (item) { return item.source !== 'invariant'; })
-          .concat(invariants());
+          .concat(chatReferences());
         render();
         return;
       }
       target.setAttribute('aria-controls', host.id);
       loading = true;
-      available = host === chatHost ? invariants() : [];
+      available = host === chatHost ? chatReferences() : [];
       render();
       var id = ++requestId;
       api('').then(function (result) {
@@ -218,7 +222,7 @@
         available = (result.blocks || []).map(function (block) {
           return {source:'block', title:block.title, kind:block.type === 'guidance' ? 'Guidance Block' : 'Idea Block',
             text:block.content};
-        }).concat(host === chatHost ? invariants() : []);
+        }).concat(host === chatHost ? chatReferences() : []);
         loading = false;
         render();
       }).catch(function (failure) {

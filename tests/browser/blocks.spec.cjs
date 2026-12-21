@@ -51,3 +51,24 @@ test('Flow 8 — Studio Block is saved, restored and explicitly inserted into a 
     String(item.content).includes(inserted))).toBeTruthy();
   expect(browserErrors).toEqual([]);
 });
+
+test('ordinary Chat receives compact WebCap vocabulary without Studio authoring context',async({page,request})=>{
+  await resetModel(request);
+  await page.goto('/');
+  await page.locator('#director-chat-rail-btn').click();
+  const chat=page.locator('[data-assistant-mode="chat"]');
+  if(await chat.isVisible()) await chat.click();
+  const model=page.locator('#app-header-director-model');
+  await expect(model.locator('option[value="acceptance::acceptance-model"]')).toHaveCount(1);
+  await model.selectOption('acceptance::acceptance-model');
+  await queueModel(request,'A Studio Block is reusable author text.');
+  await page.locator('#director-chat-input').fill('What is a Studio Block?');
+  await page.locator('#director-chat-send').click();
+  await expect(page.locator('#director-chat-messages')).toContainText('A Studio Block is reusable author text.');
+  const calls=(await observedModels(request)).calls;
+  expect(calls).toHaveLength(1);
+  const system=calls[0].messages.find(item=>item.role==='system');
+  expect(system?.content).toContain('<webcap_environment>');
+  expect(system?.content).toContain('<studio_block>');
+  expect(system?.content).not.toContain('integrated_multimodal_description:');
+});

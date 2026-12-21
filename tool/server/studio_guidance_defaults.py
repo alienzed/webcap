@@ -83,16 +83,6 @@ _SCENE_DEFINITION = """  <scene_definition>
     </fields>
   </scene_definition>"""
 
-_STUDIO_BLOCKS_DEFINITION = """  <studio_blocks>
-    <definition>Studio Blocks are globally stored, reusable author material. An Idea Block contains reusable creative material; a Guidance Block contains reusable creative direction.</definition>
-    <fields>
-      <field name="Type">Idea or Guidance.</field>
-      <field name="Title">A concise name for finding and reusing the Block.</field>
-      <field name="Content">The complete reusable material or direction.</field>
-    </fields>
-    <collaboration>Help the author draft and revise Studio Blocks with a type, title and complete content when asked. A Block supplied in the conversation is author-provided material. Block drafts remain unsaved until the author saves them through the Blocks editor.</collaboration>
-  </studio_blocks>"""
-
 _DOMAIN_KNOWLEDGE = f"""  <domain_knowledge>
     <scope>Apply the shared domain knowledge, quality criteria and supplied generation-model references according to the current operation.</scope>
 {_DIRECTORIAL_JUDGMENT}
@@ -105,7 +95,6 @@ _ARTIFACT_DEFINITIONS = f"""    <artifact_definitions>
       <purpose>Reference definitions describing the purpose, contents and quality criteria of WebCap's creative artifacts.</purpose>
 {_PROJECT_PARAMETERS}
 {_SCENE_DEFINITION}
-{_STUDIO_BLOCKS_DEFINITION}
     </artifact_definitions>"""
 
 _CHAT = f"""<director_guidance>

@@ -19,7 +19,7 @@ ACTIONS = (
 )
 
 from .studio_guidance_defaults import PROFILES, _PROFILE_IDS
-from .llm_guidance import text_for as llm_guidance_text
+from .llm_guidance import environment_context as webcap_environment_context, text_for as llm_guidance_text
 
 
 def chat_response_schema():
@@ -59,7 +59,8 @@ def chat_guidance(target_model="minimax_h3"):
                        + llm_guidance_text("h3.toolkit").strip() + "\n\n"
                        + _h3_prompt_contract(target_model).strip()
                        + "\n</generation_model_reference>")
-    system = model_reference + "\n\n" + llm_guidance_text("studio.chat").strip()
+    system = (model_reference + "\n\n" + llm_guidance_text("studio.chat").strip() +
+              "\n\n" + webcap_environment_context())
     return {"targetModel": target_model, "system": system, "promptContract": ""}
 
 

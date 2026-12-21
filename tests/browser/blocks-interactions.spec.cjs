@@ -31,8 +31,8 @@ test('Flow 8 — Block edit, copy, delete and keyboard insertion preserve author
   await page.locator('#studio-blocks-close').click();
 
   await page.locator('#director-chat-rail-btn').click();
-  const studio=page.locator('[data-assistant-mode="storyboard"]');
-  if(await studio.isVisible()) await studio.click();
+  const chat=page.locator('[data-assistant-mode="chat"]');
+  if(await chat.isVisible()) await chat.click();
   const input=page.locator('#director-chat-input');
   await expect(input).toBeVisible();
   await input.fill('Before /Keyboard After');

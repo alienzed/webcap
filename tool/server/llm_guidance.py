@@ -13,6 +13,25 @@ from .studio_guidance_defaults import (
 
 DOCS_ROOT = Path(__file__).resolve().parents[2] / "docs"
 
+WEBCAP_ENVIRONMENT_CONTEXT = """<webcap_environment>
+  <purpose>WebCap is a local-first media curation, dataset-prep and AI-video app.</purpose>
+  <artifacts>
+    <set>Folder-backed source media, captions, metadata and training preparation.</set>
+    <project>Saved Studio creative direction and ordered Scenes.</project>
+    <scene>Independently generated clip: title, duration and prompt.</scene>
+    <take>Derived generated result for a Scene.</take>
+    <invariant>Recurring subject, location or world detail kept consistent across Scenes.</invariant>
+    <studio_block>Global reusable author text: Idea or Guidance, title and content. Help draft or revise it when asked.</studio_block>
+  </artifacts>
+  <grounding>Definitions reveal no saved contents. Use only material explicitly supplied by message, Read, insertion, attachment or operation.</grounding>
+  <authority>Drafts are unsaved. Only explicit WebCap save receipts establish mutations.</authority>
+</webcap_environment>"""
+
+
+def environment_context():
+    """Return concise app-owned vocabulary and grounding shared by persistent chats."""
+    return WEBCAP_ENVIRONMENT_CONTEXT
+
 H3_TOOLKIT = "H3 | CREATIVE MEDIUM KNOWLEDGE\nMiniMax H3 generates independent audiovisual clips of up to 15 seconds. Scenes need strong visual substance. Composition, layered activity, expressive performance, intricate movement, sustained atmosphere, rhythmic juxtaposition and timed views can all provide it. The available window is used generously, with density tailored to each concept.\nAvailable visual structures include a continuous fixed or moving shot, a few complementary shots, rapid 1–2-second montage, dialogue-led coverage and reactions, visually rich tableaux, and images cut to sound or music. These techniques can combine; pacing, editing and camera treatment serve the author's purpose.\nH3 generates synchronized audio alongside the image. Whenever dialogue is included, its specification must include the exact spoken words, speakers, language, vocal identity, vocal delivery and timing. Purposeful effects, ambience, music and silence are elements of the audiovisual design.\nAuthored generation prompts communicate consequential visible details unambiguously: what and who appears, how they look and relate, essential starting states, significant changes, framing and timing. They establish continuity where an unintended variation would distort the result. Specificity makes a rich idea producible; the detailed H3 prompt structure and notation describe the form of actual generation prompts."
 
 SPECIALIST_DEFAULTS = {

@@ -501,13 +501,6 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
         "Draw upon the supplied domain knowledge, artifact definitions and generation-model references to inform creative decisions."
     )
     artifacts = domain.find("artifact_definitions")
-    blocks = artifacts.find("studio_blocks")
-    assert blocks is not None
-    assert "globally stored, reusable author material" in blocks.findtext("definition")
-    assert [field.get("name") for field in blocks.findall("fields/field")] == [
-        "Type", "Title", "Content"]
-    assert "Help the author draft and revise Studio Blocks" in blocks.findtext("collaboration")
-    assert "remain unsaved until the author saves them through the Blocks editor" in blocks.findtext("collaboration")
     criteria = artifacts.findall("project_parameters/fields/field[@name='Concept / overview']/criteria/criterion")
     assert [node.get("name") for node in criteria] == [
         "Premise", "Appeal", "Content", "Structure", "Progression", "Pacing", "Consistency and Variation"]
@@ -551,9 +544,22 @@ def test_chat_keeps_domain_contracts_and_scopes_creative_criteria_to_overview(mo
                  "project_parameters/fields/field[@name='Invariants']"):
         assert ET.tostring(artifacts.find(path)).strip() == ET.tostring(frozen.find(path)).strip()
     reference = llm_guidance_text("h3.authoring")
+    from tool.server.llm_guidance import environment_context
+    environment = environment_context()
+    environment_root = ET.fromstring(environment)
+    assert environment_root.tag == "webcap_environment"
+    assert len(environment) < 1100
+    assert len(environment.split()) <= 110
+    assert set(child.tag for child in environment_root.find("artifacts")) == {
+        "set", "project", "scene", "take", "invariant", "studio_block"}
+    assert "Idea or Guidance" in environment_root.findtext("artifacts/studio_block")
+    assert "Help draft or revise it" in environment_root.findtext("artifacts/studio_block")
+    assert "reveal no saved contents" in environment_root.findtext("grounding")
+    assert "Drafts are unsaved" in environment_root.findtext("authority")
     payload = chat_guidance()
     assert payload["system"].startswith("<generation_model_reference>")
-    assert payload["system"].endswith("</generation_model_reference>\n\n" + role.strip())
+    assert payload["system"].endswith(environment)
+    assert "</generation_model_reference>\n\n" + role.strip() + "\n\n" in payload["system"]
     assert payload["system"].count(llm_guidance_text("h3.toolkit").strip()) == 1
     assert payload["system"].count(reference) == 1
     assert payload["promptContract"] == ""
@@ -578,13 +584,36 @@ def test_chat_guidance_is_independent_of_existing_write_selection(monkeypatch):
         assert system.startswith("<generation_model_reference>")
         assert ("Custom toolkit.\n\nCustom Rulebook."
                 "\n\nUSER'S H3 PRODUCTION PLAYBOOK (empirical methods):\nWrite playbook.") in system
-        assert system.endswith("</generation_model_reference>\n\nCustom Chat.")
+        from tool.server.llm_guidance import environment_context
+        assert system.endswith("</generation_model_reference>\n\nCustom Chat.\n\n" + environment_context())
         assert response.json["promptContract"] == ""
     project = client.get("/fs/studio/director/guidance?profile=classic&includePromptContract=0").json
     scene = client.get("/fs/studio/director/guidance?profile=classic&includePromptContract=1").json
     assert project["system"] == scene["system"] == "Custom Classic.\n\nCustom toolkit."
     assert project["promptContract"] == ""
     assert scene["promptContract"] == "Custom Rulebook.\n\nUSER'S H3 PRODUCTION PLAYBOOK (empirical methods):\nWrite playbook."
+
+
+def test_freeform_chat_receives_only_compact_webcap_environment(monkeypatch):
+    from tool.server import app as server
+    from tool.server.llm_guidance import environment_context
+    captured = {}
+
+    def enqueue(client, model, contract, context, label):
+        captured.update(contract)
+        return {"jobId": "general-chat-context", "status": "queued"}
+
+    monkeypatch.setattr(server, "enqueue_llm", enqueue)
+    response = server.app.test_client().post("/fs/director/chat", json={
+        "model": "test", "operation": "freeform_chat",
+        "messages": [{"role": "user", "content": "What is a Studio Block?"}],
+    })
+    assert response.status_code == 202
+    assert captured["operation"] == "freeform_chat"
+    assert captured["messages"] == [
+        {"role": "system", "content": environment_context()},
+        {"role": "user", "content": "What is a Studio Block?"},
+    ]
 
 
 @pytest.mark.parametrize("operation", ["studio_chat", "studio_project_draft", "studio_brief_draft", "studio_scene_field_draft", "studio_scenes_draft", "freeform_chat", "studio_action_advisor"])

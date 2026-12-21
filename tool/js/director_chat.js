@@ -4568,6 +4568,9 @@
         !state.pending && !state.attachmentPending;
     },
     isStudioMode: function () {return state.open && state.activeMode === 'storyboard';},
+    canInsertBlocks: function () {
+      return state.open && (state.activeMode === 'chat' || state.activeMode === 'storyboard');
+    },
     isReady: function () { return !this.readinessMessage(); },
     // A model is selected automatically when discovery returns available models.
     // Being closed, loading conversation state, or busy is not a missing model.

@@ -178,7 +178,7 @@
       if (!current) { close(); return; }
       var target = input, before = target.value.slice(0, current.start);
       var after = target.value.slice(current.end);
-      // Studio Chat keeps the selected Block's visible identity so Director can
+      // Chat keeps the selected Block's visible identity so the assistant can
       // understand and discuss it. Invariant editors still receive field text only.
       var inserted = target === chat && item.source === 'block'
         ? '[Studio Block · ' + item.kind.replace(' Block', '') + ': ' + item.title + ']\n' +

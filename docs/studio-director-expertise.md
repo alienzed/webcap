@@ -36,7 +36,7 @@
 | `app_config.config.generation_model_guidance.minimax_h3` | User-editable H3 Playbook | Distinct from the canonical template; not a replacement for field ownership or verified model capabilities. `studio_director.py:guidance` |
 | Explicit Read / reviewed Apply receipt | Actual selected Project/Scene values and authoritative saved outcomes | No silent re-read of whole Project. `studio_director_workbench.js:readSend`, `director_chat.js:studioDirectorBridge`, `tests/studio_director_workshop.test.cjs` |
 | Readiness response | Advisory `checks`, `readHints`, `writeHint`, optional `writeFields`, `sceneId`, optional single `capture` | Not an executor; stale assessments are marked outdated. `studio_director_workbench.js:updateReadiness`, `tests/studio_director_readiness.test.cjs` |
-| Shared WebCap environment | Compact definitions for Sets, Projects, Scenes, Takes, Invariants and Studio Blocks, supplied to ordinary Chat and Studio conversation | Product vocabulary does not grant access to saved contents or mutation authority. `tool/server/llm_guidance.py`, `tests/test_studio_director.py` |
+| Shared WebCap environment | Compact product identity, workspace ownership, Studio Blocks and grounding, supplied to ordinary Chat and Studio conversation | Product vocabulary does not grant access to saved contents or mutation authority. `tool/server/llm_guidance.py`, `tests/test_studio_director.py` |
 | Studio Blocks | User-authored Block text explicitly inserted through `/` in either persistent Chat mode | Chat can help draft or revise Blocks but cannot inspect or mutate the saved library. `docs/studio-blocks.md`, `tool/js/studio_blocks.js` |
 
 ## Expertise / workflow matrix

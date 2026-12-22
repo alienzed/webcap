@@ -20,6 +20,7 @@ from .execution_queue import (
     update_job as execution_update_job,
 )
 from .inference_models import get_inference_model
+from .h3_sampling import is_acceleration_lora
 from .storyboard_store import (
     add_take_upload,
     load_story,
@@ -72,6 +73,7 @@ def generation_capabilities():
         name
         for name in available
         if str(name).replace("\\", "/").casefold() not in base_keys
+        and not is_acceleration_lora(name)
     ]
     selectable.sort(key=lambda value: value.casefold())
     return {"available": True, "error": "", "loras": selectable, "baseLoras": base_loras}

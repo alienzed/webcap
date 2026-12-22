@@ -9,6 +9,7 @@ import time
 from . import inference_runtime
 from .generate_store import persist_result, resolve_reference_path
 from .inference_models import get_inference_model, public_models
+from .h3_sampling import is_acceleration_lora
 
 _logger = logging.getLogger(__name__)
 
@@ -30,6 +31,7 @@ def _public_model(model):
     selectable = [
         value for value in available_loras
         if _portable_name(value).casefold() not in base_keys
+        and not (model.PROFILE_ID == "minimax_h3" and is_acceleration_lora(value))
     ]
     selectable = [_portable_name(value) for value in selectable]
     base_loras = [_portable_name(value) for value in base_loras]

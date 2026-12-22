@@ -71,11 +71,11 @@
   },
   "124": {
     "inputs": {
-      "scheduler": "beta",
-      "steps": 8,
+      "scheduler": "simple",
+      "steps": 4,
       "denoise": 1,
       "model": [
-        "138",
+        "163",
         0
       ]
     },
@@ -115,7 +115,7 @@
   "126": {
     "inputs": {
       "model": [
-        "138",
+        "163",
         0
       ],
       "conditioning": [
@@ -273,7 +273,7 @@
   },
   "148": {
     "inputs": {
-      "lora_name": "mh3\\minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
+      "lora_name": "mh3\\minimax_h3_pdmd_4nfe_comfyui_v6.safetensors",
       "strength_model": 1,
       "strength_clip": 1,
       "model": [
@@ -315,6 +315,27 @@
     "class_type": "VHS_PruneOutputs",
     "_meta": {
       "title": "Prune Outputs"
+    }
+  },
+  "163": {
+    "inputs": {
+      "model": [
+        "138",
+        0
+      ],
+      "selection": "spark-attn",
+      "selection.keep_percent": 20.0,
+      "start_percent": 0.0,
+      "end_percent": 1.0,
+      "dense_blocks": "",
+      "min_tokens": 12288,
+      "extra_tokens": 0,
+      "sink_conditioning": "exact_kv_and_rows",
+      "verbose": true
+    },
+    "class_type": "BlockSparseAttention",
+    "_meta": {
+      "title": "Model Sparse Attention (Spark)"
     }
   }
 }

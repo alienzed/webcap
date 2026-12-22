@@ -3193,6 +3193,7 @@ def execute_inference(job_id, request, context):
             sampling = submitted_sampling(
                 workflow, settings["samplingMode"],
                 allow_legacy_test_clip=older_frozen_template,
+                allow_legacy_turbo=older_frozen_template,
             )
             if not sampling["conditioningUsesLoraClip"]:
                 _logger.warning(

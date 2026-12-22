@@ -8,7 +8,7 @@ from tool.server.test_models import h3 as test_h3
 
 
 @pytest.mark.parametrize("mode,steps,turbo,sampler,scheduler", [
-    ("turbo", 8, 1.0, "euler", "beta"),
+    ("turbo", 4, 1.0, "euler", "simple"),
     ("quality", 20, None, "res_multistep", "simple"),
 ])
 def test_inference_sampling_workflow_is_explicit(mode, steps, turbo, sampler, scheduler):
@@ -35,7 +35,7 @@ def test_inference_sampling_workflow_is_explicit(mode, steps, turbo, sampler, sc
 
 
 @pytest.mark.parametrize("mode,steps,turbo_on,sampler,scheduler", [
-    ("turbo", 8, True, "euler", "beta"),
+    ("turbo", 4, True, "euler", "simple"),
     ("quality", 20, False, "res_multistep", "simple"),
 ])
 def test_test_sampling_workflow_keeps_candidate_separate(mode, steps, turbo_on, sampler, scheduler):
@@ -93,7 +93,7 @@ def test_legacy_aliases_normalize_without_a_third_execution_mode(raw, expected):
 
 
 @pytest.mark.parametrize("mode,steps,has_turbo", [
-    ("turbo", 8, True), ("quality", 20, False),
+    ("turbo", 4, True), ("quality", 20, False),
 ])
 def test_actual_generate_graph_contains_correct_turbo(mode, steps, has_turbo):
     model = get_inference_model("minimax_h3")
@@ -106,8 +106,15 @@ def test_actual_generate_graph_contains_correct_turbo(mode, steps, has_turbo):
     evidence = submitted_sampling(graph, mode)
     assert evidence["steps"] == steps
     assert ("161" in graph) is (mode == "turbo")
+    assert ("163" in graph) is (mode == "turbo")
+    if mode == "turbo":
+        assert graph["163"]["inputs"]["model"] == ["138", 0]
+        assert graph["163"]["inputs"]["selection"] == "spark-attn"
+        assert graph["163"]["inputs"]["selection.keep_percent"] == 20.0
+        assert graph["163"]["inputs"]["sink_conditioning"] == "exact_kv_and_rows"
+        assert graph["124"]["inputs"]["model"] == graph["126"]["inputs"]["model"] == ["163", 0]
     assert evidence["sampler"] == ("euler" if mode == "turbo" else "res_multistep")
-    assert evidence["scheduler"] == ("beta" if mode == "turbo" else "simple")
+    assert evidence["scheduler"] == "simple"
     assert evidence["turboEnabled"] is has_turbo
     assert evidence["conditioningUsesLoraClip"] is True
     assert evidence["turboStrength"] == (1.0 if has_turbo else None)
@@ -117,7 +124,7 @@ def test_actual_generate_graph_contains_correct_turbo(mode, steps, has_turbo):
 
 
 @pytest.mark.parametrize("mode,steps,has_turbo", [
-    ("turbo", 8, True), ("quality", 20, False),
+    ("turbo", 4, True), ("quality", 20, False),
 ])
 def test_actual_test_graph_contains_candidate_separate_from_turbo(mode, steps, has_turbo):
     model = get_test_model("minimax_h3")
@@ -130,8 +137,15 @@ def test_actual_test_graph_contains_candidate_separate_from_turbo(mode, steps, h
     evidence = submitted_sampling(graph, mode)
     assert evidence["steps"] == steps
     assert ("161" in graph) is (mode == "turbo")
+    assert ("163" in graph) is (mode == "turbo")
+    if mode == "turbo":
+        assert graph["163"]["inputs"]["model"] == ["138", 0]
+        assert graph["163"]["inputs"]["selection"] == "spark-attn"
+        assert graph["163"]["inputs"]["selection.keep_percent"] == 20.0
+        assert graph["163"]["inputs"]["sink_conditioning"] == "exact_kv_and_rows"
+        assert graph["124"]["inputs"]["model"] == graph["126"]["inputs"]["model"] == ["163", 0]
     assert evidence["sampler"] == ("euler" if mode == "turbo" else "res_multistep")
-    assert evidence["scheduler"] == ("beta" if mode == "turbo" else "simple")
+    assert evidence["scheduler"] == "simple"
     assert evidence["turboEnabled"] is has_turbo
     assert evidence["conditioningUsesLoraClip"] is True
     assert evidence["turboStrength"] == (1.0 if has_turbo else None)
@@ -156,7 +170,7 @@ def test_submitted_graph_rejects_wrong_strength_double_turbo_and_steps():
         submitted_sampling(doubled, "turbo")
     wrong_steps = copy.deepcopy(template)
     wrong_steps["124"]["inputs"]["steps"] = 20
-    with pytest.raises(ValueError, match="requires 8 steps"):
+    with pytest.raises(ValueError, match="requires 4 steps"):
         submitted_sampling(wrong_steps, "turbo")
     disconnected = copy.deepcopy(template)
     disconnected["138"]["inputs"]["model"] = ["161", 0]
@@ -171,7 +185,7 @@ def test_submitted_graph_rejects_wrong_strength_double_turbo_and_steps():
 
 
 @pytest.mark.parametrize("mode,wrong_sampler,wrong_scheduler", [
-    ("turbo", "res_multistep", "simple"),
+    ("turbo", "res_multistep", "beta"),
     ("quality", "euler", "beta"),
 ])
 def test_submitted_graph_rejects_wrong_sampler_and_scheduler(mode, wrong_sampler, wrong_scheduler):
@@ -210,3 +224,42 @@ def test_submitted_graph_rejects_conditioning_bypass_and_preserves_verified_lega
     wrong["126"]["inputs"]["model"] = ["161", 0]
     with pytest.raises(ValueError, match="guider"):
         submitted_sampling(wrong, "turbo")
+
+def test_turbo_rejects_spark_bypass_and_wrong_method():
+    import copy
+    turbo = get_inference_model("minimax_h3").load_template("turbo")
+    bypass = copy.deepcopy(turbo)
+    bypass["124"]["inputs"]["model"] = ["138", 0]
+    with pytest.raises(ValueError, match="scheduler"):
+        submitted_sampling(bypass, "turbo")
+    bad = copy.deepcopy(turbo)
+    bad["163"]["inputs"]["selection"] = "vsa"
+    with pytest.raises(ValueError, match="requires Spark Attention"):
+        submitted_sampling(bad, "turbo")
+    bad = copy.deepcopy(turbo)
+    bad["163"]["inputs"]["model"] = ["148", 0]
+    with pytest.raises(ValueError, match="requires Spark Attention"):
+        submitted_sampling(bad, "turbo")
+
+
+def test_verified_frozen_legacy_test_preserves_original_sampling():
+    import json
+    model = get_test_model("minimax_h3")
+    legacy_template = json.loads(
+        model.TEMPLATE_PATH.with_name("minimax_h3_test_api.json").read_text(encoding="utf-8")
+    )
+    legacy = test_h3.build_workflow(
+        legacy_template, "A prompt", "candidate.safetensors",
+        settings={"aspectRatio": "4:3 (Standard)", "megapixels": 0.2,
+                  "duration": 6, "seed": 123, "samplingMode": "turbo"},
+        strength_model=0.8,
+    )
+    with pytest.raises(ValueError, match="scheduler"):
+        submitted_sampling(legacy, "turbo", allow_legacy_test_clip=True)
+    evidence = submitted_sampling(
+        legacy, "turbo", allow_legacy_test_clip=True, allow_legacy_turbo=True,
+    )
+    assert evidence["steps"] == 8
+    assert evidence["scheduler"] == "beta"
+    assert evidence["turboStrength"] == 1.0
+    assert not evidence["conditioningUsesLoraClip"]

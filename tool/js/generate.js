@@ -1411,7 +1411,7 @@ function sweepLoras(model, folder) {
       } else {
         var mode = String(settings.samplingMode || 'current');
         summary.push(mode === 'quality' || mode === 'no_turbo' ? 'Quality · 20 steps · no Turbo'
-          : (mode === 'current' ? 'Legacy · 8 steps · Turbo 0.9' : 'Turbo · 8 steps · Turbo 1.0'));
+          : (mode === 'current' ? 'Legacy · 8 steps · Turbo 0.9' : 'Turbo'));
       }
     }
     if (result && result.seed !== undefined && result.seed !== null) summary.push('Seed ' + result.seed);

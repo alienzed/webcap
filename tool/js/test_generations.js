@@ -3498,7 +3498,7 @@
         ? (submitted.mode === 'quality' ? 'Quality · ' + submitted.steps + ' steps · no Turbo'
           : 'Turbo · ' + submitted.steps + ' steps · Turbo ' + submitted.turboStrength)
         : (samplingMode === 'no_turbo' || samplingMode === 'quality'
-          ? 'Quality · 20 steps · no Turbo' : 'Turbo · 8 steps · Turbo 1.0'));
+          ? 'Quality · 20 steps · no Turbo' : 'Turbo'));
     }
     if (strength != null) metrics.push('Strength ' + strength);
     var elapsed = result && result.elapsedMs != null ? formatCandidateElapsed(result.elapsedMs) : '';
@@ -5407,7 +5407,7 @@
     if (modelId === 'minimax_h3') {
       var mode = String(settings.samplingMode || 'turbo');
       parts.push(mode === 'quality' || mode === 'no_turbo' ? 'Quality · 20 steps · no Turbo'
-        : 'Turbo · 8 steps · Turbo 1.0');
+        : 'Turbo');
     }
     if (settings.dimensions) parts.push(String(settings.dimensions).trim());
     if (settings.seed !== undefined && settings.seed !== null && settings.seed !== '') parts.push('Seed ' + String(settings.seed));

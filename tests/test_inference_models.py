@@ -110,8 +110,8 @@ def test_h3_shared_inference_model_uses_dedicated_workflow_with_standalone_turbo
     turbo = workflow["148"]["inputs"]
     power = workflow["138"]["inputs"]
 
-    assert workflow["124"]["inputs"]["steps"] == 8
-    assert turbo["lora_name"] == "mh3\\minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors"
+    assert workflow["124"]["inputs"]["steps"] == 4
+    assert turbo["lora_name"] == "mh3\\minimax_h3_pdmd_4nfe_comfyui_v6.safetensors"
     assert turbo["strength_model"] == 1.0
     assert turbo["strength_clip"] == 1
     assert turbo["model"] == ["161", 0]

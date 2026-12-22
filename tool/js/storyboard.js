@@ -3941,7 +3941,7 @@
       facts.splice(2, 0, 'Sampling: ' + (
         sampling.mode === 'quality'
           ? 'Quality · ' + sampling.steps + ' steps · no Turbo'
-          : 'Turbo · ' + sampling.steps + ' steps · Turbo ' + sampling.turboStrength
+          : (sampling.mode === 'lightx2v' ? 'LightX2V' : (sampling.steps === 4 ? 'PDMD' : 'Turbo')) + ' · ' + sampling.steps + ' steps · LoRA ' + sampling.turboStrength
       ));
     } else if (take.samplingMode) {
       facts.splice(2, 0, 'Sampling mode (legacy): ' + String(take.samplingMode));
@@ -4187,10 +4187,10 @@
 
       var sceneMode = normalizeStoryboardSamplingMode(scene.samplingMode);
       var loraStatusTitle = storyState.generationCapabilities.available
-        ? (sceneMode === 'quality' ? '20 steps; Turbo LoRA disabled.' : ('4 steps; PDMD LoRA: ' + baseLoras.join(', ')))
+        ? (sceneMode === 'quality' ? '20 steps; Turbo LoRA disabled.' : (sceneMode === 'lightx2v' ? '8 steps; LightX2V v1.2 at strength 1.0.' : '4 steps; PDMD LoRA: ' + baseLoras.join(', ')))
         : (storyState.generationCapabilities.error || 'ComfyUI LoRAs unavailable.');
       var loraStatusText = storyState.generationCapabilities.available
-        ? (sceneMode === 'quality' ? 'Quality · 20 steps · no Turbo' : 'Turbo · 4 steps · PDMD 1.0')
+        ? (sceneMode === 'quality' ? 'Quality · 20 steps · no Turbo' : (sceneMode === 'lightx2v' ? 'LightX2V · 8 steps' : 'PDMD · 4 steps'))
         : (storyState.generationCapabilities.error || 'ComfyUI LoRAs unavailable.');
       var referencesHtml = sceneReferences.map(function (reference) {
         if (!reference || !reference.role) return '';
@@ -4276,8 +4276,9 @@
                 '</select></label>' +
                 '<label class="storyboard-field" title="Leave blank to inherit the Story megapixel target."><span>Megapixels</span><input type="number" min="0.1" step="0.1" data-scene-field="megapixels" value="' + escapeHtml(sceneMegapixels) + '" placeholder="Inherit · ' + escapeHtml(inheritedMegapixels) + '"></label>' +
                 '<label class="storyboard-field" title="H3 sampling workflow used for this Scene."><span>Sampling mode</span><select data-scene-field="samplingMode">' +
-                  '<option value="turbo"' + (sceneMode === 'turbo' ? ' selected' : '') + '>Turbo · 4 steps / PDMD</option>' +
-                  '<option value="quality"' + (sceneMode === 'quality' ? ' selected' : '') + '>Quality · 20 steps / no Turbo</option>' +
+                  '<option value="turbo"' + (sceneMode === 'turbo' ? ' selected' : '') + '>PDMD · 4 steps</option>' +
+                  '<option value="lightx2v"' + (sceneMode === 'lightx2v' ? ' selected' : '') + '>LightX2V · 8 steps</option>' +
+                  '<option value="quality"' + (sceneMode === 'quality' ? ' selected' : '') + '>Quality · 20 steps</option>' +
                 '</select></label>' +
                 '<label class="storyboard-field" title="Use -1 for a random seed, or enter a non-negative integer for a fixed seed."><span>Seed</span><input type="number" min="-1" step="1" data-scene-field="seed" value="' + escapeHtml(seedDisplay) + '"></label>' +
               '</div>' +

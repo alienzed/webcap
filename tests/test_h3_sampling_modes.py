@@ -2,13 +2,14 @@ import pytest
 
 from tool.server.inference_models import get_inference_model
 from tool.server.test_models import get_test_model
-from tool.server.h3_sampling import normalize_mode, submitted_sampling
+from tool.server.h3_sampling import LIGHTX2V_LORA_NAME, PDMD_LORA_NAME, is_acceleration_lora, normalize_mode, submitted_sampling
 from tool.server.inference_models import h3 as inference_h3
 from tool.server.test_models import h3 as test_h3
 
 
 @pytest.mark.parametrize("mode,steps,turbo,sampler,scheduler", [
     ("turbo", 4, 1.0, "euler", "simple"),
+    ("lightx2v", 8, 1.0, "euler", "simple"),
     ("quality", 20, None, "res_multistep", "simple"),
 ])
 def test_inference_sampling_workflow_is_explicit(mode, steps, turbo, sampler, scheduler):
@@ -31,11 +32,13 @@ def test_inference_sampling_workflow_is_explicit(mode, steps, turbo, sampler, sc
         assert workflow["161"]["inputs"]["model"] == ["127", 0]
         assert workflow["148"]["inputs"]["strength_model"] == turbo
         assert power["model"] == ["148", 0]
-        assert len(inference_h3.base_loras(workflow)) == 1
+        expected_name = LIGHTX2V_LORA_NAME if mode == "lightx2v" else PDMD_LORA_NAME
+        assert inference_h3.base_loras(workflow) == ["mh3" + chr(92) + expected_name]
 
 
 @pytest.mark.parametrize("mode,steps,turbo_on,sampler,scheduler", [
     ("turbo", 4, True, "euler", "simple"),
+    ("lightx2v", 8, True, "euler", "simple"),
     ("quality", 20, False, "res_multistep", "simple"),
 ])
 def test_test_sampling_workflow_keeps_candidate_separate(mode, steps, turbo_on, sampler, scheduler):
@@ -47,6 +50,8 @@ def test_test_sampling_workflow_keeps_candidate_separate(mode, steps, turbo_on, 
     assert template["138"]["inputs"]["lora_1"]["on"] is turbo_on
     if turbo_on:
         assert template["138"]["inputs"]["lora_1"]["strength"] == 1
+        expected_name = LIGHTX2V_LORA_NAME if mode == "lightx2v" else PDMD_LORA_NAME
+        assert template["138"]["inputs"]["lora_1"]["lora"] == "mh3" + chr(92) + expected_name
     created = test_h3.build_workflow(
         template, "A prompt", "candidate.safetensors",
         settings={"aspectRatio": "4:3 (Standard)", "megapixels": 0.2,
@@ -55,8 +60,8 @@ def test_test_sampling_workflow_keeps_candidate_separate(mode, steps, turbo_on, 
     )
     assert created["148"]["inputs"]["lora_name"] == "candidate.safetensors"
     assert created["148"]["inputs"]["strength_model"] == 0.8
-    assert created["148"]["inputs"]["model"] == (["161", 0] if mode == "turbo" else ["127", 0])
-    assert ("161" in created) is (mode == "turbo")
+    assert created["148"]["inputs"]["model"] == (["161", 0] if mode != "quality" else ["127", 0])
+    assert ("161" in created) is (mode != "quality")
     assert created["131"]["inputs"]["clip"] == ["138", 1]
     assert created["138"]["inputs"]["lora_1"]["on"] is turbo_on
     assert template["148"]["inputs"]["lora_name"] != "candidate.safetensors"
@@ -66,8 +71,11 @@ def test_test_sampling_workflow_keeps_candidate_separate(mode, steps, turbo_on, 
                   "duration": 6, "seed": 123, "samplingMode": mode},
     )
     assert "148" not in without_candidate
-    assert without_candidate["138"]["inputs"]["model"] == (["161", 0] if mode == "turbo" else ["127", 0])
+    assert without_candidate["138"]["inputs"]["model"] == (["161", 0] if mode != "quality" else ["127", 0])
     assert without_candidate["131"]["inputs"]["clip"] == ["138", 1]
+    evidence = submitted_sampling(without_candidate, mode)
+    assert evidence["steps"] == steps
+    assert len(evidence["loras"]) == (1 if turbo_on else 0)
 
 
 def test_invalid_modes_fail_loudly_and_legacy_mode_is_current():
@@ -84,16 +92,16 @@ def test_invalid_modes_fail_loudly_and_legacy_mode_is_current():
 
 @pytest.mark.parametrize("raw,expected", [
     (None, "turbo"), ("current", "turbo"), ("single", "turbo"),
-    ("no_turbo", "quality"), ("turbo", "turbo"), ("quality", "quality"),
+    ("no_turbo", "quality"), ("turbo", "turbo"), ("lightx2v", "lightx2v"), ("quality", "quality"),
 ])
-def test_legacy_aliases_normalize_without_a_third_execution_mode(raw, expected):
+def test_legacy_aliases_preserve_existing_execution_modes(raw, expected):
     assert normalize_mode(raw) == expected
     assert get_inference_model("minimax_h3").template_path(raw) == get_inference_model("minimax_h3").template_path(expected)
     assert get_test_model("minimax_h3").template_path(raw) == get_test_model("minimax_h3").template_path(expected)
 
 
 @pytest.mark.parametrize("mode,steps,has_turbo", [
-    ("turbo", 4, True), ("quality", 20, False),
+    ("turbo", 4, True), ("lightx2v", 8, True), ("quality", 20, False),
 ])
 def test_actual_generate_graph_contains_correct_turbo(mode, steps, has_turbo):
     model = get_inference_model("minimax_h3")
@@ -105,15 +113,15 @@ def test_actual_generate_graph_contains_correct_turbo(mode, steps, has_turbo):
     )
     evidence = submitted_sampling(graph, mode)
     assert evidence["steps"] == steps
-    assert ("161" in graph) is (mode == "turbo")
-    assert ("163" in graph) is (mode == "turbo")
-    if mode == "turbo":
+    assert ("161" in graph) is (mode != "quality")
+    assert ("163" in graph) is (mode != "quality")
+    if mode != "quality":
         assert graph["163"]["inputs"]["model"] == ["138", 0]
         assert graph["163"]["inputs"]["selection"] == "spark-attn"
         assert graph["163"]["inputs"]["selection.keep_percent"] == 20.0
         assert graph["163"]["inputs"]["sink_conditioning"] == "exact_kv_and_rows"
         assert graph["124"]["inputs"]["model"] == graph["126"]["inputs"]["model"] == ["163", 0]
-    assert evidence["sampler"] == ("euler" if mode == "turbo" else "res_multistep")
+    assert evidence["sampler"] == ("euler" if mode != "quality" else "res_multistep")
     assert evidence["scheduler"] == "simple"
     assert evidence["turboEnabled"] is has_turbo
     assert evidence["conditioningUsesLoraClip"] is True
@@ -124,7 +132,7 @@ def test_actual_generate_graph_contains_correct_turbo(mode, steps, has_turbo):
 
 
 @pytest.mark.parametrize("mode,steps,has_turbo", [
-    ("turbo", 4, True), ("quality", 20, False),
+    ("turbo", 4, True), ("lightx2v", 8, True), ("quality", 20, False),
 ])
 def test_actual_test_graph_contains_candidate_separate_from_turbo(mode, steps, has_turbo):
     model = get_test_model("minimax_h3")
@@ -136,15 +144,15 @@ def test_actual_test_graph_contains_candidate_separate_from_turbo(mode, steps, h
     )
     evidence = submitted_sampling(graph, mode)
     assert evidence["steps"] == steps
-    assert ("161" in graph) is (mode == "turbo")
-    assert ("163" in graph) is (mode == "turbo")
-    if mode == "turbo":
+    assert ("161" in graph) is (mode != "quality")
+    assert ("163" in graph) is (mode != "quality")
+    if mode != "quality":
         assert graph["163"]["inputs"]["model"] == ["138", 0]
         assert graph["163"]["inputs"]["selection"] == "spark-attn"
         assert graph["163"]["inputs"]["selection.keep_percent"] == 20.0
         assert graph["163"]["inputs"]["sink_conditioning"] == "exact_kv_and_rows"
         assert graph["124"]["inputs"]["model"] == graph["126"]["inputs"]["model"] == ["163", 0]
-    assert evidence["sampler"] == ("euler" if mode == "turbo" else "res_multistep")
+    assert evidence["sampler"] == ("euler" if mode != "quality" else "res_multistep")
     assert evidence["scheduler"] == "simple"
     assert evidence["turboEnabled"] is has_turbo
     assert evidence["conditioningUsesLoraClip"] is True
@@ -263,3 +271,25 @@ def test_verified_frozen_legacy_test_preserves_original_sampling():
     assert evidence["scheduler"] == "beta"
     assert evidence["turboStrength"] == 1.0
     assert not evidence["conditioningUsesLoraClip"]
+
+
+def test_lightx2v_rejects_pdmd_and_double_acceleration():
+    import copy
+    model = get_inference_model("minimax_h3")
+    graph = model.load_template("lightx2v")
+    assert submitted_sampling(graph, "lightx2v")["steps"] == 8
+    assert is_acceleration_lora("mh3/" + LIGHTX2V_LORA_NAME)
+    assert is_acceleration_lora("mh3/" + PDMD_LORA_NAME)
+    assert not is_acceleration_lora("my-authored-style.safetensors")
+    pdmd = copy.deepcopy(graph)
+    pdmd["148"]["inputs"]["lora_name"] = "mh3/" + PDMD_LORA_NAME
+    with pytest.raises(ValueError, match="requires the pruned-compatible"):
+        submitted_sampling(pdmd, "lightx2v")
+    doubled = copy.deepcopy(graph)
+    doubled["138"]["inputs"]["lora_1"] = {"on": True, "lora": PDMD_LORA_NAME, "strength": 1}
+    with pytest.raises(ValueError, match="exactly one Turbo"):
+        submitted_sampling(doubled, "lightx2v")
+    quality = model.load_template("quality")
+    quality["138"]["inputs"]["lora_1"] = {"on": True, "lora": LIGHTX2V_LORA_NAME, "strength": 1}
+    with pytest.raises(ValueError, match="must not load a Turbo"):
+        submitted_sampling(quality, "quality")

@@ -5,7 +5,7 @@ from ..h3_sampling import normalize_mode as normalize_sampling_mode
 from .common import normalize_name, validate_seed
 
 
-WORKFLOW_FILES = {"turbo": "minimax_h3_inference_single_api.json", "quality": "minimax_h3_inference_no_turbo_api.json"}
+WORKFLOW_FILES = {"turbo": "minimax_h3_inference_single_api.json", "lightx2v": "minimax_h3_inference_lightx2v_api.json", "quality": "minimax_h3_inference_no_turbo_api.json"}
 
 OUTPUT_EXTENSIONS = (".mp4",)
 ASPECT_RATIO_OPTIONS = (

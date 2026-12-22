@@ -4,7 +4,7 @@ import copy
 
 from ..h3_sampling import normalize_mode as normalize_sampling_mode
 
-WORKFLOW_FILES = {"turbo": "minimax_h3_test_single_api.json", "quality": "minimax_h3_test_no_turbo_api.json"}
+WORKFLOW_FILES = {"turbo": "minimax_h3_test_single_api.json", "lightx2v": "minimax_h3_test_lightx2v_api.json", "quality": "minimax_h3_test_no_turbo_api.json"}
 
 OUTPUT_EXTENSIONS = (".mp4",)
 

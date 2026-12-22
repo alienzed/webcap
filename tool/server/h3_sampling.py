@@ -2,6 +2,7 @@
 
 LEGACY_TURBO_LORA_PREFIX = "minimax_h3_fl2v_turbo_"
 PDMD_LORA_NAME = "minimax_h3_pdmd_4nfe_comfyui_v6.safetensors"
+LIGHTX2V_LORA_NAME = "minimax_h3_fl2v_turbo_8step_v1.2_768p_pruned_avg_rank_24_bf16.safetensors"
 TURBO_LORA_PREFIXES = (LEGACY_TURBO_LORA_PREFIX, "minimax_h3_pdmd_")
 
 
@@ -9,9 +10,16 @@ def normalize_mode(value):
     mode = str(value or "turbo").strip().lower()
     legacy = {"current": "turbo", "single": "turbo", "no_turbo": "quality"}
     mode = legacy.get(mode, mode)
-    if mode not in ("turbo", "quality"):
+    if mode not in ("turbo", "lightx2v", "quality"):
         raise ValueError("Unsupported H3 sampling mode: " + mode)
     return mode
+
+def lora_basename(name):
+    return str(name).replace(chr(92), "/").split("/")[-1].casefold()
+
+
+def is_acceleration_lora(name):
+    return lora_basename(name).startswith(TURBO_LORA_PREFIXES)
 
 
 def submitted_sampling(workflow, mode, *, allow_legacy_test_clip=False, allow_legacy_turbo=False):
@@ -47,14 +55,16 @@ def submitted_sampling(workflow, mode, *, allow_legacy_test_clip=False, allow_le
                 })
         turbo = [
             item for item in sources
-            if item["name"].replace(chr(92), "/").split("/")[-1].casefold().startswith(TURBO_LORA_PREFIXES)
+            if is_acceleration_lora(item["name"])
         ]
-        turbo_name = turbo[0]["name"].replace(chr(92), "/").split("/")[-1].casefold() if len(turbo) == 1 else ""
+        turbo_name = lora_basename(turbo[0]["name"]) if len(turbo) == 1 else ""
         legacy_turbo = (
             mode == "turbo" and allow_legacy_turbo
             and turbo_name.startswith(LEGACY_TURBO_LORA_PREFIX)
+            and turbo_name != LIGHTX2V_LORA_NAME
         )
-        spark_required = mode == "turbo" and not legacy_turbo
+        accelerated = mode != "quality"
+        spark_required = accelerated and not legacy_turbo
         patched_model = ["163", 0] if spark_required else ["138", 0]
         if scheduler["model"] != patched_model:
             raise ValueError("H3 scheduler is not connected to the effective model.")
@@ -71,26 +81,28 @@ def submitted_sampling(workflow, mode, *, allow_legacy_test_clip=False, allow_le
                 raise ValueError("H3 Turbo requires Spark Attention after the final LoRA chain.")
         elif "163" in workflow:
             raise ValueError("H3 Quality or legacy Turbo must bypass Spark Attention.")
-        expected_steps = (8 if legacy_turbo else 4) if mode == "turbo" else 20
+        expected_steps = 20 if mode == "quality" else (8 if legacy_turbo or mode == "lightx2v" else 4)
         if steps != expected_steps:
             raise ValueError("H3 " + mode + " requires " + str(expected_steps) + " steps; got " + str(steps) + ".")
-        expected_sampler = "euler" if mode == "turbo" else "res_multistep"
+        expected_sampler = "euler" if accelerated else "res_multistep"
         expected_scheduler = "beta" if legacy_turbo else "simple"
         if sampler_name != expected_sampler:
             raise ValueError("H3 " + mode + " requires sampler " + expected_sampler + "; got " + str(sampler_name) + ".")
         if scheduler_name != expected_scheduler:
             raise ValueError("H3 " + mode + " requires scheduler " + expected_scheduler + "; got " + str(scheduler_name) + ".")
-        if mode == "turbo":
+        if accelerated:
             if len(turbo) != 1 or turbo[0]["strength"] != 1.0:
                 raise ValueError("H3 Turbo requires exactly one Turbo LoRA at strength 1.0.")
-            if not legacy_turbo and turbo_name != PDMD_LORA_NAME:
+            if mode == "lightx2v" and turbo_name != LIGHTX2V_LORA_NAME:
+                raise ValueError("H3 LightX2V requires the pruned-compatible 8-step v1.2 LoRA.")
+            if mode == "turbo" and not legacy_turbo and turbo_name != PDMD_LORA_NAME:
                 raise ValueError("H3 Turbo requires the PDMD 4-step v6 LoRA.")
         elif turbo:
             raise ValueError("H3 Quality must not load a Turbo LoRA.")
         # Quality bypasses attention patches; Turbo retains Sage as the dense fallback.
         if mode == "quality" and "161" in workflow:
             raise ValueError("H3 Quality must bypass Sage Attention.")
-        base_model_source = ["161", 0] if mode == "turbo" else ["127", 0]
+        base_model_source = ["161", 0] if accelerated else ["127", 0]
         expected_source = ["148", 0] if single is not None else base_model_source
         if power["model"] != expected_source:
             raise ValueError("H3 LoRA loader is not connected to the effective model.")

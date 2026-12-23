@@ -1247,6 +1247,68 @@ def test_inference_runner_pauses_and_preserves_head_job_after_unexpected_post_la
     assert cancelled == ["provider-123"]
 
 
+def test_local_test_output_move_failure_preserves_traceback_paths_and_provider_identity(inference_root, monkeypatch):
+    queued = execution_queue.enqueue(
+        inference_runner.EXECUTION_LANE,
+        {"request": {"modelId": "minimax_h3", "prompt": "Keep original"}},
+        metadata={"client": "test", "modelId": "minimax_h3", "wildcardValues": []},
+    )
+    waiting = execution_queue.enqueue(
+        inference_runner.EXECUTION_LANE,
+        {"request": {"modelId": "krea2_raw", "prompt": "Waiting"}},
+        metadata={"client": "generate"},
+    )
+    source = inference_root / "output" / "webcap-tests" / "session" / "001-base" / "render_00001-audio.mp4"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"video")
+    destination = inference_root / "session-result.mp4"
+    attempts = []
+
+    def denied_move(src, dst):
+        attempts.append((src, dst))
+        raise PermissionError(13, "Permission denied", src)
+
+    def fail_after_completion(job_id):
+        execution_queue.mark_running(
+            job_id, details={"providerJobId": "provider-completed", "providerStatus": "completed"},
+        )
+        epoch_test_bench._move_saved_output(
+            {"filename": source.name, "type": "output", "fullpath": str(source)},
+            destination,
+        )
+
+    monkeypatch.setattr(epoch_test_bench.shutil, "move", denied_move)
+    monkeypatch.setattr(inference_runner, "_execute_claimed", fail_after_completion)
+    monkeypatch.setattr(inference_runner, "_release_gpu", lambda: None)
+    monkeypatch.setattr(inference_runner, "_reserve_gpu", lambda: True)
+    cancelled = []
+    monkeypatch.setattr(inference_runtime, "cancel_job_and_wait_status", lambda job_id: cancelled.append(job_id))
+
+    inference_runner._advance_queue()
+    snapshot = inference_runner.snapshot()
+    detail = snapshot["pauseReason"]
+
+    assert snapshot["paused"] is True
+    assert snapshot["failedJobId"] == queued["id"]
+    assert detail.startswith("Inference paused after an execution error: Could not move saved ComfyUI Test output")
+    assert f"WebCap job: {queued['id']}" in detail
+    assert "Client: test" in detail
+    assert "ComfyUI job: provider-completed" in detail
+    assert "Last recorded ComfyUI status: completed" in detail
+    assert "WebCap traceback:" in detail
+    assert "in _move_saved_output" in detail
+    assert "in denied_move" in detail
+    assert "PermissionError: [Errno 13] Permission denied" in detail
+    assert f"Source: {source}" in detail
+    assert f"Destination: {destination}" in detail
+    assert [job["jobId"] for job in snapshot["jobs"]] == [queued["id"], waiting["id"]]
+    assert execution_queue.get_job(queued["id"])["details"] == {}
+    assert attempts == [(str(source), str(destination))]
+    assert source.read_bytes() == b"video"
+    assert not destination.exists()
+    assert cancelled == []
+
+
 def test_inference_runner_preserves_job_when_provider_already_terminal(inference_root, monkeypatch):
     queued = execution_queue.enqueue(
         inference_runner.EXECUTION_LANE,
@@ -1259,7 +1321,7 @@ def test_inference_runner_preserves_job_when_provider_already_terminal(inference
             job_id,
             details={"providerJobId": "provider-123", "providerStatus": "failed"},
         )
-        raise RuntimeError("provider failed")
+        raise RuntimeError("provider failed (128 / Sampler)\n\nProvider traceback:\n  original provider frame")
 
     monkeypatch.setattr(inference_runner, "_execute_claimed", fail_after_provider_failure)
     cancelled = []
@@ -1274,7 +1336,12 @@ def test_inference_runner_preserves_job_when_provider_already_terminal(inference
     inference_runner._advance_queue()
 
     assert inference_runner.job_status(queued["id"])["status"] == "queued"
-    assert inference_runner.snapshot()["paused"] is True
+    snapshot = inference_runner.snapshot()
+    assert snapshot["paused"] is True
+    assert "provider failed (128 / Sampler)" in snapshot["pauseReason"]
+    assert "Provider traceback:\n  original provider frame" in snapshot["pauseReason"]
+    assert "Last recorded ComfyUI status: failed" in snapshot["pauseReason"]
+    assert "WebCap traceback:" in snapshot["pauseReason"]
     assert cancelled == []
 
 

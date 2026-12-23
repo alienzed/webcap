@@ -341,7 +341,13 @@ def _move_saved_output(output_ref, destination, filename_prefix=None, download_b
         source = inference_runtime.local_saved_output_path(output_ref)
     if source is not None and source.is_file():
         source_directory = source.parent
-        shutil.move(str(source), str(target))
+        try:
+            shutil.move(str(source), str(target))
+        except OSError as exc:
+            raise RuntimeError(
+                f"Could not move saved ComfyUI Test output: {exc}\n"
+                f"Source: {source}\nDestination: {target}"
+            ) from exc
         if filename_prefix:
             try:
                 _cleanup_owned_comfy_directory(source_directory, filename_prefix)

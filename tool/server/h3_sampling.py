@@ -1,6 +1,7 @@
 """One H3 sampling contract, checked against the workflow actually submitted to ComfyUI."""
 
 LEGACY_TURBO_LORA_PREFIX = "minimax_h3_fl2v_turbo_"
+CLASSIC_LORA_NAME = "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors"
 PDMD_LORA_NAME = "minimax_h3_pdmd_4nfe_comfyui_v6.safetensors"
 LIGHTX2V_LORA_NAME = "minimax_h3_fl2v_turbo_8step_v1.2_768p_pruned_avg_rank_24_bf16.safetensors"
 TURBO_LORA_PREFIXES = (LEGACY_TURBO_LORA_PREFIX, "minimax_h3_pdmd_")
@@ -10,7 +11,7 @@ def normalize_mode(value):
     mode = str(value or "turbo").strip().lower()
     legacy = {"current": "turbo", "single": "turbo", "no_turbo": "quality"}
     mode = legacy.get(mode, mode)
-    if mode not in ("turbo", "lightx2v", "quality"):
+    if mode not in ("turbo", "lightx2v", "classic", "quality"):
         raise ValueError("Unsupported H3 sampling mode: " + mode)
     return mode
 
@@ -64,7 +65,7 @@ def submitted_sampling(workflow, mode, *, allow_legacy_test_clip=False, allow_le
             and turbo_name != LIGHTX2V_LORA_NAME
         )
         accelerated = mode != "quality"
-        spark_required = accelerated and not legacy_turbo
+        spark_required = accelerated and not legacy_turbo and mode != "classic"
         patched_model = ["163", 0] if spark_required else ["138", 0]
         if scheduler["model"] != patched_model:
             raise ValueError("H3 scheduler is not connected to the effective model.")
@@ -80,12 +81,12 @@ def submitted_sampling(workflow, mode, *, allow_legacy_test_clip=False, allow_le
             ):
                 raise ValueError("H3 Turbo requires Spark Attention after the final LoRA chain.")
         elif "163" in workflow:
-            raise ValueError("H3 Quality or legacy Turbo must bypass Spark Attention.")
-        expected_steps = 20 if mode == "quality" else (8 if legacy_turbo or mode == "lightx2v" else 4)
+            raise ValueError("H3 Quality, Classic or legacy Turbo must bypass Spark Attention.")
+        expected_steps = 20 if mode == "quality" else (8 if legacy_turbo or mode in ("lightx2v", "classic") else 4)
         if steps != expected_steps:
             raise ValueError("H3 " + mode + " requires " + str(expected_steps) + " steps; got " + str(steps) + ".")
         expected_sampler = "euler" if accelerated else "res_multistep"
-        expected_scheduler = "beta" if legacy_turbo else "simple"
+        expected_scheduler = "beta" if legacy_turbo or mode == "classic" else "simple"
         if sampler_name != expected_sampler:
             raise ValueError("H3 " + mode + " requires sampler " + expected_sampler + "; got " + str(sampler_name) + ".")
         if scheduler_name != expected_scheduler:
@@ -93,6 +94,8 @@ def submitted_sampling(workflow, mode, *, allow_legacy_test_clip=False, allow_le
         if accelerated:
             if len(turbo) != 1 or turbo[0]["strength"] != 1.0:
                 raise ValueError("H3 Turbo requires exactly one Turbo LoRA at strength 1.0.")
+            if mode == "classic" and turbo_name != CLASSIC_LORA_NAME:
+                raise ValueError("H3 Classic requires the original LightX2V v1.0 LoRA.")
             if mode == "lightx2v" and turbo_name != LIGHTX2V_LORA_NAME:
                 raise ValueError("H3 LightX2V requires the pruned-compatible 8-step v1.2 LoRA.")
             if mode == "turbo" and not legacy_turbo and turbo_name != PDMD_LORA_NAME:

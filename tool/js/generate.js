@@ -1407,11 +1407,11 @@ function sweepLoras(model, folder) {
       var submitted = result.submittedSampling;
       if (submitted && submitted.mode) {
         summary.push(submitted.mode === 'quality' ? 'Quality · ' + submitted.steps + ' steps · no Turbo'
-          : (submitted.mode === 'lightx2v' ? 'LightX2V' : (submitted.steps === 4 ? 'PDMD' : 'Turbo')) + ' · ' + submitted.steps + ' steps · LoRA ' + submitted.turboStrength);
+          : (submitted.mode === 'classic' ? 'Classic' : submitted.mode === 'lightx2v' ? 'LightX2V v1.2' : (submitted.steps === 4 ? 'PDMD' : 'Turbo')) + ' · ' + submitted.steps + ' steps · LoRA ' + submitted.turboStrength);
       } else {
         var mode = String(settings.samplingMode || 'current');
         summary.push(mode === 'quality' || mode === 'no_turbo' ? 'Quality · 20 steps · no Turbo'
-          : (mode === 'current' ? 'Legacy · 8 steps · Turbo 0.9' : (mode === 'lightx2v' ? 'LightX2V · 8 steps' : 'Turbo')));
+          : (mode === 'current' ? 'Legacy · 8 steps' : (mode === 'classic' ? 'Classic · 8 steps' : mode === 'lightx2v' ? 'LightX2V v1.2 · 8 steps' : 'Turbo')));
       }
     }
     if (result && result.seed !== undefined && result.seed !== null) summary.push('Seed ' + result.seed);

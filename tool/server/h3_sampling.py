@@ -65,7 +65,12 @@ def submitted_sampling(workflow, mode, *, allow_legacy_test_clip=False, allow_le
             and turbo_name != LIGHTX2V_LORA_NAME
         )
         accelerated = mode != "quality"
-        spark_required = accelerated and not legacy_turbo and mode != "classic"
+        # Already-frozen test sessions keep their original, verified acceleration graph.
+        legacy_lightx2v = (
+            mode == "lightx2v" and allow_legacy_turbo
+            and sampler_name == "euler" and "163" in workflow
+        )
+        spark_required = (mode == "turbo" and not legacy_turbo) or legacy_lightx2v
         patched_model = ["163", 0] if spark_required else ["138", 0]
         if scheduler["model"] != patched_model:
             raise ValueError("H3 scheduler is not connected to the effective model.")
@@ -81,11 +86,13 @@ def submitted_sampling(workflow, mode, *, allow_legacy_test_clip=False, allow_le
             ):
                 raise ValueError("H3 Turbo requires Spark Attention after the final LoRA chain.")
         elif "163" in workflow:
-            raise ValueError("H3 Quality, Classic or legacy Turbo must bypass Spark Attention.")
+            raise ValueError("H3 " + mode + " must bypass Spark Attention.")
         expected_steps = 20 if mode == "quality" else (8 if legacy_turbo or mode in ("lightx2v", "classic") else 4)
         if steps != expected_steps:
             raise ValueError("H3 " + mode + " requires " + str(expected_steps) + " steps; got " + str(steps) + ".")
-        expected_sampler = "euler" if accelerated else "res_multistep"
+        expected_sampler = {"quality": "res_multistep", "lightx2v": "er_sde"}.get(mode, "euler")
+        if legacy_lightx2v:
+            expected_sampler = "euler"
         expected_scheduler = "beta" if legacy_turbo or mode == "classic" else "simple"
         if sampler_name != expected_sampler:
             raise ValueError("H3 " + mode + " requires sampler " + expected_sampler + "; got " + str(sampler_name) + ".")
@@ -102,7 +109,7 @@ def submitted_sampling(workflow, mode, *, allow_legacy_test_clip=False, allow_le
                 raise ValueError("H3 Turbo requires the PDMD 4-step v6 LoRA.")
         elif turbo:
             raise ValueError("H3 Quality must not load a Turbo LoRA.")
-        # Quality bypasses attention patches; Turbo retains Sage as the dense fallback.
+        # Quality bypasses attention patches; accelerated modes retain Sage.
         if mode == "quality" and "161" in workflow:
             raise ValueError("H3 Quality must bypass Sage Attention.")
         base_model_source = ["161", 0] if accelerated else ["127", 0]

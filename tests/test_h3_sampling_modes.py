@@ -9,7 +9,7 @@ from tool.server.test_models import h3 as test_h3
 
 @pytest.mark.parametrize("mode,steps,turbo,sampler,scheduler", [
     ("turbo", 4, 1.0, "euler", "simple"),
-    ("lightx2v", 8, 1.0, "euler", "simple"),
+    ("lightx2v", 8, 1.0, "er_sde", "simple"),
     ("classic", 8, 1.0, "euler", "beta"),
     ("quality", 20, None, "res_multistep", "simple"),
 ])
@@ -39,7 +39,7 @@ def test_inference_sampling_workflow_is_explicit(mode, steps, turbo, sampler, sc
 
 @pytest.mark.parametrize("mode,steps,turbo_on,sampler,scheduler", [
     ("turbo", 4, True, "euler", "simple"),
-    ("lightx2v", 8, True, "euler", "simple"),
+    ("lightx2v", 8, True, "er_sde", "simple"),
     ("classic", 8, True, "euler", "beta"),
     ("quality", 20, False, "res_multistep", "simple"),
 ])
@@ -116,14 +116,16 @@ def test_actual_generate_graph_contains_correct_turbo(mode, steps, has_turbo):
     evidence = submitted_sampling(graph, mode)
     assert evidence["steps"] == steps
     assert ("161" in graph) is (mode != "quality")
-    assert ("163" in graph) is (mode in ("turbo", "lightx2v"))
-    if mode in ("turbo", "lightx2v"):
+    assert ("163" in graph) is (mode == "turbo")
+    if mode == "turbo":
         assert graph["163"]["inputs"]["model"] == ["138", 0]
         assert graph["163"]["inputs"]["selection"] == "spark-attn"
         assert graph["163"]["inputs"]["selection.keep_percent"] == 20.0
         assert graph["163"]["inputs"]["sink_conditioning"] == "exact_kv_and_rows"
         assert graph["124"]["inputs"]["model"] == graph["126"]["inputs"]["model"] == ["163", 0]
-    assert evidence["sampler"] == ("euler" if mode != "quality" else "res_multistep")
+    else:
+        assert graph["124"]["inputs"]["model"] == graph["126"]["inputs"]["model"] == ["138", 0]
+    assert evidence["sampler"] == {"lightx2v": "er_sde", "quality": "res_multistep"}.get(mode, "euler")
     assert evidence["scheduler"] == ("beta" if mode == "classic" else "simple")
     assert evidence["turboEnabled"] is has_turbo
     assert evidence["conditioningUsesLoraClip"] is True
@@ -147,14 +149,16 @@ def test_actual_test_graph_contains_candidate_separate_from_turbo(mode, steps, h
     evidence = submitted_sampling(graph, mode)
     assert evidence["steps"] == steps
     assert ("161" in graph) is (mode != "quality")
-    assert ("163" in graph) is (mode in ("turbo", "lightx2v"))
-    if mode in ("turbo", "lightx2v"):
+    assert ("163" in graph) is (mode == "turbo")
+    if mode == "turbo":
         assert graph["163"]["inputs"]["model"] == ["138", 0]
         assert graph["163"]["inputs"]["selection"] == "spark-attn"
         assert graph["163"]["inputs"]["selection.keep_percent"] == 20.0
         assert graph["163"]["inputs"]["sink_conditioning"] == "exact_kv_and_rows"
         assert graph["124"]["inputs"]["model"] == graph["126"]["inputs"]["model"] == ["163", 0]
-    assert evidence["sampler"] == ("euler" if mode != "quality" else "res_multistep")
+    else:
+        assert graph["124"]["inputs"]["model"] == graph["126"]["inputs"]["model"] == ["138", 0]
+    assert evidence["sampler"] == {"lightx2v": "er_sde", "quality": "res_multistep"}.get(mode, "euler")
     assert evidence["scheduler"] == ("beta" if mode == "classic" else "simple")
     assert evidence["turboEnabled"] is has_turbo
     assert evidence["conditioningUsesLoraClip"] is True
@@ -197,6 +201,7 @@ def test_submitted_graph_rejects_wrong_strength_double_turbo_and_steps():
 @pytest.mark.parametrize("mode,wrong_sampler,wrong_scheduler", [
     ("turbo", "res_multistep", "beta"),
     ("classic", "res_multistep", "simple"),
+    ("lightx2v", "euler", "beta"),
     ("quality", "euler", "beta"),
 ])
 def test_submitted_graph_rejects_wrong_sampler_and_scheduler(mode, wrong_sampler, wrong_scheduler):
@@ -323,3 +328,29 @@ def test_classic_rejects_wrong_adapter_strength_and_spark():
     wrong["163"] = copy.deepcopy(get_inference_model("minimax_h3").load_template("turbo")["163"])
     with pytest.raises(ValueError, match="bypass Spark"):
         submitted_sampling(wrong, "classic")
+
+
+def test_lightx2v_rejects_spark_and_preserves_verified_frozen_test_workflow():
+    import copy
+    model = get_test_model("minimax_h3")
+    graph = test_h3.build_workflow(
+        model.load_template("lightx2v"), "A prompt", "candidate.safetensors",
+        settings={"aspectRatio": "4:3 (Standard)", "megapixels": 0.2,
+                  "duration": 6, "seed": 123, "samplingMode": "lightx2v"},
+        strength_model=0.8,
+    )
+    assert submitted_sampling(graph, "lightx2v")["sampler"] == "er_sde"
+    old_graph = copy.deepcopy(graph)
+    old_graph["163"] = copy.deepcopy(model.load_template("turbo")["163"])
+    with pytest.raises(ValueError, match="bypass Spark"):
+        submitted_sampling(old_graph, "lightx2v")
+    for node in ("124", "126"):
+        old_graph[node]["inputs"]["model"] = ["163", 0]
+    old_graph["123"]["inputs"]["sampler_name"] = "euler"
+    with pytest.raises(ValueError, match="scheduler"):
+        submitted_sampling(old_graph, "lightx2v")
+    old_evidence = submitted_sampling(old_graph, "lightx2v", allow_legacy_turbo=True)
+    assert old_evidence["sampler"] == "euler"
+    assert old_evidence["scheduler"] == "simple"
+    assert old_evidence["turboStrength"] == 1.0
+    assert old_evidence["steps"] == 8

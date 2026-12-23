@@ -140,7 +140,7 @@
     }
     if (reason === state.reportedExecutionFailure) return;
     state.reportedExecutionFailure = reason;
-    window.reportConsoleError('Inference Queue · ComfyUI', new Error(reason));
+    window.reportConsoleError('Inference Queue', new Error(reason));
   }
 
   function formatExecutionFailure(reason) {
@@ -149,7 +149,7 @@
     var detail = full.startsWith(prefix) ? full.slice(prefix.length).trim() : full;
     var firstLine = detail.split('\n')[0].trim();
     return {
-      summary: firstLine || 'ComfyUI inference failed.',
+      summary: firstLine || 'Inference execution failed.',
       detail: detail,
       full: full
     };

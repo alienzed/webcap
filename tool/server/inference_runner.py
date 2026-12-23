@@ -2,6 +2,7 @@ import copy
 import logging
 import threading
 import time
+import traceback
 
 from .execution_queue import (
     backlog_active as execution_backlog_active,
@@ -384,6 +385,23 @@ def _execute_claimed(job_id):
     execution_finish_job_transient(job_id, status="completed", result=result)
 
 
+def _execution_failure_detail(exc, job):
+    """Preserve local and provider diagnostics before queue details are cleared."""
+    metadata = job.get("metadata") or {}
+    details = job.get("details") or {}
+    context = [
+        "WebCap job: " + str(job.get("id") or ""),
+        "Client: " + str(metadata.get("client") or ""),
+    ]
+    if details.get("providerJobId"):
+        context.append("ComfyUI job: " + str(details["providerJobId"]))
+    if details.get("providerStatus"):
+        context.append("Last recorded ComfyUI status: " + str(details["providerStatus"]))
+    summary = str(exc).split("\n", 1)[0] or type(exc).__name__
+    trace = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)).rstrip()
+    return summary + "\n\n" + "\n".join(context) + "\n\nWebCap traceback:\n" + trace
+
+
 def _cancel_failed_provider(job):
     details = job.get("details") if isinstance(job, dict) and isinstance(job.get("details"), dict) else {}
     provider_job_id = str(details.get("providerJobId") or "").strip()
@@ -525,7 +543,7 @@ def _advance_queue():
                 execution_pause_lane(
                     EXECUTION_LANE,
                     "Inference paused after an execution error: "
-                    "Test Session expansion failed: " + str(exc),
+                    "Test Session expansion failed: " + _execution_failure_detail(exc, next_runnable),
                 )
                 # This branch exits before the normal post-job GPU release.
                 # A paused lane must not retain stale inference ownership.
@@ -594,6 +612,8 @@ def _advance_queue():
                         _cleanup_generate_job_references(job_id)
                         execution_finish_job_transient(job_id, status=exc.status, error=str(exc))
             else:
+                # Capture provider identity/status before cancellation or requeue changes them.
+                failure_detail = _execution_failure_detail(exc, current)
                 release_gpu = _cancel_failed_provider(current)
                 if status == "stopping":
                     if str(current.get("requestedAction") or "") == "backlog":
@@ -616,7 +636,7 @@ def _advance_queue():
                             execution_requeue_active_and_pause(
                                 job_id,
                                 "Inference paused after an execution error: "
-                                "Backlog cancellation could not be confirmed. " + str(exc),
+                                "Backlog cancellation could not be confirmed. " + failure_detail,
                             )
                             _logger.exception(
                                 "Could not confirm ComfyUI cancellation; preserved inference request in paused Queue."
@@ -632,7 +652,7 @@ def _advance_queue():
                 elif status in {"starting", "running"}:
                     execution_requeue_active_and_pause(
                         job_id,
-                        "Inference paused after an execution error: " + str(exc),
+                        "Inference paused after an execution error: " + failure_detail,
                     )
                     _logger.exception("Queued inference attempt failed; inference was paused and the job was preserved.")
         finally:

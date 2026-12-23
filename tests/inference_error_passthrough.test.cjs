@@ -26,7 +26,20 @@ test('ComfyUI execution error passes through unmodified and exactly once while p
   reporter.check(queue);
   reporter.check(queue);
   assert.equal(reporter.reported.length, 1);
-  assert.equal(reporter.reported[0].source, 'Inference Queue · ComfyUI');
+  assert.equal(reporter.reported[0].source, 'Inference Queue');
+  assert.equal(reporter.reported[0].message, detail);
+});
+
+test('completed ComfyUI job with WebCap filesystem failure reaches the Console verbatim', () => {
+  const reporter = makeReporter();
+  const detail = 'Inference paused after an execution error: Could not move saved ComfyUI Test output\n\n' +
+    'Last recorded ComfyUI status: completed\n\nWebCap traceback:\n' +
+    '  File "epoch_test_bench.py", line 344, in _move_saved_output\n' +
+    'PermissionError: [Errno 13] Permission denied: source.mp4\n' +
+    'Source: source.mp4\nDestination: result.mp4';
+  reporter.check({paused: true, pauseReason: detail});
+  assert.equal(reporter.reported.length, 1);
+  assert.equal(reporter.reported[0].source, 'Inference Queue');
   assert.equal(reporter.reported[0].message, detail);
 });
 
@@ -75,10 +88,10 @@ test('queue error panel is wired without replacing existing scheduling or refres
   assert.match(source, /toggle\.classList\.toggle\('inference-has-error'/);
 });
 
-test('ComfyUI error heading retains room for title beside compact Copy Error control', () => {
+test('Inference error heading retains room for title beside compact Copy Error control', () => {
   const html = fs.readFileSync('tool/tool.html', 'utf8');
   const css = fs.readFileSync('tool/css/workspace_shell.css', 'utf8');
-  assert.match(html, /class="inference-queue-error-heading"><strong>ComfyUI execution failed<\/strong><button id="inference-queue-error-copy"/);
+  assert.match(html, /class="inference-queue-error-heading"><strong>Inference execution failed<\/strong><button id="inference-queue-error-copy"/);
   const heading = css.match(/\.inference-queue-error-heading strong\s*\{([^}]+)\}/);
   const button = css.match(/\.inference-queue-error-heading \.review-captions-btn\s*\{([^}]+)\}/);
   assert.ok(heading && button, 'error heading and button have dedicated scoped layout rules');

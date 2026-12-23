@@ -14,9 +14,17 @@ class Element {
     this.dataset = {};
     this.className = '';
     this.attributes = {};
+    this.listeners = {};
     this.textContent = '';
     this.disabled = false;
+    this.style = {};
+    this.popoverOpen = false;
   }
+  get parentElement() { return this.parent; }
+  showPopover() { this.popoverOpen = true; }
+  hidePopover() { this.popoverOpen = false; }
+  focus() { this.focused = true; }
+  getBoundingClientRect() { return {left: 550, top: 100, width: 200, height: 400}; }
   get firstChild() { return this.children[0] || null; }
   get nextSibling() {
     if (!this.parent) return null;
@@ -33,6 +41,16 @@ class Element {
     };
   }
   setAttribute(name, value) { this.attributes[name] = value; }
+  addEventListener(name, callback) { this.listeners[name] = callback; }
+  closest(selector) {
+    const cls = selector.match(/\.([a-zA-Z0-9_-]+)/);
+    const attr = selector.match(/\[data-([a-zA-Z0-9_-]+)\]/);
+    const key = attr ? attr[1].replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()) : '';
+    for (let node = this; node; node = node.parent) {
+      if ((!cls || node.classList.contains(cls[1])) && (!key || Object.hasOwn(node.dataset, key))) return node;
+    }
+    return null;
+  }
   removeAttribute(name) {
     delete this.attributes[name];
     if (name.startsWith('data-')) delete this.dataset[name.slice(5).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())];
@@ -55,7 +73,8 @@ class Element {
     const cls = selector.match(/\.([a-zA-Z0-9_-]+)/);
     const attr = selector.match(/\[data-([a-zA-Z0-9_-]+)\]/);
     const dataName = attr ? attr[1].replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()) : '';
-    const matches = node => (!cls || node.classList.contains(cls[1])) &&
+    const tag = /^[a-zA-Z][a-zA-Z0-9-]*$/.test(selector) ? selector : '';
+    const matches = node => (!tag || node.tagName === tag) && (!cls || node.classList.contains(cls[1])) &&
       (!attr || Object.hasOwn(node.dataset, dataName));
     const found = [];
     for (const child of this.children) {
@@ -68,9 +87,10 @@ class Element {
 }
 
 function setup() {
-  const nodes = {}, calls = [], errors = [];
+  const nodes = {}, calls = [], errors = [], copied = [];
   const env = {
     console,
+    navigator: { clipboard: { writeText: async text => copied.push(text) } },
     Uint32Array,
     Date,
     document: {
@@ -79,6 +99,8 @@ function setup() {
     },
     window: {
       APP_CONFIG: {},
+      innerWidth: 1280,
+      innerHeight: 800,
       reportConsoleError: (...args) => errors.push(args),
       refreshInferenceQueue: async () => {}
     },
@@ -99,7 +121,13 @@ function setup() {
       state: generateState,
       syncPreview: syncGenerationPreviewCard,
       requestAction: requestGenerationJobAction,
-      handleAction: handleGenerationJobAction
+      handleAction: handleGenerationJobAction,
+      buildTakeCard,
+      buildTakeDetails,
+      takeSummary,
+      openTakeDetails,
+      closeTakeDetails,
+      renderTakes
     };
   `);
   // The standalone renderer fixture does not initialize the full form/dropzones.
@@ -108,7 +136,7 @@ function setup() {
   source = source.slice(0, startupCall) + source.slice(startupCall + '  resetGeneratePromptScratch();'.length);
   vm.createContext(env);
   vm.runInContext(source, env, { filename: 'generate.js' });
-  return { env, nodes, calls, errors, api: env.window.takeTestApi };
+  return { env, nodes, calls, errors, copied, api: env.window.takeTestApi };
 }
 
 test('queued, backlogged and running Takes expose the correct independent actions', async () => {
@@ -187,4 +215,85 @@ test('Queued and running Take actions share the completed Take delete corner', (
   assert.doesNotMatch(css, /\.generate-take-pending-entry \.generate-take-copy\s*\{/);
   const generateSource = fs.readFileSync(path.join(__dirname, '..', 'tool/js/generate.js'), 'utf8');
   assert.match(generateSource, /action\.className = 'generate-take-job-action'/);
+});
+
+
+test('completed Take summary puts recorded elapsed time and effective mode first', () => {
+  const { api } = setup();
+  const result = {jobId: 'take', mediaKind: 'video', modelId: 'minimax_h3',
+    elapsedMs: 73500, settings: {aspectRatio: '16:9', duration: 8, samplingMode: 'turbo'},
+    submittedSampling: {mode: 'lightx2v', steps: 8}, seed: 123};
+  const entry = api.buildTakeCard(result);
+  const card = entry.querySelector('.generate-take-card');
+  assert.equal(card.querySelector('.generate-take-copy').children[1].textContent, '1m 14s elapsed · LightX2V v1.2');
+  assert.equal(card.title, 'Load Take');
+  const details = entry.querySelector('[data-generate-take-details]');
+  assert.equal(details.dataset.generateTakeDetails, 'take');
+  assert.equal(details.parent, entry, 'opening details must be independent of restoring the Take');
+  assert.equal(api.takeSummary({elapsedMs: null, settings: {samplingMode: 'turbo'}}), 'Time not recorded · Turbo');
+  assert.equal(api.takeSummary({elapsedMs: 13000, submittedSampling: {mode: 'turbo', steps: 4}}), '13s elapsed · PDMD');
+  assert.equal(api.takeSummary({elapsedMs: 13000, submittedSampling: {mode: 'classic', steps: 8}}), '13s elapsed · Classic');
+});
+
+test('Take details expose full source and resolved prompts and recorded generation parameters without restoring', async () => {
+  const { api, copied } = setup();
+  const sourcePrompt = 'A {wildcard} prompt.' + ' Source segment.'.repeat(100);
+  const resolvedPrompt = 'A resolved prompt.' + ' Result segment.'.repeat(100);
+  const result = {jobId: 'take', modelId: 'minimax_h3', mediaPath: 'output/result.mp4',
+    elapsedMs: 14000, sourcePrompt, resolvedPrompt, resolvedPromptCaptured: true,
+    settings: {aspectRatio: '16:9', duration: 8}, seed: 0,
+    submittedSampling: {mode: 'turbo', steps: 4, sampler: 'euler', scheduler: 'simple',
+      loras: [{name: 'effective.safetensors', strength: 1}]}};
+  api.state.activeResultKey = 'different-take';
+  api.state.editorMode = 'working';
+  const panel = api.buildTakeDetails(result);
+  const prompt = panel.querySelector('[data-generate-prompt-text]');
+  assert.equal(prompt.textContent, resolvedPrompt);
+  const metadata = panel.querySelector('.generate-take-details-meta').children;
+  const details = Object.fromEntries(metadata.filter((_, index) => index % 2 === 0)
+    .map((term, index) => [term.textContent, metadata[index * 2 + 1].textContent]));
+  assert.equal(details['Generation time'], '14s');
+  assert.equal(details.Mode, 'PDMD');
+  assert.equal(details.Steps, '4');
+  assert.equal(details.Sampler, 'euler');
+  assert.equal(details.Seed, '0');
+  assert.equal(details.LoRAs, 'effective.safetensors · 1');
+  const copy = panel.children[1].children[1];
+  await copy.listeners.click();
+  assert.equal(copied[0], resolvedPrompt);
+  const viewer = panel.querySelector('.generate-prompt-viewer');
+  const source = viewer.querySelectorAll('[data-generate-prompt-mode]')[1];
+  viewer.listeners.click({target: source});
+  assert.equal(prompt.textContent, sourcePrompt);
+  await copy.listeners.click();
+  assert.equal(copied[1], sourcePrompt);
+  assert.equal(api.state.activeResultKey, 'different-take');
+  assert.equal(api.state.editorMode, 'working');
+  assert.equal(panel.querySelector('[data-generate-take-organize-path]').dataset.generateTakeOrganizePath, result.mediaPath);
+});
+
+
+test('Take details open independently, preserve the keyed card, and close on dismissal or removal', () => {
+  const {api, nodes} = setup();
+  const result = {jobId:'one', modelId:'minimax_h3', mediaPath:'result.mp4', sourcePrompt:'A prompt'};
+  api.state.activeResultKey = 'other';
+  api.renderTakes([result]);
+  const host = nodes['generate-takes'];
+  const entry = host.children[0];
+  const button = entry.querySelector('[data-generate-take-details]');
+  api.openTakeDetails(button, result);
+  const panel = entry.querySelector('.generate-take-details-popover');
+  assert.equal(panel.popoverOpen, true);
+  assert.equal(button.attributes['aria-expanded'], 'true');
+  assert.equal(api.state.activeResultKey, 'other');
+  api.renderTakes([result]);
+  assert.equal(host.children[0], entry);
+  assert.equal(entry.querySelector('.generate-take-details-popover'), panel);
+  panel.listeners.toggle({newState:'closed'});
+  assert.equal(button.attributes['aria-expanded'], 'false');
+  assert.equal(panel.parent, null);
+  api.openTakeDetails(button, result);
+  api.renderTakes([]);
+  assert.equal(button.attributes['aria-expanded'], 'false');
+  assert.equal(entry.parent, null);
 });

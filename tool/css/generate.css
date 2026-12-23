@@ -644,6 +644,117 @@
   font-size: 12px;
 }
 
+/* Completed Take details remain separate from the restoring card button. */
+.generate-take-entry[data-generate-take-key] .generate-take-copy strong {
+  font-size: 14px;
+  line-height: 20px;
+  padding-right: 64px;
+}
+
+.generate-take-entry[data-generate-take-key] .generate-take-copy small {
+  font-size: 14px;
+  line-height: 19px;
+}
+
+.generate-take-details-button {
+  position: absolute;
+  right: 8px;
+  bottom: 27px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 2px 6px;
+  color: var(--text);
+  background: var(--panel);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.generate-take-details-button:hover,
+.generate-take-details-button[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: var(--hover);
+}
+
+/* Native popover top layer escapes the scrolling Takes panel. */
+.generate-take-details-popover {
+  position: fixed;
+  inset: 12px auto auto 12px;
+  margin: 0;
+  box-sizing: border-box;
+  width: min(480px, calc(100vw - 24px));
+  max-height: min(75vh, calc(100vh - 24px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 8px 32px #0006;
+  font-size: 16px;
+}
+
+.generate-take-details-heading,
+.generate-take-details-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.generate-take-details-heading strong {
+  font-size: 18px;
+}
+
+.generate-take-details-popover .review-captions-btn {
+  width: auto;
+  min-height: 32px;
+  font-size: 16px;
+}
+
+.generate-take-details-meta {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 14px 0 18px;
+  font-size: 14px;
+}
+
+.generate-take-details-meta dt {
+  color: var(--muted);
+}
+
+.generate-take-details-meta dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.generate-take-details-popover .generate-prompt-viewer {
+  margin: 10px 0 16px;
+}
+
+.generate-take-details-popover [data-generate-prompt-text] {
+  margin: 0;
+  padding: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 42vh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-soft);
+  color: var(--text);
+  line-height: 1.45;
+  user-select: text;
+}
+
+.generate-take-details-actions {
+  justify-content: flex-end;
+}
+
 .generate-library-view {
   min-width: 0;
   min-height: 0;

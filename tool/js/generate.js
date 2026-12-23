@@ -3,6 +3,7 @@
 
   var TAKE_BATCH_SIZE = 5;
   var promptAssistantInstructionHistory;
+  var takeDetailsPopover = null;
 
   var generateState = {
     models: [],
@@ -1353,6 +1354,7 @@ function sweepLoras(model, folder) {
   function setGenerateViewMode(mode) {
     mode = mode === 'library' ? 'library' : 'create';
     generateState.viewMode = mode;
+    if (mode !== 'create') closeTakeDetails();
     var createView = el('generate-create-view');
     var libraryView = el('generate-library-view');
     var createButton = el('generate-create-mode-btn');
@@ -1370,6 +1372,7 @@ function sweepLoras(model, folder) {
 
   function setTakesCollapsed(collapsed) {
     generateState.takesCollapsed = !!collapsed;
+    if (collapsed) closeTakeDetails();
     var createView = el('generate-create-view');
     var button = el('generate-takes-collapse-btn');
     if (!createView || !button) throw new Error('Generations Takes controls are missing.');
@@ -1380,6 +1383,7 @@ function sweepLoras(model, folder) {
   }
 
   function formatGenerationElapsedMs(value) {
+    if (value === null || value === undefined || value === '') return '';
     var ms = Number(value);
     if (!isFinite(ms) || ms < 0) return '';
     var totalSeconds = Math.max(0, Math.round(ms / 1000));
@@ -1628,6 +1632,162 @@ function sweepLoras(model, folder) {
     });
   }
 
+  function takeSamplingMode(result) {
+    var submitted = result.submittedSampling || {};
+    var mode = submitted.mode || (result.settings || {}).samplingMode;
+    var steps = submitted.steps ?? result.samplingSteps;
+    if (mode === 'quality' || mode === 'no_turbo') return 'Quality';
+    if (mode === 'lightx2v') return 'LightX2V v1.2';
+    if (mode === 'classic') return 'Classic';
+    if (mode === 'current') return 'Legacy Turbo';
+    if (mode === 'turbo' && Number(steps) === 4) return 'PDMD';
+    if (mode === 'turbo' || mode === 'single') return 'Turbo';
+    return mode || '';
+  }
+
+  function takeSummary(result) {
+    var elapsed = formatGenerationElapsedMs(result.elapsedMs);
+    var mode = takeSamplingMode(result);
+    var steps = (result.submittedSampling || {}).steps ?? result.samplingSteps;
+    return [elapsed ? elapsed + ' elapsed' : 'Time not recorded', mode || (steps != null && steps + ' steps')].filter(Boolean).join(' · ');
+  }
+
+  function closeTakeDetails(restoreFocus) {
+    if (!takeDetailsPopover) return;
+    var panel = takeDetailsPopover;
+    takeDetailsPopover = null;
+    panel.hidePopover();
+    panel.takeTrigger.setAttribute('aria-expanded', 'false');
+    panel.remove();
+    if (restoreFocus) panel.takeTrigger.focus({preventScroll: true});
+  }
+
+  function buildTakeDetails(result) {
+    var panel = document.createElement('div');
+    panel.className = 'generate-take-details-popover';
+    panel.setAttribute('popover', 'auto');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Take details');
+
+    var heading = document.createElement('div');
+    heading.className = 'generate-take-details-heading';
+    var title = document.createElement('strong');
+    title.textContent = 'Take details';
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'review-captions-btn';
+    close.textContent = 'Close';
+    close.addEventListener('click', function () { closeTakeDetails(true); });
+    heading.appendChild(title);
+    heading.appendChild(close);
+    panel.appendChild(heading);
+
+    var meta = document.createElement('dl');
+    meta.className = 'generate-take-details-meta';
+    function detail(label, value) {
+      if (value === null || value === undefined || value === '') return;
+      var term = document.createElement('dt');
+      var description = document.createElement('dd');
+      term.textContent = label;
+      description.textContent = String(value);
+      meta.appendChild(term);
+      meta.appendChild(description);
+    }
+    var settings = result.settings || {};
+    var submitted = result.submittedSampling || {};
+    var elapsed = formatGenerationElapsedMs(result.elapsedMs);
+    detail('Generation time', elapsed || 'Not recorded');
+    detail('Model', result.modelId);
+    detail('Mode', takeSamplingMode(result));
+    detail('Steps', submitted.steps ?? result.samplingSteps);
+    detail('Sampler', submitted.sampler);
+    detail('Scheduler', submitted.scheduler);
+    detail('Seed', result.seed ?? settings.seed);
+    if (Number(result.createdAt) > 0) detail('Generated', new Date(Number(result.createdAt)).toLocaleString());
+    detail('Aspect ratio', settings.aspectRatio);
+    detail('Dimensions', settings.dimensions);
+    if (settings.duration != null) detail('Duration', settings.duration + 's');
+    var loras = Array.isArray(submitted.loras) ? submitted.loras : result.loras;
+    if (Array.isArray(loras) && loras.length) {
+      detail('LoRAs', loras.map(function (item) {
+        return String(item.name || '') + (item.strength != null ? ' · ' + item.strength : '');
+      }).join('\n'));
+    }
+    detail('Workflow', result.workflowFile);
+    var promptHeading = document.createElement('div');
+    promptHeading.className = 'generate-take-details-heading';
+    var promptLabel = document.createElement('strong');
+    promptLabel.textContent = 'Prompt';
+    var copyButton = document.createElement('button');
+    copyButton.type = 'button';
+    copyButton.className = 'review-captions-btn';
+    copyButton.textContent = 'Copy prompt';
+    promptHeading.appendChild(promptLabel);
+    promptHeading.appendChild(copyButton);
+    panel.appendChild(promptHeading);
+    var viewer = buildPromptViewer(result);
+    var prompt = viewer.querySelector('[data-generate-prompt-text]');
+    prompt.removeAttribute('title');
+    copyButton.disabled = !prompt.textContent;
+    viewer.addEventListener('click', function (event) {
+      var mode = event.target.closest('[data-generate-prompt-mode]');
+      if (!mode) return;
+      setPromptViewerMode(mode, mode.dataset.generatePromptMode);
+      prompt.removeAttribute('title');
+      copyButton.textContent = 'Copy prompt';
+    });
+    copyButton.addEventListener('click', async function () {
+      try {
+        await navigator.clipboard.writeText(prompt.textContent);
+        copyButton.textContent = 'Copied';
+      } catch (err) {
+        reportError(err, 'Could not copy prompt');
+        copyButton.textContent = 'Copy failed';
+      }
+    });
+    panel.appendChild(viewer);
+    panel.appendChild(meta);
+
+    var actions = document.createElement('div');
+    actions.className = 'generate-take-details-actions';
+    var load = document.createElement('button');
+    load.type = 'button';
+    load.className = 'review-captions-btn';
+    load.textContent = 'Load Take';
+    load.dataset.generateTakeSelect = resultKey(result);
+    actions.appendChild(load);
+    var organize = document.createElement('button');
+    organize.type = 'button';
+    organize.className = 'review-captions-btn';
+    organize.textContent = 'Organize';
+    organize.dataset.generateTakeOrganizePath = String(result.mediaPath || '');
+    actions.appendChild(organize);
+    panel.appendChild(actions);
+    return panel;
+  }
+
+  function openTakeDetails(button, result) {
+    if (takeDetailsPopover && takeDetailsPopover.takeTrigger === button) {
+      closeTakeDetails(true);
+      return;
+    }
+    closeTakeDetails();
+    var panel = buildTakeDetails(result);
+    panel.takeTrigger = button;
+    takeDetailsPopover = panel;
+    button.closest('.generate-take-entry').appendChild(panel);
+    button.setAttribute('aria-expanded', 'true');
+    panel.addEventListener('toggle', function (event) {
+      if (event.newState === 'closed' && takeDetailsPopover === panel) closeTakeDetails();
+    });
+    panel.showPopover({source: button});
+    var anchor = button.getBoundingClientRect();
+    var bounds = panel.getBoundingClientRect();
+    panel.style.left = Math.max(12, Math.min(anchor.left - bounds.width - 8, window.innerWidth - bounds.width - 12)) + 'px';
+    panel.style.top = Math.max(12, Math.min(anchor.top, window.innerHeight - bounds.height - 12)) + 'px';
+    panel.querySelector('button').focus({preventScroll: true});
+  }
+
   function buildTakeCard(result) {
     var key = resultKey(result);
     var entry = document.createElement('div');
@@ -1638,7 +1798,7 @@ function sweepLoras(model, folder) {
     card.type = 'button';
     card.className = 'generate-take-card';
     card.dataset.generateTakeSelect = key;
-    card.title = String(result.resolvedPrompt || result.sourcePrompt || '');
+    card.title = 'Load Take';
   
     var media = document.createElement('span');
     media.className = 'generate-take-media';
@@ -1649,12 +1809,21 @@ function sweepLoras(model, folder) {
     var model = document.createElement('strong');
     model.textContent = String(result.modelId || 'Generated');
     var details = document.createElement('small');
-    details.textContent = resultSummary(result);
+    details.textContent = takeSummary(result);
     copy.appendChild(model);
     copy.appendChild(details);
     card.appendChild(media);
     card.appendChild(copy);
     entry.appendChild(card);
+
+    var inspect = document.createElement('button');
+    inspect.type = 'button';
+    inspect.className = 'generate-take-details-button';
+    inspect.dataset.generateTakeDetails = key;
+    inspect.textContent = 'Details';
+    inspect.setAttribute('aria-haspopup', 'dialog');
+    inspect.setAttribute('aria-expanded', 'false');
+    entry.appendChild(inspect);
 
     var organize = document.createElement('button');
     organize.type = 'button';
@@ -1689,7 +1858,10 @@ function sweepLoras(model, folder) {
       desired[resultKey(result)] = result;
     });
     host.querySelectorAll('.generate-take-entry[data-generate-take-key]').forEach(function (card) {
-      if (!desired[String(card.dataset.generateTakeKey || '')]) card.remove();
+      if (!desired[String(card.dataset.generateTakeKey || '')]) {
+        if (takeDetailsPopover && takeDetailsPopover.parentElement === card) closeTakeDetails();
+        card.remove();
+      }
     });
 
     var pendingEntries = host.querySelectorAll('.generate-take-pending-entry');
@@ -2941,6 +3113,7 @@ function sweepLoras(model, folder) {
   }
 
   function closeGenerateActivity() {
+    closeTakeDetails();
     generateState.navigationVersion++;
     var frame = el('app-frame');
     var workspace = el('generate-workspace');
@@ -3025,14 +3198,25 @@ function sweepLoras(model, folder) {
     });
     el('generate-takes').addEventListener('click', function (event) {
       if (handleGenerationJobAction(event)) return;
+      var detailsButton = event.target.closest('[data-generate-take-details]');
+      if (detailsButton) {
+        var inspected = generateState.results.find(function (item) {
+          return resultKey(item) === detailsButton.dataset.generateTakeDetails;
+        });
+        if (!inspected) throw new Error('Selected Take no longer exists.');
+        openTakeDetails(detailsButton, inspected);
+        return;
+      }
       var organizeButton = event.target.closest('[data-generate-take-organize-path]');
       if (organizeButton) {
+        closeTakeDetails();
         window.openMediaExplorerActivity({source: 'generate',
           id: 'generate:' + organizeButton.dataset.generateTakeOrganizePath});
         return;
       }
       var deleteButton = event.target.closest('[data-generate-delete-storage-id]');
       if (deleteButton) {
+        closeTakeDetails();
         deleteGenerationResult(String(deleteButton.dataset.generateDeleteStorageId || '').trim(), deleteButton);
         return;
       }
@@ -3056,6 +3240,7 @@ function sweepLoras(model, folder) {
       var key = String(card.dataset.generateTakeSelect || '');
       var result = generateState.results.find(function (item) { return resultKey(item) === key; });
       if (!result) throw new Error('Selected Take no longer exists.');
+      closeTakeDetails();
       try { selectGenerationResult(result); } catch (err) { reportError(err, 'Configuration restore blocked'); }
     });
 

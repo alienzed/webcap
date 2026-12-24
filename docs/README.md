@@ -76,6 +76,7 @@ These are useful product notes, not authoritative implementation references:
 
 - `docs/live_activity_panel.md` - design history for Activity presentation; verify shipped behavior in the app and execution queue reference
 - `docs/model-modules.md` - North Star for model-owned training configuration and policy boundaries
+- `docs/inference_workflow_direction.md` - workflow-first inference direction for Generate, Studio and Test: common task inputs, ComfyUI-owned rendering, portability and reusable subgraphs; not shipped behavior
 - `docs/queue-semantics.md` - product queue-semantics North Star, **not** a claim that every fine-grained behavior is implemented
 - `docs/studio-director-materialization-contract.md` - **historical** staged Studio intention-to-reviewed-Apply record; not the current contract
 - `docs/studio-director-revamp.md` - **historical** evolution/design plan, not the present Studio Director primer or Write path

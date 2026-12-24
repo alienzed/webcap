@@ -88,6 +88,7 @@ Keep ownership obvious as the app grows. These are practical defaults, not purit
 - A little duplication is preferable to a premature abstraction with unclear ownership.
 - Do not introduce event buses, dependency injection, registries, service layers, framework-like infrastructure, or other indirection unless a concrete workflow actually needs it.
 - Do not reorganize working code merely to make it conform to an architectural ideal. Improve boundaries as related code is touched.
+- For inference evolution, follow the design direction in [docs/inference_workflow_direction.md](docs/inference_workflow_direction.md): move rendering policy into runnable ComfyUI workflows and keep WebCap's task interface small. This is a migration target, not a claim about current implementation.
 - If the straightforward solution is obvious and local, use it.
 
 ## How To Make Changes

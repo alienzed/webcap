@@ -66,16 +66,27 @@ canvas format or convert back to it.
 | Mode ID | Generate and Studio | Test Generations |
 | --- | --- | --- |
 | classic (default) | minimax_h3_inference_classic_api.json | minimax_h3_test_classic_api.json |
-| turbo (stock PDMD) | minimax_h3_inference_single_api.json | minimax_h3_test_single_api.json |
+| turbo (retired PDMD; existing jobs/scenes only) | minimax_h3_inference_single_api.json | minimax_h3_test_single_api.json |
 | lightx2v | minimax_h3_inference_lightx2v_api.json | minimax_h3_test_lightx2v_api.json |
 | quality | minimax_h3_inference_no_turbo_api.json | minimax_h3_test_no_turbo_api.json |
-| pika | minimax_h3_inference_pika_api.json | minimax_h3_test_pika_api.json |
+| pika (Pika HD) | minimax_h3_inference_pika_api.json | minimax_h3_test_pika_api.json |
 | Krea2 | krea2_test_api.json | krea2_test_api.json |
 
 Why two H3 graphs per mode? The existing accelerated Test recipes put a
 candidate at node 148 **before** the fixed acceleration entry in the power
 loader, while Generate/Studio apply content LoRAs **after** the standalone
-acceleration node. Pika is a model-only fixed loader followed by content.
+acceleration node. Pika HD follows the same insertion points as Classic on
+each surface. Its only inference-specific changes from Classic are the
+full eight-step FL2VA Pika HD adapter, the simple scheduler and native H3
+sigma shifts (video 6, audio 3). It keeps Classic's pruned FL2VA INT8 ConvRot,
+32B INT8 ConvRot text encoder, FP16 video VAE, FP32 audio VAE, Sage auto and
+Euler at eight steps with full denoise. Existing task inputs remain unchanged;
+the personal content LoRA stack in a reference ComfyUI graph is not a factory
+default. Existing local overrides remain authoritative; reset a Pika override
+to factory to adopt the HD recipe.
+
+New selections do not offer PDMD; existing saved jobs and scenes retain their
+recipe until a new mode is chosen.
 Changing the order or moving a fixed LoRA between different loaders can change
 the result. Keep the corresponding local H3 graphs separately editable until
 an intentional, GPU-validated migration to the same graph. Krea2 already has a

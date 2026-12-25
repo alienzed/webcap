@@ -4188,7 +4188,7 @@
         ? 'The selected workflow defines its model, LoRAs and sampling.'
         : (storyState.generationCapabilities.error || 'ComfyUI LoRAs unavailable.');
       var loraStatusText = storyState.generationCapabilities.available
-        ? (sceneMode === 'quality' ? 'Quality' : (sceneMode === 'classic' ? 'Classic' : sceneMode === 'lightx2v' ? 'LightX2V' : sceneMode === 'pika' ? 'Pika' : 'Turbo'))
+        ? (sceneMode === 'quality' ? 'Quality' : (sceneMode === 'classic' ? 'Classic' : sceneMode === 'lightx2v' ? 'LightX2V' : sceneMode === 'pika' ? 'Pika HD' : 'PDMD (retired)'))
         : (storyState.generationCapabilities.error || 'ComfyUI LoRAs unavailable.');
       var referencesHtml = sceneReferences.map(function (reference) {
         if (!reference || !reference.role) return '';
@@ -4275,8 +4275,8 @@
                 '<label class="storyboard-field" title="Leave blank to inherit the Story megapixel target."><span>Megapixels</span><input type="number" min="0.1" step="0.1" data-scene-field="megapixels" value="' + escapeHtml(sceneMegapixels) + '" placeholder="Inherit · ' + escapeHtml(inheritedMegapixels) + '"></label>' +
                 '<label class="storyboard-field" title="H3 sampling workflow used for this Scene."><span>Sampling mode</span><select data-scene-field="samplingMode">' +
                   '<option value="classic"' + (sceneMode === 'classic' ? ' selected' : '') + '>Classic</option>' +
-                  '<option value="pika"' + (sceneMode === 'pika' ? ' selected' : '') + '>Pika</option>' +
-                  '<option value="turbo"' + (sceneMode === 'turbo' ? ' selected' : '') + '>Turbo</option>' +
+                  '<option value="pika"' + (sceneMode === 'pika' ? ' selected' : '') + '>Pika HD</option>' +
+                  (sceneMode === 'turbo' ? '<option value="turbo" selected disabled>PDMD (retired)</option>' : '') +
                   '<option value="lightx2v"' + (sceneMode === 'lightx2v' ? ' selected' : '') + '>LightX2V</option>' +
                   '<option value="quality"' + (sceneMode === 'quality' ? ' selected' : '') + '>Quality</option>' +
                 '</select></label>' +

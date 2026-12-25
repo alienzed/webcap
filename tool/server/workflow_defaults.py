@@ -54,9 +54,11 @@ def _catalog():
         for model in models:
             modes = getattr(model.adapter, "WORKFLOW_FILES", None)
             for mode in (sorted(modes, key=lambda mode: mode != "classic") if modes else (None,)):
+                if mode == "turbo":  # PDMD is retired from active workflow choices.
+                    continue
                 path = model.template_path(mode)
                 entry = entries.setdefault(path.name, {
-                    "id": path.name, "label": model.profile["label"] + (f" — {'LightX2V' if mode == 'lightx2v' else mode.title()}" if mode else ""),
+                    "id": path.name, "label": model.profile["label"] + (f" — {'Pika HD' if mode == 'pika' else 'LightX2V' if mode == 'lightx2v' else mode.title()}" if mode else ""),
                     "models": [], "surfaces": [],
                 })
                 entry["models"].append((model, mode))

@@ -8,8 +8,8 @@ from tool.server.h3_sampling import fixed_lora_slots, is_acceleration_lora, norm
 CLASSIC_LORA_NAME = "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors"
 PDMD_LORA_NAME = "minimax_h3_pdmd_4nfe_comfyui_v6.safetensors"
 LIGHTX2V_LORA_NAME = "minimax_h3_fl2v_turbo_8step_v1.2_768p_pruned_avg_rank_24_bf16.safetensors"
-PIKA_LORA_NAME = "pika_h3_flex_fl2va_v1_bf16.safetensors"
-PIKA_SIGMAS = (1.0, 0.972973, 0.923077, 0.8, 0.571429, 0.333333, 0.0)
+PIKA_LORA_NAME = "pika_h3_flex_turbo_8step_hd_fl2va.safetensors"
+PIKA_LORA_PATH = "mh3" + chr(92) + "turbo" + chr(92) + PIKA_LORA_NAME
 from tool.server.inference_models import h3 as inference_h3
 from tool.server.test_models import h3 as test_h3
 
@@ -302,22 +302,41 @@ def test_classic_default_matches_both_template_paths_without_changing_legacy_cho
         assert model.normalize_settings(model.load_template(), lambda: 4, {"samplingMode": "current"})["samplingMode"] == "turbo"
 
 
+@pytest.mark.parametrize("get_model,test_surface", [(get_inference_model, False), (get_test_model, True)])
+def test_pika_hd_is_classic_with_only_the_documented_recipe_changes(get_model, test_surface):
+    model = get_model("minimax_h3")
+    classic = model.load_template("classic", packaged=True)
+    pika = model.load_template("pika", packaged=True)
+    if test_surface:
+        classic["138"]["inputs"]["lora_1"]["lora"] = PIKA_LORA_PATH
+    else:
+        classic["148"]["inputs"]["lora_name"] = PIKA_LORA_PATH
+    classic["124"]["inputs"].update(scheduler="simple", model=["165", 0])
+    classic["126"]["inputs"]["model"] = ["165", 0]
+    classic["165"] = {"class_type": "MiniMaxH3SigmaShift",
+                      "inputs": {"shift_video": 6, "shift_audio": 3, "model": ["138", 0]},
+                      "_meta": {"title": "MiniMax H3 Sigma Shift"}}
+    assert pika == classic
+
+
 def _assert_pika_reference_graph(graph):
-    assert graph["123"]["inputs"]["sampler_name"] == "lcm"
-    assert graph["124"]["class_type"] == "ManualSigmas"
-    assert graph["124"]["inputs"]["sigmas"] == "1.0, 0.972973, 0.923077, 0.8, 0.571429, 0.333333, 0.0"
+    assert graph["123"]["inputs"]["sampler_name"] == "euler"
+    assert graph["124"]["class_type"] == "BasicScheduler"
+    assert graph["124"]["inputs"] == {"scheduler": "simple", "steps": 8, "denoise": 1, "model": ["165", 0]}
     assert graph["125"]["inputs"]["sigmas"] == ["124", 0]
-    assert graph["126"]["inputs"]["model"] == ["138", 0]
-    assert graph["164"]["class_type"] == "LoraLoaderModelOnly"
-    assert graph["164"]["inputs"]["model"] == ["127", 0]
-    assert graph["164"]["inputs"]["lora_name"].replace(chr(92), "/").split("/")[-1] == PIKA_LORA_NAME
-    assert graph["164"]["inputs"]["strength_model"] == 1.0
+    assert graph["126"]["inputs"]["model"] == ["165", 0]
+    assert graph["165"]["class_type"] == "MiniMaxH3SigmaShift"
+    assert graph["165"]["inputs"] == {"shift_video": 6, "shift_audio": 3, "model": ["138", 0]}
     assert graph["131"]["inputs"]["clip"] == ["138", 1]
     assert graph["146"]["class_type"] == "ImpactWildcardProcessor"
     assert graph["131"]["inputs"]["prompt"] == ["146", 0]
-    assert graph["119"]["inputs"]["vae_name"] == "minimax_h3_video_vae_int8_convrot.safetensors"
-    assert graph["128"]["inputs"]["clip_name"] == "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
-    assert "161" not in graph and "163" not in graph
+    assert graph["127"]["inputs"]["unet_name"] == "mh3" + chr(92) + "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
+    assert graph["119"]["inputs"]["vae_name"] == "minimax_h3_video_vae_fp16.safetensors"
+    assert graph["120"]["inputs"]["vae_name"] == "minimax_h3_audio_vae_fp32.safetensors"
+    assert graph["128"]["inputs"]["clip_name"] == "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
+    assert graph["161"]["class_type"] == "PathchSageAttentionKJ"
+    assert graph["161"]["inputs"] == {"sage_attention": "auto", "allow_compile": False, "model": ["127", 0]}
+    assert "163" not in graph
 
 
 def test_pika_generate_and_studio_keep_reference_recipe_and_wildcard_inputs():
@@ -326,17 +345,23 @@ def test_pika_generate_and_studio_keep_reference_recipe_and_wildcard_inputs():
     settings = model.normalize_settings(template, lambda: 123, {"samplingMode": "pika"})
     prompt = "A {red|green} __subject__ moves."
     def resolve(name, *_):
-        return "mh3/turbo/" + name if name == PIKA_LORA_NAME else name
+        return "mh3/turbo/" + PIKA_LORA_NAME if name == PIKA_LORA_PATH else name
     graph = model.build_workflow(
         template, prompt, settings,
-        [{"name": "candidate.safetensors", "strength": 0.8}],
+        [{"name": "candidate.safetensors", "strength": 0.8}, {"name": "second.safetensors", "strength": 0.4}],
         {"first_frame": "first.png", "last_frame": "last.png"}, "test",
         lambda *_: [], resolve,
     )
     _assert_pika_reference_graph(graph)
-    assert graph["138"]["inputs"]["model"] == ["164", 0]
-    assert graph["138"]["inputs"]["clip"] == ["128", 0]
+    assert graph["148"]["class_type"] == "LoraLoader"
+    assert graph["148"]["inputs"]["model"] == ["161", 0]
+    assert graph["148"]["inputs"]["clip"] == ["128", 0]
+    assert graph["148"]["inputs"]["lora_name"] == "mh3/turbo/" + PIKA_LORA_NAME
+    assert graph["148"]["inputs"]["strength_model"] == graph["148"]["inputs"]["strength_clip"] == 1.0
+    assert graph["138"]["inputs"]["model"] == ["148", 0]
+    assert graph["138"]["inputs"]["clip"] == ["148", 1]
     assert graph["138"]["inputs"]["lora_1"] == {"on": True, "lora": "candidate.safetensors", "strength": 0.8}
+    assert graph["138"]["inputs"]["lora_2"] == {"on": True, "lora": "second.safetensors", "strength": 0.4}
     assert graph["146"]["inputs"]["wildcard_text"] == prompt
     assert graph["146"]["inputs"]["populated_text"] == prompt
     assert graph["146"]["inputs"]["seed"] == graph["129"]["inputs"]["noise_seed"] == 123
@@ -344,16 +369,16 @@ def test_pika_generate_and_studio_keep_reference_recipe_and_wildcard_inputs():
     assert graph["131"]["inputs"]["first_frame"] == ["190", 0]
     assert graph["131"]["inputs"]["last_frame"] == ["191", 0]
     evidence = submitted_sampling(graph, "pika", fixed_slots=fixed_lora_slots(template))
-    assert evidence["steps"] == 6
-    assert evidence["scheduler"] == "manual"
-    assert evidence["sampler"] == "lcm"
-    assert evidence["sigmas"] == list(PIKA_SIGMAS)
+    assert evidence["steps"] == 8
+    assert evidence["scheduler"] == "simple"
+    assert evidence["sampler"] == "euler"
+    assert "sigmas" not in evidence
     assert evidence["turboStrength"] == 1.0
-    assert len(evidence["loras"]) == 2
-    assert model.effective_input(graph)["samplingSteps"] == 6
-    assert model.effective_input(graph)["requiredLoras"] == [{"name": "mh3/turbo/" + PIKA_LORA_NAME, "strengthModel": 1.0, "strengthClip": 0.0}]
+    assert len(evidence["loras"]) == 3
+    assert model.effective_input(graph)["samplingSteps"] == 8
+    assert model.effective_input(graph)["requiredLoras"] == [{"name": "mh3/turbo/" + PIKA_LORA_NAME, "strengthModel": 1.0, "strengthClip": 1.0}]
     assert model.base_loras(model.resolve_assets(template, lambda *_: [], resolve)) == ["mh3/turbo/" + PIKA_LORA_NAME]
-    assert template["164"]["inputs"]["lora_name"] == PIKA_LORA_NAME
+    assert template["148"]["inputs"]["lora_name"] == PIKA_LORA_PATH
     assert "lora_1" not in template["138"]["inputs"]
     assert is_acceleration_lora("mh3/turbo/" + PIKA_LORA_NAME)
 
@@ -364,24 +389,28 @@ def test_pika_test_uses_same_recipe_with_and_without_content_lora(candidate):
     template = model.load_template("pika")
     # Test freezes the expanded prompt before binding it to the original wildcard node.
     def resolve(name, *_):
-        return "mh3/turbo/" + name if name == PIKA_LORA_NAME else name
+        return "mh3/turbo/" + PIKA_LORA_NAME if name == PIKA_LORA_PATH else name
     resolved = model.resolve_assets(template, lambda *_: [], resolve)
     settings = model.normalize_settings(resolved, lambda: 123, {"samplingMode": "pika"})
     graph = model.build_workflow(resolved, "A red subject moves.", candidate, settings=settings, strength_model=0.8)
     _assert_pika_reference_graph(graph)
+    assert graph["138"]["inputs"]["lora_1"] == {"on": True, "lora": "mh3/turbo/" + PIKA_LORA_NAME, "strength": 1}
     assert graph["146"]["inputs"]["wildcard_text"] == graph["146"]["inputs"]["populated_text"] == "A red subject moves."
     assert graph["146"]["inputs"]["mode"] == "fixed"
     assert graph["129"]["inputs"]["noise_seed"] == 123
     if candidate:
-        assert graph["148"]["inputs"]["model"] == ["164", 0]
+        assert graph["148"]["inputs"]["model"] == ["161", 0]
+        assert graph["148"]["inputs"]["clip"] == ["128", 0]
         assert graph["148"]["inputs"]["lora_name"] == candidate
         assert graph["148"]["inputs"]["strength_model"] == 0.8
         assert graph["138"]["inputs"]["model"] == ["148", 0]
+        assert graph["138"]["inputs"]["clip"] == ["148", 1]
     else:
         assert "148" not in graph
-        assert graph["138"]["inputs"]["model"] == ["164", 0]
+        assert graph["138"]["inputs"]["model"] == ["161", 0]
+        assert graph["138"]["inputs"]["clip"] == ["128", 0]
     evidence = submitted_sampling(graph, "pika", fixed_slots=fixed_lora_slots(template, candidate_node="148"))
-    assert evidence["steps"] == 6
+    assert evidence["steps"] == 8
     assert len(evidence["loras"]) == (2 if candidate else 1)
 
 
@@ -400,8 +429,8 @@ def test_pika_rejects_disconnected_task_inputs(node, key, value, match):
 
 def test_pika_allows_edited_manual_sigmas_and_actual_strength():
     graph = get_inference_model("minimax_h3").load_template("pika")
-    graph["124"]["inputs"]["sigmas"] = "1.0, 0.7, 0.0"
-    graph["164"]["inputs"]["strength_model"] = 0.85
+    graph["124"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": "1.0, 0.7, 0.0"}}
+    graph["148"]["inputs"]["strength_model"] = 0.85
     evidence = submitted_sampling(graph, "pika", fixed_slots=fixed_lora_slots(graph))
     assert evidence["steps"] == 2
     assert evidence["sigmas"] == [1.0, 0.7, 0.0]
@@ -422,7 +451,7 @@ def test_pika_missing_required_asset():
 
 
 @pytest.mark.parametrize("surface", ["generate", "studio"])
-def test_pika_execution_submits_wildcards_and_persists_manual_sampling(monkeypatch, surface):
+def test_pika_execution_submits_wildcards_and_persists_hd_sampling(monkeypatch, surface):
     from tool.server import generate_generation, storyboard_generation
 
     module = generate_generation if surface == "generate" else storyboard_generation
@@ -452,7 +481,7 @@ def test_pika_execution_submits_wildcards_and_persists_manual_sampling(monkeypat
             return {}
         monkeypatch.setattr(module, "persist_result", persist)
         module.execute("job", request)
-        assert persisted["samplingSteps"] == 6
+        assert persisted["samplingSteps"] == 8
         assert persisted["resolvedPrompt"] == "A red subject moves."
     else:
         def add_take(*_, **kwargs):
@@ -461,11 +490,12 @@ def test_pika_execution_submits_wildcards_and_persists_manual_sampling(monkeypat
         monkeypatch.setattr(module, "add_take_upload", add_take)
         monkeypatch.setattr(module, "execution_update_job", lambda *_, **__: None)
         assert module.execute_inference("job", request, {"storyId": "story", "sceneId": "scene"}) == {"takeId": "take"}
-        assert persisted["effectiveInput"]["samplingSteps"] == 6
+        assert persisted["effectiveInput"]["samplingSteps"] == 8
     assert len(submitted) == 1
     _assert_pika_reference_graph(submitted[0])
     assert submitted[0]["146"]["inputs"]["wildcard_text"] == prompt
     assert submitted[0]["146"]["inputs"]["seed"] == 123
-    assert persisted["submittedSampling"]["steps"] == 6
-    assert persisted["submittedSampling"]["sigmas"] == list(PIKA_SIGMAS)
+    assert persisted["submittedSampling"]["steps"] == 8
+    assert persisted["submittedSampling"]["sampler"] == "euler"
+    assert persisted["submittedSampling"]["scheduler"] == "simple"
     assert persisted["workflowFile"] == "minimax_h3_inference_pika_api.json"

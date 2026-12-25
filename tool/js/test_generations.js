@@ -5387,7 +5387,7 @@
 
   function normalizeTestSamplingMode(value) {
     var mode = String(value || 'classic');
-    if (mode === 'current' || mode === 'single') return 'turbo';
+    if (mode === 'current' || mode === 'single' || mode === 'turbo') return 'classic';
     if (mode === 'no_turbo') return 'quality';
     return mode;
   }

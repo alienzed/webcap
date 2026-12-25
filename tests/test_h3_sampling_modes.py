@@ -370,16 +370,16 @@ def _assert_pika_reference_graph(graph):
     assert graph["124"]["class_type"] == "ManualSigmas"
     assert graph["124"]["inputs"]["sigmas"] == "1.0, 0.972973, 0.923077, 0.8, 0.571429, 0.333333, 0.0"
     assert graph["125"]["inputs"]["sigmas"] == ["124", 0]
-    assert graph["126"]["inputs"]["model"] == ["138", 0]
+    assert graph["126"]["inputs"]["model"] == ["164", 0]
     assert graph["164"]["class_type"] == "LoraLoaderModelOnly"
-    assert graph["164"]["inputs"]["model"] == ["127", 0]
+    assert graph["164"]["inputs"]["model"] == ["138", 0]
     assert graph["164"]["inputs"]["lora_name"].replace(chr(92), "/").split("/")[-1] == PIKA_LORA_NAME
     assert graph["164"]["inputs"]["strength_model"] == 1.0
     assert graph["131"]["inputs"]["clip"] == ["138", 1]
     assert graph["146"]["class_type"] == "ImpactWildcardProcessor"
     assert graph["131"]["inputs"]["prompt"] == ["146", 0]
     assert graph["119"]["inputs"]["vae_name"] == "minimax_h3_video_vae_int8_convrot.safetensors"
-    assert graph["128"]["inputs"]["clip_name"] == "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
+    assert graph["128"]["inputs"]["clip_name"] == "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
     assert "161" not in graph and "163" not in graph
 
 
@@ -392,14 +392,16 @@ def test_pika_generate_and_studio_keep_reference_recipe_and_wildcard_inputs():
         return "mh3/turbo/" + name if name == PIKA_LORA_NAME else name
     graph = model.build_workflow(
         template, prompt, settings,
-        [{"name": "candidate.safetensors", "strength": 0.8}],
+        [{"name": "candidate.safetensors", "strength": 0.8},
+         {"name": "motion.safetensors", "strength": 0.4}],
         {"first_frame": "first.png", "last_frame": "last.png"}, "test",
         lambda *_: [], resolve,
     )
     _assert_pika_reference_graph(graph)
-    assert graph["138"]["inputs"]["model"] == ["164", 0]
+    assert graph["138"]["inputs"]["model"] == ["127", 0]
     assert graph["138"]["inputs"]["clip"] == ["128", 0]
     assert graph["138"]["inputs"]["lora_1"] == {"on": True, "lora": "candidate.safetensors", "strength": 0.8}
+    assert graph["138"]["inputs"]["lora_2"] == {"on": True, "lora": "motion.safetensors", "strength": 0.4}
     assert graph["146"]["inputs"]["wildcard_text"] == prompt
     assert graph["146"]["inputs"]["populated_text"] == prompt
     assert graph["146"]["inputs"]["seed"] == graph["129"]["inputs"]["noise_seed"] == 123
@@ -412,7 +414,9 @@ def test_pika_generate_and_studio_keep_reference_recipe_and_wildcard_inputs():
     assert evidence["sampler"] == "lcm"
     assert evidence["sigmas"] == list(PIKA_SIGMAS)
     assert evidence["turboStrength"] == 1.0
-    assert len(evidence["loras"]) == 2
+    assert [(item["name"], item["strength"]) for item in evidence["loras"]] == [
+        ("candidate.safetensors", 0.8), ("motion.safetensors", 0.4), ("mh3/turbo/" + PIKA_LORA_NAME, 1.0),
+    ]
     assert model.effective_input(graph)["samplingSteps"] == 6
     assert model.effective_input(graph)["requiredLoras"] == [{"name": "mh3/turbo/" + PIKA_LORA_NAME, "strengthModel": 1.0, "strengthClip": 0.0}]
     assert model.base_loras(graph) == ["mh3/turbo/" + PIKA_LORA_NAME]
@@ -436,16 +440,16 @@ def test_pika_test_uses_same_recipe_with_and_without_content_lora(candidate):
     assert graph["146"]["inputs"]["mode"] == "fixed"
     assert graph["129"]["inputs"]["noise_seed"] == 123
     if candidate:
-        assert graph["148"]["inputs"]["model"] == ["164", 0]
+        assert graph["148"]["inputs"]["model"] == ["127", 0]
         assert graph["148"]["inputs"]["lora_name"] == candidate
         assert graph["148"]["inputs"]["strength_model"] == 0.8
         assert graph["138"]["inputs"]["model"] == ["148", 0]
     else:
         assert "148" not in graph
-        assert graph["138"]["inputs"]["model"] == ["164", 0]
+        assert graph["138"]["inputs"]["model"] == ["127", 0]
     evidence = submitted_sampling(graph, "pika")
     assert evidence["steps"] == 6
-    assert len(evidence["loras"]) == (2 if candidate else 1)
+    assert [item["name"] for item in evidence["loras"]] == ([candidate] if candidate else []) + ["mh3/turbo/" + PIKA_LORA_NAME]
 
 
 @pytest.mark.parametrize("node,key,value,match", [
@@ -455,7 +459,9 @@ def test_pika_test_uses_same_recipe_with_and_without_content_lora(candidate):
     ("131", "prompt", "bypassed", "wildcard processor output"),
     ("164", "strength_model", 0.9, "model-only Flex"),
     ("164", "model", ["other", 0], "model-only Flex"),
-    ("138", "model", ["127", 0], "LoRA loader is not connected"),
+    ("138", "model", ["other", 0], "LoRA loader is not connected"),
+    ("126", "model", ["138", 0], "guider is not connected"),
+    ("164", "model", ["127", 0], "model-only Flex"),
 ])
 def test_pika_rejects_wrong_recipe_and_disconnected_inputs(node, key, value, match):
     graph = get_inference_model("minimax_h3").load_template("pika")

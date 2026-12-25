@@ -109,7 +109,7 @@
   "126": {
     "inputs": {
       "model": [
-        "138",
+        "164",
         0
       ],
       "conditioning": [
@@ -134,7 +134,7 @@
   },
   "128": {
     "inputs": {
-      "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "clip_name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
       "type": "minimax",
       "device": "default"
     },
@@ -213,7 +213,7 @@
       },
       "➕ Add Lora": "",
       "model": [
-        "164",
+        "127",
         0
       ],
       "clip": [
@@ -283,7 +283,7 @@
       "lora_name": "pika_h3_flex_fl2va_v1_bf16.safetensors",
       "strength_model": 1.0,
       "model": [
-        "127",
+        "138",
         0
       ]
     },

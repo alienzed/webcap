@@ -65,23 +65,17 @@ def submitted_sampling(workflow, mode, *, allow_legacy_test_clip=False, allow_le
             raise ValueError("H3 conditioning bypasses the effective LoRA CLIP chain.")
         sources = []
         pika = workflow.get("164")
-        if pika is not None:
-            pika_inputs = pika["inputs"]
-            sources.append({
-                "name": str(pika_inputs["lora_name"]),
-                "strength": float(pika_inputs["strength_model"]),
-                "source": "LoraLoaderModelOnly",
-            })
         if mode != "pika" and pika is not None:
             raise ValueError("H3 " + mode + " must not use the Pika adapter node.")
-        if mode == "pika" and (
-            pika is None
-            or pika.get("class_type") != "LoraLoaderModelOnly"
-            or pika["inputs"]["model"] != ["127", 0]
-            or lora_basename(pika_inputs["lora_name"]) != PIKA_LORA_NAME
-            or float(pika_inputs["strength_model"]) != 1.0
-        ):
-            raise ValueError("H3 Pika requires the original model-only Flex FL2VA LoRA at strength 1.0.")
+        if mode == "pika":
+            if (
+                pika is None
+                or pika.get("class_type") != "LoraLoaderModelOnly"
+                or pika["inputs"]["model"] != ["138", 0]
+                or lora_basename(pika["inputs"]["lora_name"]) != PIKA_LORA_NAME
+                or float(pika["inputs"]["strength_model"]) != 1.0
+            ):
+                raise ValueError("H3 Pika requires the model-only Flex FL2VA LoRA at strength 1.0 in the expected LoRA chain.")
         single = workflow.get("148")
         if single is not None:
             inputs = single["inputs"]
@@ -97,6 +91,12 @@ def submitted_sampling(workflow, mode, *, allow_legacy_test_clip=False, allow_le
                     "strength": float(entry["strength"]),
                     "source": "Power Lora Loader",
                 })
+        if mode == "pika":
+            sources.append({
+                "name": str(pika["inputs"]["lora_name"]),
+                "strength": float(pika["inputs"]["strength_model"]),
+                "source": "LoraLoaderModelOnly",
+            })
         turbo = [
             item for item in sources
             if is_acceleration_lora(item["name"])
@@ -114,7 +114,7 @@ def submitted_sampling(workflow, mode, *, allow_legacy_test_clip=False, allow_le
             and sampler_name == "euler" and "163" in workflow
         )
         spark_required = (mode == "turbo" and not legacy_turbo) or legacy_lightx2v
-        patched_model = ["163", 0] if spark_required else ["138", 0]
+        patched_model = ["163", 0] if spark_required else (["164", 0] if mode == "pika" else ["138", 0])
         if mode != "pika" and scheduler["model"] != patched_model:
             raise ValueError("H3 scheduler is not connected to the effective model.")
         if workflow["126"]["inputs"]["model"] != patched_model:
@@ -155,7 +155,7 @@ def submitted_sampling(workflow, mode, *, allow_legacy_test_clip=False, allow_le
         # Quality and the original Pika reference bypass attention patches.
         if mode in ("quality", "pika") and "161" in workflow:
             raise ValueError("H3 " + mode.title() + " must bypass Sage Attention.")
-        base_model_source = ["164", 0] if mode == "pika" else (["161", 0] if accelerated else ["127", 0])
+        base_model_source = ["161", 0] if accelerated and mode != "pika" else ["127", 0]
         expected_source = ["148", 0] if single is not None else base_model_source
         if power["model"] != expected_source:
             raise ValueError("H3 LoRA loader is not connected to the effective model.")

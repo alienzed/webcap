@@ -16,9 +16,28 @@ candidate node is bypassed for Generate.
 same task fields and existing workflow IDs, including legacy aliases. Do not
 add a second recipe format, universal graph interpreter or custom ComfyUI node.
 Use the existing object-info asset lookup and normal ComfyUI submission for
-validation. This is a backend/file-based MVP, not a graphical workflow editor.
+validation. The settings form edits selected native inputs, not the graph topology.
 
 ### Using the defaults
+
+Open **App Settings → Workflows** and select a registered workflow. The form
+reads the effective graph, showing its diffusion model, text encoder, VAEs,
+existing fixed LoRA names/strengths, and applicable sampler, schedule, steps,
+denoise or explicit sigmas. Supported name fields offer suggestions from
+ComfyUI object-info when focused; manual entry remains available offline.
+Content/candidate LoRA inputs are not editable here. The fixed LoRA enable
+toggle is available only for slots that already support it.
+
+**Save workflow** creates or updates the complete local API JSON only if
+something changed. **Reset to factory** deletes that workflow's local copy
+(including any manual edits); it also works if the copy has malformed JSON.
+Reload reads the current file, and a stale form cannot overwrite a newer
+manual edit. These actions are separate from the main app-config save and
+apply to newly queued requests without rebooting. Field edits validate
+literal types/numeric values; ComfyUI still validates asset availability and
+model/node compatibility on submission.
+
+The same files can be edited manually:
 
 1. Find the shipped graph in `tool/templates/comfyui/`.
 2. Copy the complete API-format JSON, with its existing filename, into
@@ -127,8 +146,8 @@ Safe implementation sequence:
    exercise customized graphs and visible failures through the three surfaces.
    Test real render equivalence and variant LoRA ordering on the training GPU.
 4. Only after the GPU check, consolidate Test/production recipes where the
-   ordering is intentionally agreed. If editing via WebCap is warranted, expose
-   selected loader inputs from existing object-info metadata and save the actual
-   API graph; do not invent a parallel settings database. A native canvas
-   import/export and portable binding discovery are follow-up proofs, not part
-   of this MVP.
+   ordering is intentionally agreed. The settings editor exposes selected
+   native loader/sampling inputs with on-demand object-info suggestions and
+   saves the actual API graph, not a parallel settings database. A native
+   canvas import/export and portable binding discovery are follow-up proofs,
+   not part of this MVP.

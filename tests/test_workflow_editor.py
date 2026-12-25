@@ -1,0 +1,156 @@
+import copy
+import json
+
+import pytest
+
+from tool.server import workflow_defaults, workflow_templates, inference_runtime
+from tool.server.inference_models import get_inference_model
+from tool.server.test_models import get_test_model
+
+
+@pytest.fixture
+def local(tmp_path, monkeypatch):
+    monkeypatch.setattr(workflow_templates, "inference_workflows_root", lambda: tmp_path / "workflows")
+    return tmp_path / "workflows"
+
+
+def fields(details):
+    assert "error" not in details, details
+    return {f["id"]: f["value"] for f in details["fields"]}
+
+
+def test_catalog_includes_only_registered_workflows_and_shared_krea(local):
+    catalog = workflow_defaults.catalog()
+    assert len(catalog) == 11
+    assert len({e["id"] for e in catalog}) == 11
+    for entry in catalog:
+        data = workflow_defaults.details(entry["id"])
+        assert not data["override"]
+        assert fields(data)
+    krea = next(e for e in catalog if "krea2" in e["id"])
+    assert "Generate / Studio, Test Generations" in krea["label"]
+    assert not local.exists()
+
+
+@pytest.mark.parametrize("test_surface", [False, True])
+def test_editing_reads_and_changes_executable_graph_without_touching_task_inputs(local, test_surface):
+    model = (get_test_model if test_surface else get_inference_model)("minimax_h3")
+    workflow_id = model.template_path("classic").name
+    original = model.load_template("classic")
+    details = workflow_defaults.details(workflow_id)
+    values = fields(details)
+    assert values["127.unet_name"] == original["127"]["inputs"]["unet_name"]
+    assert values["124.steps"] == original["124"]["inputs"]["steps"]
+    lora_name = "138.lora_1.lora" if test_surface else "148.lora_name"
+    lora_strength = "138.lora_1.strength" if test_surface else "148.strength_model"
+    assert lora_name in values and lora_strength in values
+    assert ("148.lora_name" in values) is not test_surface
+    assert not any(key.startswith(("146.", "129.", "133.", "115.")) for key in values)
+
+    assert not workflow_defaults.save(workflow_id, details["revision"], {})["override"]
+    edited = workflow_defaults.save(workflow_id, details["revision"], {
+        "127.unet_name": "unpruned.safetensors",
+        "124.steps": 12,
+        lora_name: "new_acceleration.safetensors",
+        lora_strength: 0.7,
+    })
+    assert edited["override"]
+    assert fields(edited)["127.unet_name"] == "unpruned.safetensors"
+    expected = copy.deepcopy(original)
+    expected["127"]["inputs"]["unet_name"] = "unpruned.safetensors"
+    expected["124"]["inputs"]["steps"] = 12
+    if test_surface:
+        expected["138"]["inputs"]["lora_1"].update(lora="new_acceleration.safetensors", strength=0.7)
+    else:
+        expected["148"]["inputs"].update(lora_name="new_acceleration.safetensors", strength_model=0.7)
+    assert model.load_template("classic") == expected
+    assert json.loads((local / workflow_id).read_text()) == expected
+    assert model.load_template("classic", packaged=True) == original
+    assert not workflow_defaults.reset(workflow_id)["override"]
+    assert model.load_template("classic") == original
+    assert not (local / workflow_id).exists()
+
+
+def test_save_preserves_manual_edits_and_rejects_stale_ui(local):
+    model = get_inference_model("krea2_raw")
+    workflow_id = model.template_path().name
+    initial = workflow_defaults.details(workflow_id)
+    graph = model.load_template()
+    graph["265"]["inputs"]["eta"] = 0.9
+    graph["265"]["_meta"]["title"] = "Custom"
+    local.mkdir()
+    path = local / workflow_id
+    path.write_text(json.dumps(graph))
+    with pytest.raises(ValueError, match="changed since"):
+        workflow_defaults.save(workflow_id, initial["revision"], {"265.steps": 7})
+    details = workflow_defaults.details(workflow_id)
+    assert "334.lora_name" not in fields(details)
+    assert {"265.steps", "274.steps", "315.lora_1.lora", "315.lora_2.lora"}.issubset(fields(details))
+    workflow_defaults.save(workflow_id, details["revision"], {"265.steps": 7, "315.lora_2.on": False})
+    graph["265"]["inputs"]["steps"] = 7
+    graph["315"]["inputs"]["lora_2"]["on"] = False
+    assert model.load_template() == get_test_model("krea2_raw").load_template() == graph
+
+
+@pytest.mark.parametrize("changes", [
+    {"146.wildcard_text": "not editable"},
+    {"124.steps": 0},
+    {"124.steps": 2.5},
+    {"124.steps": "8"},
+    {"124.denoise": 1.1},
+    {"127.unet_name": ""},
+    {"148.strength_model": float("inf")},
+])
+def test_invalid_changes_do_not_create_override(local, changes):
+    workflow_id = get_inference_model("minimax_h3").template_path("classic").name
+    details = workflow_defaults.details(workflow_id)
+    with pytest.raises(ValueError):
+        workflow_defaults.save(workflow_id, details["revision"], changes)
+    assert not local.exists()
+
+
+def test_manual_sigmas_and_corrupt_override_reset(local):
+    model = get_inference_model("minimax_h3")
+    workflow_id = model.template_path("pika").name
+    details = workflow_defaults.details(workflow_id)
+    assert "124.sigmas" in fields(details)
+    assert "124.steps" not in fields(details)
+    for bad in ("1, huh, 0", "1", "1, nan, 0"):
+        with pytest.raises(ValueError):
+            workflow_defaults.save(workflow_id, details["revision"], {"124.sigmas": bad})
+    workflow_defaults.save(workflow_id, details["revision"], {"124.sigmas": "1, 0.5, 0"})
+    assert model.load_template("pika")["124"]["inputs"]["sigmas"] == "1, 0.5, 0"
+    (local / workflow_id).write_text("broken JSON")
+    broken = workflow_defaults.details(workflow_id)
+    assert broken["override"] and broken["error"] and not broken["fields"]
+    restored = workflow_defaults.reset(workflow_id)
+    assert fields(restored) == fields(details)
+    assert not restored["override"]
+
+
+def test_comfyui_choices_are_on_demand_and_use_existing_metadata(local, monkeypatch):
+    calls = []
+    monkeypatch.setattr(inference_runtime, "available_names", lambda *args: calls.append(args) or ["new.safetensors"])
+    workflow_id = get_test_model("minimax_h3").template_path("classic").name
+    workflow_defaults.details(workflow_id)
+    assert not calls
+    assert workflow_defaults.choices(workflow_id, "138.lora_1.lora") == ["new.safetensors"]
+    assert calls[0][:2] == ("LoraLoader", "lora_name")
+    with pytest.raises(ValueError):
+        workflow_defaults.choices(workflow_id, "148.lora_name")
+    with pytest.raises(ValueError):
+        workflow_defaults.reset("../config.json")
+
+
+def test_workflow_routes_round_trip(local):
+    from tool.server.app import app
+    client = app.test_client()
+    entries = client.get("/app/workflows").get_json()["workflows"]
+    url = "/app/workflows/" + entries[0]["id"]
+    detail = client.get(url).get_json()
+    response = client.post(url, json={"action": "save", "revision": detail["revision"], "changes": {"124.steps": 9}})
+    assert response.status_code == 200
+    assert fields(response.get_json())["124.steps"] == 9
+    assert client.post(url, json={"action": "save", "revision": detail["revision"], "changes": {"124.steps": 10}}).status_code == 400
+    assert client.post(url, json={"action": "reset"}).get_json()["override"] is False
+    assert client.get("/app/workflows/not-a-workflow.json").status_code == 400

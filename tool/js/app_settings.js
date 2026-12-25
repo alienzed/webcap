@@ -18,7 +18,7 @@ var appSettingsTestCopyRoots = [
 ];
 
 function setAppSettingsTab(tabName, focusTab) {
-  var next = ['general', 'models', 'training', 'director', 'guidance', 'system'].indexOf(tabName) !== -1 ? tabName : 'general';
+  var next = ['general', 'models', 'workflows', 'training', 'director', 'guidance', 'system'].indexOf(tabName) !== -1 ? tabName : 'general';
   appSettingsActiveTab = next;
   var selectedButton = null;
   Array.prototype.forEach.call(document.querySelectorAll('[data-app-settings-tab]'), function (button) {
@@ -33,6 +33,14 @@ function setAppSettingsTab(tabName, focusTab) {
     panel.classList.toggle('hidden', !active);
     panel.hidden = !active;
   });
+  [ui.appSettingsSaveBtn, ui.appSettingsSaveReloadBtn, ui.appSettingsStatusEl].forEach(function (button) {
+    if (button) button.classList.toggle('hidden', next === 'workflows');
+  });
+  document.querySelectorAll('[data-workflow-defaults-control]').forEach(function (element) {
+    element.classList.toggle('hidden', next !== 'workflows');
+  });
+  if (ui.appSettingsCancelBtn) ui.appSettingsCancelBtn.textContent = next === 'workflows' ? 'Close' : 'Cancel';
+  if (next === 'workflows') workflowDefaultsOpen();
   if (focusTab && selectedButton) selectedButton.focus();
 }
 
@@ -562,7 +570,7 @@ function openAppSettingsModal(tabName, guidanceModuleId) {
 }
 
 function closeAppSettingsModal() {
-  if (!ui.appSettingsModalEl) return;
+  if (!ui.appSettingsModalEl || !workflowDefaultsClose()) return;
   ui.appSettingsModalEl.classList.add('hidden');
   ui.appSettingsModalEl.setAttribute('aria-hidden', 'true');
 }
@@ -792,7 +800,7 @@ function wireAppSettingsUi() {
       setAppSettingsTab(button.getAttribute('data-app-settings-tab'), false);
     };
     button.onkeydown = function (event) {
-      var tabs = ['general', 'models', 'training', 'director', 'guidance', 'system'];
+      var tabs = ['general', 'models', 'workflows', 'training', 'director', 'guidance', 'system'];
       var current = tabs.indexOf(button.getAttribute('data-app-settings-tab'));
       var next = current;
       if (event.key === 'ArrowRight') next = (current + 1) % tabs.length;

@@ -17,7 +17,8 @@ test('Sampling lives in the Generation Settings header, without an Advanced togg
   const heading=between(markup,'<div class="generate-inspector-heading">','<section class="generate-output-settings">');
   assert.match(heading,/id="generate-field-samplingMode"/);
   assert.match(heading,/<select id="generate-sampling-mode"/);
-  assert.match(heading,/<option value="turbo">/);
+  assert.match(heading,/<option value="pika">Pika HD<\/option>/);
+  assert.doesNotMatch(heading,/<option value="turbo">/);
   assert.match(heading,/<option value="quality">/);
   assert.doesNotMatch(markup,/id="generate-advanced-toggle"|id="generate-advanced-panel"/);
   assert.doesNotMatch(generate,/generate-advanced-toggle|generate-advanced-panel/);
@@ -51,4 +52,15 @@ test('Moving controls does not alter model field visibility or submitted setting
     assert.ok(generate.includes("if (fieldVisible('"+field+"')) settings."+field+
       " = el('"+control+"').value"),field+' is still submitted conditionally');
   }
+});
+
+test('New H3 mode choices retire PDMD consistently across generation surfaces',()=>{
+  const bench=between(markup,'<select id="test-generations-sampling-mode">','</select>');
+  assert.match(bench,/<option value="pika">Pika HD<\/option>/);
+  assert.doesNotMatch(bench,/<option value="turbo">/);
+  const storyboard=fs.readFileSync('tool/js/storyboard.js','utf8');
+  const sceneSelect=between(storyboard,'<select data-scene-field="samplingMode">','</select>');
+  assert.match(sceneSelect,/>Pika HD<\/option>/);
+  assert.match(sceneSelect,/sceneMode === 'turbo' \? '<option value="turbo" selected disabled>PDMD \(retired\)<\/option>' : ''/);
+  assert.equal((sceneSelect.match(/<option value="turbo"/g)||[]).length,1);
 });

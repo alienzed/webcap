@@ -12,7 +12,7 @@
   },
   "119": {
     "inputs": {
-      "vae_name": "minimax_h3_video_vae_int8_convrot.safetensors"
+      "vae_name": "minimax_h3_video_vae_fp16.safetensors"
     },
     "class_type": "VAELoader",
     "_meta": {
@@ -62,7 +62,7 @@
   },
   "123": {
     "inputs": {
-      "sampler_name": "lcm"
+      "sampler_name": "euler"
     },
     "class_type": "KSamplerSelect",
     "_meta": {
@@ -71,11 +71,17 @@
   },
   "124": {
     "inputs": {
-      "sigmas": "1.0, 0.972973, 0.923077, 0.8, 0.571429, 0.333333, 0.0"
+      "scheduler": "simple",
+      "steps": 8,
+      "denoise": 1,
+      "model": [
+        "165",
+        0
+      ]
     },
-    "class_type": "ManualSigmas",
+    "class_type": "BasicScheduler",
     "_meta": {
-      "title": "Pika H3 Flex — reference sigmas"
+      "title": "BasicScheduler"
     }
   },
   "125": {
@@ -109,7 +115,7 @@
   "126": {
     "inputs": {
       "model": [
-        "138",
+        "165",
         0
       ],
       "conditioning": [
@@ -134,7 +140,7 @@
   },
   "128": {
     "inputs": {
-      "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "clip_name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
       "type": "minimax",
       "device": "default"
     },
@@ -211,6 +217,11 @@
       "PowerLoraLoaderHeaderWidget": {
         "type": "PowerLoraLoaderHeaderWidget"
       },
+      "lora_1": {
+        "on": true,
+        "lora": "mh3\\turbo\\pika_h3_flex_turbo_8step_hd_fl2va.safetensors",
+        "strength": 1
+      },
       "➕ Add Lora": "",
       "model": [
         "148",
@@ -271,7 +282,7 @@
       "strength_model": 0.9,
       "strength_clip": 1,
       "model": [
-        "164",
+        "161",
         0
       ],
       "clip": [
@@ -282,6 +293,20 @@
     "class_type": "LoraLoader",
     "_meta": {
       "title": "Load LoRA (Model and CLIP)"
+    }
+  },
+  "161": {
+    "inputs": {
+      "sage_attention": "auto",
+      "allow_compile": false,
+      "model": [
+        "127",
+        0
+      ]
+    },
+    "class_type": "PathchSageAttentionKJ",
+    "_meta": {
+      "title": "Patch Sage Attention KJ"
     }
   },
   "162": {
@@ -297,18 +322,18 @@
       "title": "Prune Outputs"
     }
   },
-  "164": {
+  "165": {
     "inputs": {
-      "lora_name": "pika_h3_flex_fl2va_v1_bf16.safetensors",
-      "strength_model": 1.0,
+      "shift_video": 6,
+      "shift_audio": 3,
       "model": [
-        "127",
+        "138",
         0
       ]
     },
-    "class_type": "LoraLoaderModelOnly",
+    "class_type": "MiniMaxH3SigmaShift",
     "_meta": {
-      "title": "Pika H3 Flex (FL2VA)"
+      "title": "MiniMax H3 Sigma Shift"
     }
   }
 }

@@ -21,8 +21,10 @@ def fields(details):
 
 def test_catalog_includes_only_registered_workflows_and_shared_krea(local):
     catalog = workflow_defaults.catalog()
-    assert len(catalog) == 11
-    assert len({e["id"] for e in catalog}) == 11
+    assert len(catalog) == 9
+    assert len({e["id"] for e in catalog}) == 9
+    assert not any("single_api" in e["id"] for e in catalog)
+    assert sum("Pika HD" in e["label"] for e in catalog) == 2
     for entry in catalog:
         data = workflow_defaults.details(entry["id"])
         assert not data["override"]
@@ -112,7 +114,12 @@ def test_invalid_changes_do_not_create_override(local, changes):
 def test_manual_sigmas_and_corrupt_override_reset(local):
     model = get_inference_model("minimax_h3")
     workflow_id = model.template_path("pika").name
-    details = workflow_defaults.details(workflow_id)
+    factory = workflow_defaults.details(workflow_id)
+    assert fields(factory)["124.steps"] == 8
+    assert fields(factory)["148.strength_clip"] == 1.0
+    graph = json.loads(factory["json"])
+    graph["124"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": "1, 0"}}
+    details = workflow_defaults.save(workflow_id, factory["revision"], {}, json.dumps(graph))
     assert "124.sigmas" in fields(details)
     assert "124.steps" not in fields(details)
     for bad in ("1, huh, 0", "1", "1, nan, 0"):
@@ -124,7 +131,7 @@ def test_manual_sigmas_and_corrupt_override_reset(local):
     broken = workflow_defaults.details(workflow_id)
     assert broken["override"] and broken["error"] and not broken["fields"]
     restored = workflow_defaults.reset(workflow_id)
-    assert fields(restored) == fields(details)
+    assert fields(restored) == fields(factory)
     assert not restored["override"]
 
 

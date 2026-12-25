@@ -62,7 +62,7 @@
   },
   "123": {
     "inputs": {
-      "sampler_name": "er_sde"
+      "sampler_name": "euler"
     },
     "class_type": "KSamplerSelect",
     "_meta": {
@@ -130,7 +130,7 @@
   },
   "127": {
     "inputs": {
-      "unet_name": "mh3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "unet_name": "mh3\\minimax_h3_fl2va_int8_convrot.safetensors",
       "weight_dtype": "default"
     },
     "class_type": "UNETLoader",
@@ -219,7 +219,7 @@
       },
       "lora_1": {
         "on": true,
-        "lora": "mh3\\minimax_h3_fl2v_turbo_8step_v1.2_768p_pruned_avg_rank_24_bf16.safetensors",
+        "lora": "mh3\\turbo\\minimax_h3_fl2v_turbo_8step_v1.2_768p_comfyui_bf16.safetensors",
         "strength": 1
       },
       "➕ Add Lora": "",
@@ -278,7 +278,7 @@
   },
   "148": {
     "inputs": {
-      "lora_name": "mh3\\minimax_h3_fl2v_turbo_8step_v1.2_768p_pruned_avg_rank_24_bf16.safetensors",
+      "lora_name": "mh3\\turbo\\minimax_h3_fl2v_turbo_8step_v1.2_768p_comfyui_bf16.safetensors",
       "strength_model": 0.9,
       "strength_clip": 1,
       "model": [

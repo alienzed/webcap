@@ -7,7 +7,8 @@ from tool.server.h3_sampling import fixed_lora_slots, is_acceleration_lora, norm
 # Exact stock recipes are tested here, not imposed on edited workflows at runtime.
 CLASSIC_LORA_NAME = "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors"
 PDMD_LORA_NAME = "minimax_h3_pdmd_4nfe_comfyui_v6.safetensors"
-LIGHTX2V_LORA_NAME = "minimax_h3_fl2v_turbo_8step_v1.2_768p_pruned_avg_rank_24_bf16.safetensors"
+LIGHTX2V_LORA_NAME = "minimax_h3_fl2v_turbo_8step_v1.2_768p_comfyui_bf16.safetensors"
+LIGHTX2V_LORA_PATH = "mh3" + chr(92) + "turbo" + chr(92) + LIGHTX2V_LORA_NAME
 PIKA_LORA_NAME = "pika_h3_flex_turbo_8step_hd_fl2va.safetensors"
 PIKA_LORA_PATH = "mh3" + chr(92) + "turbo" + chr(92) + PIKA_LORA_NAME
 from tool.server.inference_models import h3 as inference_h3
@@ -16,7 +17,7 @@ from tool.server.test_models import h3 as test_h3
 
 @pytest.mark.parametrize("mode,steps,turbo,sampler,scheduler", [
     ("turbo", 4, 1.0, "euler", "simple"),
-    ("lightx2v", 8, 1.0, "er_sde", "simple"),
+    ("lightx2v", 8, 1.0, "euler", "simple"),
     ("classic", 8, 1.0, "euler", "beta"),
     ("quality", 20, None, "res_multistep", "simple"),
 ])
@@ -26,6 +27,8 @@ def test_inference_sampling_workflow_is_explicit(mode, steps, turbo, sampler, sc
     assert workflow["124"]["inputs"]["steps"] == steps
     assert workflow["123"]["inputs"]["sampler_name"] == sampler
     assert workflow["124"]["inputs"]["scheduler"] == scheduler
+    assert workflow["127"]["inputs"]["unet_name"] == "mh3" + chr(92) + (
+        "minimax_h3_fl2va_int8_convrot.safetensors" if mode == "lightx2v" else "minimax_h3_fl2va_pruned_int8_convrot.safetensors")
     power = workflow["138"]["inputs"]
     assert not any(isinstance(v, dict) and v.get("on") is True and
                    "turbo" in str(v.get("lora", "")).lower() for v in power.values())
@@ -40,13 +43,13 @@ def test_inference_sampling_workflow_is_explicit(mode, steps, turbo, sampler, sc
         assert workflow["161"]["inputs"]["model"] == ["127", 0]
         assert workflow["148"]["inputs"]["strength_model"] == turbo
         assert power["model"] == ["148", 0]
-        expected_name = {"lightx2v": LIGHTX2V_LORA_NAME, "classic": CLASSIC_LORA_NAME, "turbo": PDMD_LORA_NAME}[mode]
-        assert inference_h3.base_loras(workflow) == ["mh3" + chr(92) + expected_name]
+        expected_path = LIGHTX2V_LORA_PATH if mode == "lightx2v" else "mh3" + chr(92) + {"classic": CLASSIC_LORA_NAME, "turbo": PDMD_LORA_NAME}[mode]
+        assert inference_h3.base_loras(workflow) == [expected_path]
 
 
 @pytest.mark.parametrize("mode,steps,turbo_on,sampler,scheduler", [
     ("turbo", 4, True, "euler", "simple"),
-    ("lightx2v", 8, True, "er_sde", "simple"),
+    ("lightx2v", 8, True, "euler", "simple"),
     ("classic", 8, True, "euler", "beta"),
     ("quality", 20, False, "res_multistep", "simple"),
 ])
@@ -56,11 +59,13 @@ def test_test_sampling_workflow_keeps_candidate_separate(mode, steps, turbo_on, 
     assert template["124"]["inputs"]["steps"] == steps
     assert template["123"]["inputs"]["sampler_name"] == sampler
     assert template["124"]["inputs"]["scheduler"] == scheduler
+    assert template["127"]["inputs"]["unet_name"] == "mh3" + chr(92) + (
+        "minimax_h3_fl2va_int8_convrot.safetensors" if mode == "lightx2v" else "minimax_h3_fl2va_pruned_int8_convrot.safetensors")
     assert template["138"]["inputs"]["lora_1"]["on"] is turbo_on
     if turbo_on:
         assert template["138"]["inputs"]["lora_1"]["strength"] == 1
-        expected_name = {"lightx2v": LIGHTX2V_LORA_NAME, "classic": CLASSIC_LORA_NAME, "turbo": PDMD_LORA_NAME}[mode]
-        assert template["138"]["inputs"]["lora_1"]["lora"] == "mh3" + chr(92) + expected_name
+        expected_path = LIGHTX2V_LORA_PATH if mode == "lightx2v" else "mh3" + chr(92) + {"classic": CLASSIC_LORA_NAME, "turbo": PDMD_LORA_NAME}[mode]
+        assert template["138"]["inputs"]["lora_1"]["lora"] == expected_path
     created = test_h3.build_workflow(
         template, "A prompt", "candidate.safetensors",
         settings={"aspectRatio": "4:3 (Standard)", "megapixels": 0.2,
@@ -132,7 +137,7 @@ def test_actual_generate_graph_contains_correct_turbo(mode, steps, has_turbo):
         assert graph["124"]["inputs"]["model"] == graph["126"]["inputs"]["model"] == ["163", 0]
     else:
         assert graph["124"]["inputs"]["model"] == graph["126"]["inputs"]["model"] == ["138", 0]
-    assert evidence["sampler"] == {"lightx2v": "er_sde", "quality": "res_multistep"}.get(mode, "euler")
+    assert evidence["sampler"] == ("res_multistep" if mode == "quality" else "euler")
     assert evidence["scheduler"] == ("beta" if mode == "classic" else "simple")
     assert evidence["turboEnabled"] is has_turbo
     assert evidence["conditioningUsesLoraClip"] is True
@@ -165,7 +170,7 @@ def test_actual_test_graph_contains_candidate_separate_from_turbo(mode, steps, h
         assert graph["124"]["inputs"]["model"] == graph["126"]["inputs"]["model"] == ["163", 0]
     else:
         assert graph["124"]["inputs"]["model"] == graph["126"]["inputs"]["model"] == ["138", 0]
-    assert evidence["sampler"] == {"lightx2v": "er_sde", "quality": "res_multistep"}.get(mode, "euler")
+    assert evidence["sampler"] == ("res_multistep" if mode == "quality" else "euler")
     assert evidence["scheduler"] == ("beta" if mode == "classic" else "simple")
     assert evidence["turboEnabled"] is has_turbo
     assert evidence["conditioningUsesLoraClip"] is True
@@ -280,6 +285,8 @@ def test_older_frozen_lightx2v_recipe_is_described_without_substitution():
     model = get_test_model("minimax_h3")
     template = model.load_template("lightx2v")
     template["163"] = model.load_template("turbo")["163"]
+    template["127"]["inputs"]["unet_name"] = "mh3" + chr(92) + "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
+    template["138"]["inputs"]["lora_1"]["lora"] = "mh3" + chr(92) + "minimax_h3_fl2v_turbo_8step_v1.2_768p_pruned_avg_rank_24_bf16.safetensors"
     for node in ("124", "126"):
         template[node]["inputs"]["model"] = ["163", 0]
     template["123"]["inputs"]["sampler_name"] = "euler"

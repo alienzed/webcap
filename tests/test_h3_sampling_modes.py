@@ -2,7 +2,7 @@ import pytest
 
 from tool.server.inference_models import get_inference_model
 from tool.server.test_models import get_test_model
-from tool.server.h3_sampling import CLASSIC_LORA_NAME, LIGHTX2V_LORA_NAME, PDMD_LORA_NAME, is_acceleration_lora, normalize_mode, submitted_sampling
+from tool.server.h3_sampling import CLASSIC_LORA_NAME, LIGHTX2V_LORA_NAME, PDMD_LORA_NAME, PIKA_LORA_NAME, PIKA_SIGMAS, is_acceleration_lora, normalize_mode, submitted_sampling
 from tool.server.inference_models import h3 as inference_h3
 from tool.server.test_models import h3 as test_h3
 
@@ -80,11 +80,11 @@ def test_test_sampling_workflow_keeps_candidate_separate(mode, steps, turbo_on, 
     assert len(evidence["loras"]) == (1 if turbo_on else 0)
 
 
-def test_invalid_modes_fail_loudly_and_legacy_mode_is_current():
+def test_invalid_modes_fail_loudly_and_default_is_classic():
     model = get_inference_model("minimax_h3")
     legacy = model.normalize_settings(model.load_template(), lambda: 5,
                                       {"duration": 6})
-    assert legacy["samplingMode"] == "turbo"
+    assert legacy["samplingMode"] == "classic"
     with pytest.raises(ValueError, match="sampling mode"):
         model.normalize_settings(model.load_template(), lambda: 5,
                                  {"samplingMode": "typo"})
@@ -93,8 +93,8 @@ def test_invalid_modes_fail_loudly_and_legacy_mode_is_current():
 
 
 @pytest.mark.parametrize("raw,expected", [
-    (None, "turbo"), ("current", "turbo"), ("single", "turbo"),
-    ("no_turbo", "quality"), ("turbo", "turbo"), ("lightx2v", "lightx2v"), ("classic", "classic"), ("quality", "quality"),
+    (None, "classic"), ("current", "turbo"), ("single", "turbo"),
+    ("no_turbo", "quality"), ("turbo", "turbo"), ("lightx2v", "lightx2v"), ("classic", "classic"), ("quality", "quality"), ("pika", "pika"),
 ])
 def test_legacy_aliases_preserve_existing_execution_modes(raw, expected):
     assert normalize_mode(raw) == expected
@@ -354,3 +354,178 @@ def test_lightx2v_rejects_spark_and_preserves_verified_frozen_test_workflow():
     assert old_evidence["scheduler"] == "simple"
     assert old_evidence["turboStrength"] == 1.0
     assert old_evidence["steps"] == 8
+
+
+def test_classic_default_matches_both_template_paths_without_changing_legacy_choices():
+    for model in (get_inference_model("minimax_h3"), get_test_model("minimax_h3")):
+        assert model.TEMPLATE_PATH == model.template_path("classic")
+        assert model.load_template() == model.load_template("classic")
+        assert model.template_settings(model.load_template())["samplingMode"] == "classic"
+        assert model.normalize_settings(model.load_template(), lambda: 4, {"samplingMode": "turbo"})["samplingMode"] == "turbo"
+        assert model.normalize_settings(model.load_template(), lambda: 4, {"samplingMode": "current"})["samplingMode"] == "turbo"
+
+
+def _assert_pika_reference_graph(graph):
+    assert graph["123"]["inputs"]["sampler_name"] == "lcm"
+    assert graph["124"]["class_type"] == "ManualSigmas"
+    assert graph["124"]["inputs"]["sigmas"] == "1.0, 0.972973, 0.923077, 0.8, 0.571429, 0.333333, 0.0"
+    assert graph["125"]["inputs"]["sigmas"] == ["124", 0]
+    assert graph["126"]["inputs"]["model"] == ["138", 0]
+    assert graph["164"]["class_type"] == "LoraLoaderModelOnly"
+    assert graph["164"]["inputs"]["model"] == ["127", 0]
+    assert graph["164"]["inputs"]["lora_name"].replace(chr(92), "/").split("/")[-1] == PIKA_LORA_NAME
+    assert graph["164"]["inputs"]["strength_model"] == 1.0
+    assert graph["131"]["inputs"]["clip"] == ["138", 1]
+    assert graph["146"]["class_type"] == "ImpactWildcardProcessor"
+    assert graph["131"]["inputs"]["prompt"] == ["146", 0]
+    assert graph["119"]["inputs"]["vae_name"] == "minimax_h3_video_vae_int8_convrot.safetensors"
+    assert graph["128"]["inputs"]["clip_name"] == "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
+    assert "161" not in graph and "163" not in graph
+
+
+def test_pika_generate_and_studio_keep_reference_recipe_and_wildcard_inputs():
+    model = get_inference_model("minimax_h3")
+    template = model.load_template("pika")
+    settings = model.normalize_settings(template, lambda: 123, {"samplingMode": "pika"})
+    prompt = "A {red|green} __subject__ moves."
+    def resolve(name, *_):
+        return "mh3/turbo/" + name if name == PIKA_LORA_NAME else name
+    graph = model.build_workflow(
+        template, prompt, settings,
+        [{"name": "candidate.safetensors", "strength": 0.8}],
+        {"first_frame": "first.png", "last_frame": "last.png"}, "test",
+        lambda *_: [], resolve,
+    )
+    _assert_pika_reference_graph(graph)
+    assert graph["138"]["inputs"]["model"] == ["164", 0]
+    assert graph["138"]["inputs"]["clip"] == ["128", 0]
+    assert graph["138"]["inputs"]["lora_1"] == {"on": True, "lora": "candidate.safetensors", "strength": 0.8}
+    assert graph["146"]["inputs"]["wildcard_text"] == prompt
+    assert graph["146"]["inputs"]["populated_text"] == prompt
+    assert graph["146"]["inputs"]["seed"] == graph["129"]["inputs"]["noise_seed"] == 123
+    assert graph["146"]["inputs"]["mode"] == "fixed"
+    assert graph["131"]["inputs"]["first_frame"] == ["190", 0]
+    assert graph["131"]["inputs"]["last_frame"] == ["191", 0]
+    evidence = submitted_sampling(graph, "pika")
+    assert evidence["steps"] == 6
+    assert evidence["scheduler"] == "manual"
+    assert evidence["sampler"] == "lcm"
+    assert evidence["sigmas"] == list(PIKA_SIGMAS)
+    assert evidence["turboStrength"] == 1.0
+    assert len(evidence["loras"]) == 2
+    assert model.effective_input(graph)["samplingSteps"] == 6
+    assert model.effective_input(graph)["requiredLoras"] == [{"name": "mh3/turbo/" + PIKA_LORA_NAME, "strengthModel": 1.0, "strengthClip": 0.0}]
+    assert model.base_loras(graph) == ["mh3/turbo/" + PIKA_LORA_NAME]
+    assert template["164"]["inputs"]["lora_name"] == PIKA_LORA_NAME
+    assert "lora_1" not in template["138"]["inputs"]
+    assert is_acceleration_lora("mh3/turbo/" + PIKA_LORA_NAME)
+
+
+@pytest.mark.parametrize("candidate", [None, "candidate.safetensors"])
+def test_pika_test_uses_same_recipe_with_and_without_content_lora(candidate):
+    model = get_test_model("minimax_h3")
+    template = model.load_template("pika")
+    # Test freezes the expanded prompt before binding it to the original wildcard node.
+    def resolve(name, *_):
+        return "mh3/turbo/" + name if name == PIKA_LORA_NAME else name
+    resolved = model.resolve_assets(template, lambda *_: [], resolve)
+    settings = model.normalize_settings(resolved, lambda: 123, {"samplingMode": "pika"})
+    graph = model.build_workflow(resolved, "A red subject moves.", candidate, settings=settings, strength_model=0.8)
+    _assert_pika_reference_graph(graph)
+    assert graph["146"]["inputs"]["wildcard_text"] == graph["146"]["inputs"]["populated_text"] == "A red subject moves."
+    assert graph["146"]["inputs"]["mode"] == "fixed"
+    assert graph["129"]["inputs"]["noise_seed"] == 123
+    if candidate:
+        assert graph["148"]["inputs"]["model"] == ["164", 0]
+        assert graph["148"]["inputs"]["lora_name"] == candidate
+        assert graph["148"]["inputs"]["strength_model"] == 0.8
+        assert graph["138"]["inputs"]["model"] == ["148", 0]
+    else:
+        assert "148" not in graph
+        assert graph["138"]["inputs"]["model"] == ["164", 0]
+    evidence = submitted_sampling(graph, "pika")
+    assert evidence["steps"] == 6
+    assert len(evidence["loras"]) == (2 if candidate else 1)
+
+
+@pytest.mark.parametrize("node,key,value,match", [
+    ("123", "sampler_name", "euler", "requires sampler"),
+    ("124", "sigmas", "1.0, 0.5, 0.0", "reference ManualSigmas"),
+    ("125", "sigmas", ["other", 0], "reference ManualSigmas"),
+    ("131", "prompt", "bypassed", "wildcard processor output"),
+    ("164", "strength_model", 0.9, "model-only Flex"),
+    ("164", "model", ["other", 0], "model-only Flex"),
+    ("138", "model", ["127", 0], "LoRA loader is not connected"),
+])
+def test_pika_rejects_wrong_recipe_and_disconnected_inputs(node, key, value, match):
+    graph = get_inference_model("minimax_h3").load_template("pika")
+    graph[node]["inputs"][key] = value
+    with pytest.raises(ValueError, match=match):
+        submitted_sampling(graph, "pika")
+
+
+def test_pika_rejects_other_acceleration_loras_and_missing_required_asset():
+    from tool.server.inference_runtime import resolve_name
+    model = get_inference_model("minimax_h3")
+    graph = model.load_template("pika")
+    graph["138"]["inputs"]["lora_1"] = {"on": True, "lora": PDMD_LORA_NAME, "strength": 1}
+    with pytest.raises(ValueError, match="exactly one Turbo"):
+        submitted_sampling(graph, "pika")
+    template = model.load_template("pika")
+    def available(node, field, _label):
+        node_by_type = {"UNETLoader": [template["127"]["inputs"]["unet_name"]], "CLIPLoader": [template["128"]["inputs"]["clip_name"]], "VAELoader": [template["119"]["inputs"]["vae_name"], template["120"]["inputs"]["vae_name"]], "LoraLoader": []}
+        return node_by_type[node]
+    with pytest.raises(RuntimeError, match=PIKA_LORA_NAME):
+        model.resolve_assets(template, available, resolve_name)
+    with pytest.raises(RuntimeError, match=PIKA_LORA_NAME):
+        get_test_model("minimax_h3").resolve_assets(get_test_model("minimax_h3").load_template("pika"), available, resolve_name)
+
+
+@pytest.mark.parametrize("surface", ["generate", "studio"])
+def test_pika_execution_submits_wildcards_and_persists_manual_sampling(monkeypatch, surface):
+    from tool.server import generate_generation, storyboard_generation
+
+    module = generate_generation if surface == "generate" else storyboard_generation
+    runtime = module.inference_runtime
+    submitted = []
+    persisted = {}
+    monkeypatch.setattr(runtime, "available_names", lambda *_: [])
+    monkeypatch.setattr(runtime, "resolve_name", lambda name, *_: name)
+    monkeypatch.setattr(runtime, "queue_managed_workflow", lambda job, graph: submitted.append(graph) or "provider")
+    monkeypatch.setattr(runtime, "wait_for_output", lambda *_: {"filename": "render.mp4"})
+    monkeypatch.setattr(runtime, "download_output", lambda *_: b"video")
+    monkeypatch.setattr(runtime, "cleanup_saved_output", lambda *_: None)
+    monkeypatch.setattr(runtime, "cleanup_uploaded_inputs", lambda *_, **__: None)
+    monkeypatch.setattr(runtime, "resolve_wildcard_prompt", lambda prompt, seed: "A red subject moves.")
+    model = get_inference_model("minimax_h3")
+    settings = model.normalize_settings(model.load_template("pika"), lambda: 123, {"samplingMode": "pika"})
+    prompt = "A {red|green} __subject__ moves."
+    request = {
+        "modelId": "minimax_h3",
+        "settings": settings,
+        "prompt": prompt,
+        "loras": [{"name": "candidate.safetensors", "strength": 0.8}],
+    }
+    if surface == "generate":
+        def persist(job, request, *_):
+            persisted.update(request)
+            return {}
+        monkeypatch.setattr(module, "persist_result", persist)
+        module.execute("job", request)
+        assert persisted["samplingSteps"] == 6
+        assert persisted["resolvedPrompt"] == "A red subject moves."
+    else:
+        def add_take(*_, **kwargs):
+            persisted.update(kwargs["generated_provenance"])
+            return {}, {"id": "take"}
+        monkeypatch.setattr(module, "add_take_upload", add_take)
+        monkeypatch.setattr(module, "execution_update_job", lambda *_, **__: None)
+        assert module.execute_inference("job", request, {"storyId": "story", "sceneId": "scene"}) == {"takeId": "take"}
+        assert persisted["effectiveInput"]["samplingSteps"] == 6
+    assert len(submitted) == 1
+    _assert_pika_reference_graph(submitted[0])
+    assert submitted[0]["146"]["inputs"]["wildcard_text"] == prompt
+    assert submitted[0]["146"]["inputs"]["seed"] == 123
+    assert persisted["submittedSampling"]["steps"] == 6
+    assert persisted["submittedSampling"]["sigmas"] == list(PIKA_SIGMAS)
+    assert persisted["workflowFile"] == "minimax_h3_inference_pika_api.json"

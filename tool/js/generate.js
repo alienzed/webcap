@@ -386,7 +386,7 @@ function sweepLoras(model, folder) {
   }
 
   function normalizeGenerateSamplingMode(value) {
-    var mode = String(value || 'turbo');
+    var mode = String(value || 'classic');
     if (mode === 'current' || mode === 'single') return 'turbo';
     if (mode === 'no_turbo') return 'quality';
     return mode;
@@ -422,7 +422,7 @@ function sweepLoras(model, folder) {
 
     if (el('generate-megapixels')) el('generate-megapixels').value = String((model.defaultSettings || {}).megapixels || '');
     if (el('generate-duration')) el('generate-duration').value = String((model.defaultSettings || {}).duration || '');
-    el('generate-sampling-mode').value = String((model.defaultSettings || {}).samplingMode || 'turbo');
+    el('generate-sampling-mode').value = String((model.defaultSettings || {}).samplingMode || 'classic');
     if (el('generate-seed')) el('generate-seed').value = '-1';
 
     var prompt = el('generate-prompt');
@@ -1411,11 +1411,11 @@ function sweepLoras(model, folder) {
       var submitted = result.submittedSampling;
       if (submitted && submitted.mode) {
         summary.push(submitted.mode === 'quality' ? 'Quality · ' + submitted.steps + ' steps · no Turbo'
-          : (submitted.mode === 'classic' ? 'Classic' : submitted.mode === 'lightx2v' ? 'LightX2V v1.2' : (submitted.steps === 4 ? 'PDMD' : 'Turbo')) + ' · ' + submitted.steps + ' steps · LoRA ' + submitted.turboStrength);
+          : (submitted.mode === 'classic' ? 'Classic' : submitted.mode === 'lightx2v' ? 'LightX2V v1.2' : submitted.mode === 'pika' ? 'Pika' : (submitted.steps === 4 ? 'PDMD' : 'Turbo')) + ' · ' + submitted.steps + ' steps · LoRA ' + submitted.turboStrength);
       } else {
         var mode = String(settings.samplingMode || 'current');
         summary.push(mode === 'quality' || mode === 'no_turbo' ? 'Quality · 20 steps · no Turbo'
-          : (mode === 'current' ? 'Legacy · 8 steps' : (mode === 'classic' ? 'Classic · 8 steps' : mode === 'lightx2v' ? 'LightX2V v1.2 · 8 steps' : 'Turbo')));
+          : (mode === 'current' ? 'Legacy · 8 steps' : (mode === 'classic' ? 'Classic · 8 steps' : mode === 'lightx2v' ? 'LightX2V v1.2 · 8 steps' : mode === 'pika' ? 'Pika · 6 steps' : 'Turbo')));
       }
     }
     if (result && result.seed !== undefined && result.seed !== null) summary.push('Seed ' + result.seed);
@@ -1639,6 +1639,7 @@ function sweepLoras(model, folder) {
     if (mode === 'quality' || mode === 'no_turbo') return 'Quality';
     if (mode === 'lightx2v') return 'LightX2V v1.2';
     if (mode === 'classic') return 'Classic';
+    if (mode === 'pika') return 'Pika';
     if (mode === 'current') return 'Legacy Turbo';
     if (mode === 'turbo' && Number(steps) === 4) return 'PDMD';
     if (mode === 'turbo' || mode === 'single') return 'Turbo';

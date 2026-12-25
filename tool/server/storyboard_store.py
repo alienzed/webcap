@@ -532,7 +532,7 @@ def _normalize_scene(scene_id, value, existing=None):
             raise ValueError("Scene megapixels must be greater than zero.")
 
     from .h3_sampling import normalize_mode
-    sampling_mode = normalize_mode(value.get("samplingMode", current.get("samplingMode", "turbo")))
+    sampling_mode = normalize_mode(value.get("samplingMode", current.get("samplingMode", "classic")))
 
     normalized = {
         "id": scene_id,

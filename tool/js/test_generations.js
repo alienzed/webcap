@@ -2015,7 +2015,7 @@
       aspectRatio: String(el('test-generations-aspect') && el('test-generations-aspect').value || '').trim(),
       megapixels: Number(el('test-generations-megapixels') && el('test-generations-megapixels').value || 0),
       duration: Number(el('test-generations-duration') && el('test-generations-duration').value || 0),
-      samplingMode: String(el('test-generations-sampling-mode').value || 'turbo'),
+      samplingMode: String(el('test-generations-sampling-mode').value || 'classic'),
       dimensions: String(el('test-generations-dimensions') && el('test-generations-dimensions').value || ''),
       defaultStrength: defaultCandidateStrength,
       sweepWeights: sweepWeights,
@@ -3496,9 +3496,9 @@
       var samplingMode = String(result && result.samplingMode || status && status.settings && status.settings.samplingMode || 'turbo');
       metrics.push(submitted && submitted.mode
         ? (submitted.mode === 'quality' ? 'Quality · ' + submitted.steps + ' steps · no Turbo'
-          : (submitted.mode === 'classic' ? 'Classic' : submitted.mode === 'lightx2v' ? 'LightX2V v1.2' : (submitted.steps === 4 ? 'PDMD' : 'Turbo')) + ' · ' + submitted.steps + ' steps · LoRA ' + submitted.turboStrength)
+          : (submitted.mode === 'classic' ? 'Classic' : submitted.mode === 'lightx2v' ? 'LightX2V v1.2' : submitted.mode === 'pika' ? 'Pika' : (submitted.steps === 4 ? 'PDMD' : 'Turbo')) + ' · ' + submitted.steps + ' steps · LoRA ' + submitted.turboStrength)
         : (samplingMode === 'no_turbo' || samplingMode === 'quality'
-          ? 'Quality · 20 steps · no Turbo' : (samplingMode === 'classic' ? 'Classic · 8 steps' : samplingMode === 'lightx2v' ? 'LightX2V v1.2 · 8 steps' : 'Turbo')));
+          ? 'Quality · 20 steps · no Turbo' : (samplingMode === 'classic' ? 'Classic · 8 steps' : samplingMode === 'lightx2v' ? 'LightX2V v1.2 · 8 steps' : samplingMode === 'pika' ? 'Pika · 6 steps' : 'Turbo')));
     }
     if (strength != null) metrics.push('Strength ' + strength);
     var elapsed = result && result.elapsedMs != null ? formatCandidateElapsed(result.elapsedMs) : '';
@@ -5386,7 +5386,7 @@
 
 
   function normalizeTestSamplingMode(value) {
-    var mode = String(value || 'turbo');
+    var mode = String(value || 'classic');
     if (mode === 'current' || mode === 'single') return 'turbo';
     if (mode === 'no_turbo') return 'quality';
     return mode;
@@ -5407,7 +5407,7 @@
     if (modelId === 'minimax_h3') {
       var mode = String(settings.samplingMode || 'turbo');
       parts.push(mode === 'quality' || mode === 'no_turbo' ? 'Quality · 20 steps · no Turbo'
-        : (mode === 'classic' ? 'Classic · 8 steps' : mode === 'lightx2v' ? 'LightX2V v1.2 · 8 steps' : 'Turbo'));
+        : (mode === 'classic' ? 'Classic · 8 steps' : mode === 'lightx2v' ? 'LightX2V v1.2 · 8 steps' : mode === 'pika' ? 'Pika · 6 steps' : 'Turbo'));
     }
     if (settings.dimensions) parts.push(String(settings.dimensions).trim());
     if (settings.seed !== undefined && settings.seed !== null && settings.seed !== '') parts.push('Seed ' + String(settings.seed));

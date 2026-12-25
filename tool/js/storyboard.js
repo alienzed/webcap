@@ -3941,7 +3941,7 @@
       facts.splice(2, 0, 'Sampling: ' + (
         sampling.mode === 'quality'
           ? 'Quality · ' + sampling.steps + ' steps · no Turbo'
-          : (sampling.mode === 'classic' ? 'Classic' : sampling.mode === 'lightx2v' ? 'LightX2V v1.2' : (sampling.steps === 4 ? 'PDMD' : 'Turbo')) + ' · ' + sampling.steps + ' steps · LoRA ' + sampling.turboStrength
+          : (sampling.mode === 'classic' ? 'Classic' : sampling.mode === 'lightx2v' ? 'LightX2V v1.2' : sampling.mode === 'pika' ? 'Pika' : (sampling.steps === 4 ? 'PDMD' : 'Turbo')) + ' · ' + sampling.steps + ' steps · LoRA ' + sampling.turboStrength
       ));
     } else if (take.samplingMode) {
       facts.splice(2, 0, 'Sampling mode (legacy): ' + String(take.samplingMode));
@@ -4177,9 +4177,8 @@
         return inheritedLoraRowHtml(lora, overrides[String(lora.name || '').toLowerCase()]);
       }).join('');
       var loraRowsHtml = sceneLoras.map(sceneLoraRowHtml).join('');
-      var baseLoras = storyState.generationCapabilities.baseLoras || [];
   function normalizeStoryboardSamplingMode(value) {
-    var mode = String(value || 'turbo');
+    var mode = String(value || 'classic');
     if (mode === 'current' || mode === 'single') return 'turbo';
     if (mode === 'no_turbo') return 'quality';
     return mode;
@@ -4187,10 +4186,10 @@
 
       var sceneMode = normalizeStoryboardSamplingMode(scene.samplingMode);
       var loraStatusTitle = storyState.generationCapabilities.available
-        ? (sceneMode === 'quality' ? '20 steps; Turbo LoRA disabled.' : (sceneMode === 'classic' ? 'Original LightX2V v1.0 at 1.0; 8 Euler/Beta steps, Sage, no Spark.' : sceneMode === 'lightx2v' ? '8 steps; LightX2V v1.2 at strength 1.0.' : '4 steps; PDMD LoRA: ' + baseLoras.join(', ')))
+        ? (sceneMode === 'quality' ? '20 steps; Turbo LoRA disabled.' : (sceneMode === 'classic' ? 'Original LightX2V v1.0 at 1.0; 8 Euler/Beta steps, Sage, no Spark.' : sceneMode === 'lightx2v' ? '8 steps; LightX2V v1.2 at strength 1.0.' : sceneMode === 'pika' ? '6 LCM steps with Pika Flex FL2VA at strength 1.0 and reference sigmas.' : '4 steps; PDMD v6 at strength 1.0.'))
         : (storyState.generationCapabilities.error || 'ComfyUI LoRAs unavailable.');
       var loraStatusText = storyState.generationCapabilities.available
-        ? (sceneMode === 'quality' ? 'Quality · 20 steps · no Turbo' : (sceneMode === 'classic' ? 'Classic · 8 steps' : sceneMode === 'lightx2v' ? 'LightX2V v1.2 · 8 steps' : 'PDMD · 4 steps'))
+        ? (sceneMode === 'quality' ? 'Quality · 20 steps · no Turbo' : (sceneMode === 'classic' ? 'Classic · 8 steps' : sceneMode === 'lightx2v' ? 'LightX2V v1.2 · 8 steps' : sceneMode === 'pika' ? 'Pika · 6 steps' : 'PDMD · 4 steps'))
         : (storyState.generationCapabilities.error || 'ComfyUI LoRAs unavailable.');
       var referencesHtml = sceneReferences.map(function (reference) {
         if (!reference || !reference.role) return '';
@@ -4276,8 +4275,9 @@
                 '</select></label>' +
                 '<label class="storyboard-field" title="Leave blank to inherit the Story megapixel target."><span>Megapixels</span><input type="number" min="0.1" step="0.1" data-scene-field="megapixels" value="' + escapeHtml(sceneMegapixels) + '" placeholder="Inherit · ' + escapeHtml(inheritedMegapixels) + '"></label>' +
                 '<label class="storyboard-field" title="H3 sampling workflow used for this Scene."><span>Sampling mode</span><select data-scene-field="samplingMode">' +
-                  '<option value="turbo"' + (sceneMode === 'turbo' ? ' selected' : '') + '>PDMD · 4 steps</option>' +
                   '<option value="classic"' + (sceneMode === 'classic' ? ' selected' : '') + '>Classic · 8 steps</option>' +
+                  '<option value="pika"' + (sceneMode === 'pika' ? ' selected' : '') + '>Pika · 6 steps</option>' +
+                  '<option value="turbo"' + (sceneMode === 'turbo' ? ' selected' : '') + '>PDMD · 4 steps</option>' +
                   '<option value="lightx2v"' + (sceneMode === 'lightx2v' ? ' selected' : '') + '>LightX2V v1.2 · 8 steps</option>' +
                   '<option value="quality"' + (sceneMode === 'quality' ? ' selected' : '') + '>Quality · 20 steps</option>' +
                 '</select></label>' +

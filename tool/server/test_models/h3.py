@@ -4,7 +4,7 @@ import copy
 
 from ..h3_sampling import normalize_mode as normalize_sampling_mode
 
-WORKFLOW_FILES = {"turbo": "minimax_h3_test_single_api.json", "lightx2v": "minimax_h3_test_lightx2v_api.json", "classic": "minimax_h3_test_classic_api.json", "quality": "minimax_h3_test_no_turbo_api.json"}
+WORKFLOW_FILES = {"turbo": "minimax_h3_test_single_api.json", "lightx2v": "minimax_h3_test_lightx2v_api.json", "classic": "minimax_h3_test_classic_api.json", "quality": "minimax_h3_test_no_turbo_api.json", "pika": "minimax_h3_test_pika_api.json"}
 
 OUTPUT_EXTENSIONS = (".mp4",)
 
@@ -37,7 +37,7 @@ def template_settings(workflow):
         "megapixels": float(resolution.get("megapixels") or 0),
         "duration": float(duration.get("value") or 0),
         "strength": float(lora.get("strength_model") if lora.get("strength_model") is not None else 0.9),
-        "samplingMode": "turbo",
+        "samplingMode": "classic",
     }
 
 
@@ -101,8 +101,11 @@ def resolve_assets(template, available_names, resolve_name):
             for value in power_inputs.values()
             if isinstance(value, dict) and value.get("on") is True and str(value.get("lora") or "").strip()
         ]
-        if enabled_power_loras:
+        if enabled_power_loras or "164" in workflow:
             lora_names = available_lora_names(available_names)
+            if "164" in workflow:
+                pika_inputs = workflow["164"]["inputs"]
+                pika_inputs["lora_name"] = resolve_name(pika_inputs["lora_name"], lora_names, "LoRA")
             for entry in enabled_power_loras:
                 entry["lora"] = resolve_name(entry["lora"], lora_names, "LoRA")
     except (KeyError, TypeError) as exc:

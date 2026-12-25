@@ -115,7 +115,7 @@ def _scene_settings(scene, story=None):
         "duration": duration,
         "seed": seed,
         "seedMode": seed_mode,
-        "samplingMode": str(scene.get("samplingMode") or "current"),
+        "samplingMode": str(scene.get("samplingMode") or "classic"),
         "references": copy.deepcopy(scene.get("references") or []),
         "loras": resolve_scene_loras(story or {}, scene),
     }

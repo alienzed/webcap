@@ -653,12 +653,14 @@ def app_workflow_defaults(workflow_id):
     from . import workflow_defaults
     try:
         if request.method == "GET":
-            if request.args.get("field"):
-                return jsonify({"choices": workflow_defaults.choices(workflow_id, request.args["field"])})
+            if request.args.get("node"):
+                return jsonify({"choices": workflow_defaults.choices(workflow_id, request.args["node"], request.args.get("input"))})
             return jsonify(workflow_defaults.details(workflow_id))
         data = request.get_json(silent=True) or {}
         if isinstance(data, dict) and data.get("action") == "save":
-            return jsonify(workflow_defaults.save(workflow_id, data.get("revision"), data.get("changes")))
+            return jsonify(workflow_defaults.save(workflow_id, data.get("revision"), data.get("changes"), data.get("json")))
+        if isinstance(data, dict) and data.get("action") == "preview":
+            return jsonify(workflow_defaults.preview(workflow_id, data.get("changes"), data.get("json")))
         if isinstance(data, dict) and data.get("action") == "reset":
             return jsonify(workflow_defaults.reset(workflow_id))
         raise ValueError("Unknown workflow editing action.")

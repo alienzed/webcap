@@ -23,13 +23,17 @@ def load_workflow(path, *, packaged=False):
         workflow = json.loads(raw)
     except (OSError, ValueError) as exc:
         raise ValueError(f"Could not read executable workflow {selected}: {exc}") from exc
+    return validate_workflow(workflow, selected)
+
+
+def validate_workflow(workflow, source="edited workflow"):
     if not isinstance(workflow, dict) or not workflow or any(
         not isinstance(node, dict)
         or not isinstance(node.get("class_type"), str)
         or not isinstance(node.get("inputs"), dict)
         for node in workflow.values()
     ):
-        raise ValueError(f"Expected a ComfyUI API-format workflow (node IDs, class_type and inputs): {selected}")
+        raise ValueError(f"Expected a ComfyUI API-format workflow (node IDs, class_type and inputs): {source}")
     return workflow
 
 

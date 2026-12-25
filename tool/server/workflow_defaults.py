@@ -1,4 +1,4 @@
-"""Small form editor for existing inputs in executable inference graphs."""
+"""Form and JSON editor for executable inference graphs."""
 
 import hashlib
 import json
@@ -155,28 +155,35 @@ def _fields(entry, graph):
     return fields
 
 
+def _describe(entry, graph):
+    fields = _fields(entry, graph)
+    for field in fields:
+        _validated(field, field["value"])
+    # Keep even 64-bit workflow integers exact: browsers receive JSON as text.
+    return {"json": json.dumps(graph, ensure_ascii=False, indent=2, allow_nan=False),
+            "fields": fields}
+
+
 def details(workflow_id):
     entry = _entry(workflow_id)
     path = _local_path(entry)
     result = {"id": workflow_id, "path": str(path), "override": path.exists()}
     try:
         graph = _load(entry)
-        fields = _fields(entry, graph)
-        for field in fields:
-            _validated(field, field["value"])
-        return {**result, "revision": _revision(graph), "fields": fields}
+        return {**result, "revision": _revision(graph), **_describe(entry, graph)}
     except (ValueError, OSError) as exc:
         # A broken local file must still be resettable, never silently ignored.
         return {**result, "error": str(exc), "fields": []}
 
 
-def choices(workflow_id, field_id):
-    entry = _entry(workflow_id)
-    field = next((f for f in _fields(entry, _load(entry)) if f["id"] == field_id), None)
-    if not field or not field["choices"]:
+def choices(workflow_id, node_type, input_name):
+    _entry(workflow_id)
+    # The source pair comes from the extracted draft field, not the saved graph:
+    # JSON edits can add or move nodes before the user saves.
+    spec = _FIELDS.get(node_type, {}).get(input_name)
+    if not spec or not spec[2]:
         raise ValueError("This workflow input does not have ComfyUI choices.")
-    node_type, input_name = field["choices"]
-    return inference_runtime.available_names(node_type, input_name, field["label"])
+    return inference_runtime.available_names(node_type, input_name, spec[0])
 
 
 def _validated(field, value):
@@ -203,26 +210,41 @@ def _validated(field, value):
     return value
 
 
-def save(workflow_id, revision, changes):
+def _edited_graph(entry, graph, changes, json_text):
+    if json_text is not None or graph is None:
+        if not isinstance(json_text, str):
+            raise ValueError("Workflow JSON must be text.")
+        graph = workflow_templates.validate_workflow(json.loads(json_text))
+        for model, _ in entry["models"]:
+            workflow_templates.require_bindings(graph, model.adapter.WORKFLOW_BINDINGS)
+    if not isinstance(changes, dict):
+        raise ValueError("Workflow changes must be an object.")
+    allowed = {f["id"]: f for f in _fields(entry, graph)}
+    for key, value in changes.items():
+        if key not in allowed:
+            raise ValueError("Not an editable workflow input: " + key)
+        field = allowed[key]
+        value = _validated(field, value)
+        target = graph[field["node"]]["inputs"]
+        for part in field["path"][:-1]:
+            target = target[part]
+        target[field["path"][-1]] = value
+    return graph
+
+
+def preview(workflow_id, changes, json_text):
+    entry = _entry(workflow_id)
+    return _describe(entry, _edited_graph(entry, None, changes, json_text))
+
+
+def save(workflow_id, revision, changes, json_text=None):
     entry = _entry(workflow_id)
     with _lock:
         graph = _load(entry)
         if revision != _revision(graph):
             raise ValueError("Workflow changed since it was opened. Reload before saving.")
-        if not isinstance(changes, dict):
-            raise ValueError("Workflow changes must be an object.")
-        allowed = {f["id"]: f for f in _fields(entry, graph)}
-        for key, value in changes.items():
-            if key not in allowed:
-                raise ValueError("Not an editable workflow input: " + key)
-            field = allowed[key]
-            value = _validated(field, value)
-            target = graph[field["node"]]["inputs"]
-            for part in field["path"][:-1]:
-                target = target[part]
-            target[field["path"][-1]] = value
-        for field in _fields(entry, graph):
-            _validated(field, field["value"])
+        graph = _edited_graph(entry, graph, changes, json_text)
+        _describe(entry, graph)
         if _revision(graph) != revision:
             path = _local_path(entry)
             path.parent.mkdir(parents=True, exist_ok=True)

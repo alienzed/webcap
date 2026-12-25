@@ -58,6 +58,38 @@ def test_local_copy_is_authoritative_and_invalid_copy_fails(get_model, profile, 
     assert model.load_template(mode) == shipped
 
 
+def test_concurrent_reset_reads_factory_instead_of_missing_override(local_workflows, monkeypatch):
+    model = get_inference_model("minimax_h3")
+    factory = model.load_template("classic")
+    override = copy.deepcopy(factory)
+    override["124"]["inputs"]["steps"] = 10
+    path = write_override(local_workflows, model, override, "classic")
+    read_text = type(path).read_text
+
+    def reset_before_open(candidate, *args, **kwargs):
+        if candidate == path:
+            candidate.unlink()
+        return read_text(candidate, *args, **kwargs)
+
+    monkeypatch.setattr(type(path), "read_text", reset_before_open)
+    assert model.load_template("classic") == factory
+
+
+def test_unreadable_override_does_not_fall_back(local_workflows, monkeypatch):
+    model = get_inference_model("minimax_h3")
+    override = write_override(local_workflows, model, model.load_template("classic"), "classic")
+    read_text = type(override).read_text
+
+    def deny_override(candidate, *args, **kwargs):
+        if candidate == override:
+            raise PermissionError("Access denied")
+        return read_text(candidate, *args, **kwargs)
+
+    monkeypatch.setattr(type(override), "read_text", deny_override)
+    with pytest.raises(ValueError, match="Access denied"):
+        model.load_template("classic")
+
+
 def edit_h3_defaults(template, *, test):
     template["127"]["inputs"]["unet_name"] = "unpruned.safetensors"
     if test:

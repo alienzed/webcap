@@ -9,17 +9,18 @@ from .config import inference_workflows_root
 def load_workflow(path, *, packaged=False):
     # A local copy is the *whole* executable workflow. Missing copies use the
     # shipped graph; unreadable/invalid copies never fall back to it.
-    local = inference_workflows_root() / path.name
-    selected = path
-    if not packaged:
-        try:
-            local.stat()
-        except FileNotFoundError:
-            pass
-        else:
-            selected = local
+    selected = path if packaged else inference_workflows_root() / path.name
     try:
-        workflow = json.loads(selected.read_text(encoding="utf-8"))
+        try:
+            raw = selected.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            if packaged:
+                raise
+            # Read directly instead of checking existence first: a concurrent
+            # factory reset may remove the override just before this open.
+            selected = path
+            raw = selected.read_text(encoding="utf-8")
+        workflow = json.loads(raw)
     except (OSError, ValueError) as exc:
         raise ValueError(f"Could not read executable workflow {selected}: {exc}") from exc
     if not isinstance(workflow, dict) or not workflow or any(

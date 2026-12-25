@@ -1833,17 +1833,17 @@ def test_staged_test_lora_uses_stable_basename_when_no_path_matches(tmp_path, ca
 
 
 
-def test_staged_test_lora_template_turbo_uses_same_choice():
-    assert bench._resolve_test_model_asset(
+def test_workflow_fixed_lora_resolution_uses_exact_path():
+    assert inference_runtime.resolve_name(
         "mh3\\\\turbo.safetensors",
         ["other/turbo.safetensors", "mh3/turbo.safetensors", "turbo.safetensors"],
         "LoRA",
     ) == "mh3/turbo.safetensors"
 
 
-def test_staged_test_lora_template_does_not_fuzz_other_model_assets():
+def test_workflow_asset_resolution_rejects_ambiguous_names():
     with pytest.raises(RuntimeError, match="ambiguous"):
-        bench._resolve_test_model_asset(
+        inference_runtime.resolve_name(
             "unet.safetensors",
             ["A/unet.safetensors", "B/unet.safetensors"],
             "diffusion model",

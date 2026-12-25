@@ -20,7 +20,8 @@ from .execution_queue import (
     update_job as execution_update_job,
 )
 from .inference_models import get_inference_model
-from .h3_sampling import is_acceleration_lora
+from .h3_sampling import fixed_lora_slots, is_acceleration_lora, submitted_sampling
+from .workflow_templates import frozen_workflow
 from .storyboard_store import (
     add_take_upload,
     load_story,
@@ -135,7 +136,7 @@ def _resolve_story_reference_path(story_id, media_path):
     return resolved
 
 
-def _storyboard_request(settings):
+def _storyboard_request(settings, *, template=None, packaged=False):
     source_prompt = str(settings.get("sourcePrompt") or settings.get("prompt") or "").strip()
     prompt = str(settings.get("prompt") or "").strip()
 
@@ -165,6 +166,7 @@ def _storyboard_request(settings):
 
     from .h3_sampling import normalize_mode
     sampling_mode = normalize_mode(settings.get("samplingMode"))
+    model = get_inference_model("minimax_h3")
     return {
         "modelId": "minimax_h3",
         "mediaKind": "video",
@@ -180,7 +182,8 @@ def _storyboard_request(settings):
         "loras": copy.deepcopy(settings.get("loras") or []),
         "references": references,
         "referenceRecords": copy.deepcopy(settings.get("references") or []),
-        "workflowFile": get_inference_model("minimax_h3").template_path(sampling_mode).name,
+        "workflowFile": model.template_path(sampling_mode).name,
+        "workflow": copy.deepcopy(template) if template is not None else model.load_template(sampling_mode, packaged=packaged),
         "entryState": str(settings.get("entryState") or ""),
         "exitState": str(settings.get("exitState") or ""),
         "seedMode": str(settings.get("seedMode") or ""),
@@ -198,7 +201,7 @@ def execute_inference(job_id, request, context):
     request = copy.deepcopy(request)
     request["settings"]["samplingMode"] = normalize_mode(request["settings"].get("samplingMode"))
     request["workflowFile"] = model.template_path(request["settings"]["samplingMode"]).name
-    template = model.load_template(request["settings"]["samplingMode"])
+    template = frozen_workflow(model, request)
     started = time.monotonic()
     uploaded = {}
     output_ref = None
@@ -222,9 +225,11 @@ def execute_inference(job_id, request, context):
             inference_runtime.available_names,
             inference_runtime.resolve_name,
         )
-        from .h3_sampling import submitted_sampling
-        sampling = submitted_sampling(workflow, request["settings"]["samplingMode"])
-        effective_input = model.effective_input(workflow)
+        fixed_slots = fixed_lora_slots(template)
+        sampling = submitted_sampling(
+            workflow, request["settings"]["samplingMode"], fixed_slots=fixed_slots
+        )
+        effective_input = model.effective_input(workflow, fixed_slots=fixed_slots)
         workflow_sha256 = hashlib.sha256(json.dumps(workflow, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
         provider_job_id = inference_runtime.queue_managed_workflow(job_id, workflow)
         output_ref = inference_runtime.wait_for_output(
@@ -250,6 +255,8 @@ def execute_inference(job_id, request, context):
             "workflowProfile": "minimax_h3_inference_v1",
             "workflowFile": request["workflowFile"],
             "workflowSha256": workflow_sha256,
+            "effectiveWorkflow": workflow,
+            "workflowTemplate": template,
             "samplingMode": request["settings"].get("samplingMode", "current"),
             "providerJobId": provider_job_id,
             "jobId": str(job_id),
@@ -359,7 +366,7 @@ def _legacy_job_request(job):
     scene_id = str(payload.get("sceneId") or "").strip()
     if not story_id or not scene_id or not settings:
         return None
-    return story_id, scene_id, _storyboard_request(copy.deepcopy(settings))
+    return story_id, scene_id, _storyboard_request(copy.deepcopy(settings), packaged=True)
 
 
 def reconcile_startup():
@@ -485,7 +492,7 @@ def regenerate_take(story_id, scene_id, take_id):
     for reference in settings["references"]:
         if isinstance(reference, dict) and reference.get("mediaPath"):
             _resolve_story_reference_path(story_id, reference["mediaPath"])
-    request = _storyboard_request(settings)
+    request = _storyboard_request(settings, template=original.get("workflowTemplate"), packaged=True)
     from .inference_runner import enqueue_storyboard
     job = enqueue_storyboard(request, story_id, scene_id, label=str(scene.get("title") or "Storyboard Take") + " · Regenerate")
     return generation_status(job["jobId"])

@@ -42,3 +42,6 @@ Native subgraphs are expanded when ComfyUI produces its executable API graph; a 
 Start with the existing H3 and Krea2 workflows and existing common inference runner. Demonstrate that their task inputs and outputs can be bound without model-specific rendering policy in WebCap, and that native and executable workflow round trips work. Preserve the known-good H3 Classic behavior during migration. Remove redundant adapters and hardcoded sampling settings as they become unnecessary. Do not add a generic workflow builder or new settings hierarchy preemptively.
 
 A successful migration reduces WebCap-owned rendering code and makes workflow iteration possible without redeveloping the app. This document records direction, not a new mandatory implementation schema or a claim that migration is complete.
+
+The first file-based defaults MVP and its current binding/validation limits are
+documented in [Editable executable workflow defaults](workflow_defaults_mvp.md).

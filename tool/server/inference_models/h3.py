@@ -7,6 +7,17 @@ from .common import normalize_name, validate_seed
 
 WORKFLOW_FILES = {"turbo": "minimax_h3_inference_single_api.json", "lightx2v": "minimax_h3_inference_lightx2v_api.json", "classic": "minimax_h3_inference_classic_api.json", "quality": "minimax_h3_inference_no_turbo_api.json", "pika": "minimax_h3_inference_pika_api.json"}
 
+# These are the existing task input boundaries, not rendering policy.
+WORKFLOW_BINDINGS = (
+    ("146", "ImpactWildcardProcessor", ("wildcard_text", "populated_text", "mode", "seed")),
+    ("115", "ResolutionSelector", ("aspect_ratio", "megapixels")),
+    ("133", "PrimitiveFloat", ("value",)),
+    ("129", "RandomNoise", ("noise_seed",)),
+    ("138", "Power Lora Loader (rgthree)", ("model", "clip")),
+    ("131", "MiniMaxH3ImageToVideo", ("prompt", "clip")),
+    ("141", "VHS_VideoCombine", ("filename_prefix",)),
+)
+
 OUTPUT_EXTENSIONS = (".mp4",)
 ASPECT_RATIO_OPTIONS = (
     "1:1 (Square)",
@@ -73,7 +84,7 @@ def available_lora_names(available_names):
     return available_names("LoraLoader", "lora_name", "LoRA")
 
 
-def resolve_assets(template, available_names, resolve_name):
+def resolve_assets(template, available_names, resolve_name, *, candidate_node=None):
     workflow = copy.deepcopy(template)
     specs = (
         ("127", "UNETLoader", "unet_name", "diffusion model"),
@@ -89,25 +100,36 @@ def resolve_assets(template, available_names, resolve_name):
             if key not in cache:
                 cache[key] = available_names(node_type, input_name, label)
             inputs[input_name] = resolve_name(inputs[input_name], cache[key], label)
-        available_loras = available_lora_names(available_names)
-        for node_id in ("148", "164"):
-            if node_id in workflow:
-                required_inputs = workflow[node_id]["inputs"]
-                required_inputs["lora_name"] = resolve_name(required_inputs["lora_name"], available_loras, "LoRA")
-        for value in workflow["138"]["inputs"].values():
-            if isinstance(value, dict) and value.get("on") is True and str(value.get("lora") or "").strip():
-                value["lora"] = resolve_name(value["lora"], available_loras, "LoRA")
+        fixed_nodes = [
+            workflow[node_id]["inputs"] for node_id in ("148", "164")
+            if node_id in workflow and node_id != candidate_node
+        ]
+        fixed_power = [
+            value for value in workflow["138"]["inputs"].values()
+            if isinstance(value, dict) and value.get("on") is True and str(value.get("lora") or "").strip()
+        ]
+        if fixed_nodes or fixed_power:
+            available_loras = available_lora_names(available_names)
+            for inputs in fixed_nodes:
+                inputs["lora_name"] = resolve_name(inputs["lora_name"], available_loras, "LoRA")
+            for entry in fixed_power:
+                entry["lora"] = resolve_name(entry["lora"], available_loras, "LoRA")
     except (KeyError, TypeError) as exc:
         raise ValueError("MiniMax H3 workflow is missing required model inputs.") from exc
     return workflow
 
 
 def base_loras(workflow):
-    return [
+    names = [
         str(inputs["lora_name"]).strip()
         for node_id in ("148", "164")
         if (inputs := (workflow.get(node_id) or {}).get("inputs") or {}).get("lora_name")
     ]
+    names.extend(
+        str(value["lora"]) for value in workflow["138"]["inputs"].values()
+        if isinstance(value, dict) and value.get("on") is True and value.get("lora")
+    )
+    return names
 
 
 def build_workflow(template, prompt, settings, loras, uploaded_references, filename_prefix, available_names, resolve_name):
@@ -126,11 +148,6 @@ def build_workflow(template, prompt, settings, loras, uploaded_references, filen
     power = workflow["138"]["inputs"]
     available_loras = available_lora_names(available_names)
     existing = {normalize_name(name) for name in base_loras(workflow)}
-    existing.update({
-        normalize_name(value.get("lora"))
-        for value in power.values()
-        if isinstance(value, dict) and value.get("on") is True and value.get("lora")
-    })
     next_index = 1
     for item in loras or []:
         resolved = resolve_name(item.get("name"), available_loras, "LoRA")
@@ -150,6 +167,8 @@ def build_workflow(template, prompt, settings, loras, uploaded_references, filen
         image_name = str((uploaded_references or {}).get(role) or "").strip()
         if not image_name:
             continue
+        if node_id in workflow:
+            raise ValueError("H3 workflow occupies reserved reference insertion node " + node_id)
         workflow[node_id] = {
             "inputs": {"image": image_name},
             "class_type": "LoadImage",
@@ -159,7 +178,7 @@ def build_workflow(template, prompt, settings, loras, uploaded_references, filen
     return workflow
 
 
-def effective_input(workflow):
+def effective_input(workflow, *, fixed_slots=None):
     prompt_inputs = ((workflow.get("146") or {}).get("inputs") or {})
     resolution = ((workflow.get("115") or {}).get("inputs") or {})
     duration = ((workflow.get("133") or {}).get("inputs") or {})
@@ -174,17 +193,19 @@ def effective_input(workflow):
             references[role] = image
 
     loras = []
-    for value in power.values():
+    fixed_power_loras = []
+    for key, value in power.items():
         if not isinstance(value, dict) or value.get("on") is not True:
             continue
         name = str(value.get("lora") or "").strip()
         if not name:
             continue
         strength = value.get("strength", 1.0)
-        loras.append({
-            "name": name,
-            "strength": 1.0 if strength in (None, "") else float(strength),
-        })
+        strength = 1.0 if strength in (None, "") else float(strength)
+        if fixed_slots is not None and ("138", key) in fixed_slots:
+            fixed_power_loras.append({"name": name, "strengthModel": strength, "strengthClip": strength})
+        else:
+            loras.append({"name": name, "strength": strength})
 
     turbo = ((workflow.get("148") or {}).get("inputs") or {})
     required_loras = ([{
@@ -201,6 +222,7 @@ def effective_input(workflow):
             "strengthClip": 0.0,
         })
 
+    required_loras.extend(fixed_power_loras)
     assets = {}
     for node_id, key, label in (
         ("127", "unet_name", "diffusion"),

@@ -3495,10 +3495,10 @@
       var submitted = result && result.submittedSampling;
       var samplingMode = String(result && result.samplingMode || status && status.settings && status.settings.samplingMode || 'turbo');
       metrics.push(submitted && submitted.mode
-        ? (submitted.mode === 'quality' ? 'Quality · ' + submitted.steps + ' steps · no Turbo'
-          : (submitted.mode === 'classic' ? 'Classic' : submitted.mode === 'lightx2v' ? 'LightX2V v1.2' : submitted.mode === 'pika' ? 'Pika' : (submitted.steps === 4 ? 'PDMD' : 'Turbo')) + ' · ' + submitted.steps + ' steps · LoRA ' + submitted.turboStrength)
+        ? ((submitted.mode === 'quality' ? 'Quality' : submitted.mode === 'classic' ? 'Classic' : submitted.mode === 'lightx2v' ? 'LightX2V' : submitted.mode === 'pika' ? 'Pika' : 'Turbo') +
+          ' · ' + submitted.steps + ' steps' + (submitted.turboStrength != null ? ' · Workflow LoRA ' + submitted.turboStrength : ''))
         : (samplingMode === 'no_turbo' || samplingMode === 'quality'
-          ? 'Quality · 20 steps · no Turbo' : (samplingMode === 'classic' ? 'Classic · 8 steps' : samplingMode === 'lightx2v' ? 'LightX2V v1.2 · 8 steps' : samplingMode === 'pika' ? 'Pika · 6 steps' : 'Turbo')));
+          ? 'Quality' : (samplingMode === 'classic' ? 'Classic' : samplingMode === 'lightx2v' ? 'LightX2V' : samplingMode === 'pika' ? 'Pika' : 'Turbo')));
     }
     if (strength != null) metrics.push('Strength ' + strength);
     var elapsed = result && result.elapsedMs != null ? formatCandidateElapsed(result.elapsedMs) : '';
@@ -5406,8 +5406,8 @@
     if (settings.duration !== undefined && settings.duration !== null && settings.duration !== '') parts.push(String(settings.duration) + 's');
     if (modelId === 'minimax_h3') {
       var mode = String(settings.samplingMode || 'turbo');
-      parts.push(mode === 'quality' || mode === 'no_turbo' ? 'Quality · 20 steps · no Turbo'
-        : (mode === 'classic' ? 'Classic · 8 steps' : mode === 'lightx2v' ? 'LightX2V v1.2 · 8 steps' : mode === 'pika' ? 'Pika · 6 steps' : 'Turbo'));
+      parts.push(mode === 'quality' || mode === 'no_turbo' ? 'Quality'
+        : (mode === 'classic' ? 'Classic' : mode === 'lightx2v' ? 'LightX2V' : mode === 'pika' ? 'Pika' : 'Turbo'));
     }
     if (settings.dimensions) parts.push(String(settings.dimensions).trim());
     if (settings.seed !== undefined && settings.seed !== null && settings.seed !== '') parts.push('Seed ' + String(settings.seed));

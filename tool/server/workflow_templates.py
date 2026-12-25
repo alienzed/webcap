@@ -1,0 +1,47 @@
+"""Load executable ComfyUI graphs, not a second rendering configuration."""
+
+import copy
+import json
+
+from .config import inference_workflows_root
+
+
+def load_workflow(path, *, packaged=False):
+    # A local copy is the *whole* executable workflow. Missing copies use the
+    # shipped graph; unreadable/invalid copies never fall back to it.
+    local = inference_workflows_root() / path.name
+    selected = path
+    if not packaged:
+        try:
+            local.stat()
+        except FileNotFoundError:
+            pass
+        else:
+            selected = local
+    try:
+        workflow = json.loads(selected.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Could not read executable workflow {selected}: {exc}") from exc
+    if not isinstance(workflow, dict) or not workflow or any(
+        not isinstance(node, dict)
+        or not isinstance(node.get("class_type"), str)
+        or not isinstance(node.get("inputs"), dict)
+        for node in workflow.values()
+    ):
+        raise ValueError(f"Expected a ComfyUI API-format workflow (node IDs, class_type and inputs): {selected}")
+    return workflow
+
+
+def require_bindings(workflow, bindings):
+    """Check WebCap's explicit task-input boundaries, not ComfyUI's recipe."""
+    for node_id, node_type, fields in bindings:
+        node = workflow.get(node_id, {})
+        if node.get("class_type") != node_type or not all(field in node.get("inputs", {}) for field in fields):
+            raise ValueError(f"Workflow is missing WebCap binding {node_id} ({node_type}): {', '.join(fields)}")
+
+
+def frozen_workflow(model, request):
+    """Older queued Generate/Studio jobs predate snapshots; keep their shipped recipe."""
+    if "workflow" in request:
+        return copy.deepcopy(request["workflow"])
+    return model.load_template((request.get("settings") or {}).get("samplingMode"), packaged=True)

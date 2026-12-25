@@ -233,6 +233,7 @@ test('completed Take summary puts recorded elapsed time and effective mode first
   assert.equal(api.takeSummary({elapsedMs: null, settings: {samplingMode: 'turbo'}}), 'Time not recorded · Turbo');
   assert.equal(api.takeSummary({elapsedMs: 13000, submittedSampling: {mode: 'turbo', steps: 4}}), '13s elapsed · PDMD');
   assert.equal(api.takeSummary({elapsedMs: 13000, submittedSampling: {mode: 'classic', steps: 8}}), '13s elapsed · Classic');
+  assert.equal(api.takeSummary({elapsedMs: 13000, effectiveWorkflow: {}, submittedSampling: {mode: 'turbo', steps: 4}}), '13s elapsed · Turbo');
 });
 
 test('Take details expose full source and resolved prompts and recorded generation parameters without restoring', async () => {

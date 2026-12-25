@@ -585,6 +585,10 @@ def app_state_root():
     return app_data_root() / "state"
 
 
+def inference_workflows_root():
+    return app_state_root() / "inference-workflows"
+
+
 def app_cache_root():
     return app_data_root() / "cache"
 

@@ -263,6 +263,8 @@ def persist_result(job_id, request, output_ref, media_bytes, provider_job_id, el
             "samplingSteps": request.get("samplingSteps"),
             "submittedSampling": request.get("submittedSampling"),
             "workflowSha256": str(request.get("workflowSha256") or ""),
+            "effectiveWorkflow": request.get("effectiveWorkflow"),
+            "workflowTemplate": request.get("workflow"),
             "providerJobId": str(provider_job_id or ""),
             "elapsedMs": int(elapsed_ms or 0),
             "mediaPath": relative_media,

@@ -1,10 +1,15 @@
 from .common import validate_test_seed
+from ..inference_models.h3 import WORKFLOW_BINDINGS as INFERENCE_BINDINGS, resolve_assets as resolve_inference_assets
 
 import copy
 
 from ..h3_sampling import normalize_mode as normalize_sampling_mode
 
 WORKFLOW_FILES = {"turbo": "minimax_h3_test_single_api.json", "lightx2v": "minimax_h3_test_lightx2v_api.json", "classic": "minimax_h3_test_classic_api.json", "quality": "minimax_h3_test_no_turbo_api.json", "pika": "minimax_h3_test_pika_api.json"}
+
+WORKFLOW_BINDINGS = INFERENCE_BINDINGS + (
+    ("148", "LoraLoader", ("lora_name", "strength_model", "strength_clip", "model", "clip")),
+)
 
 OUTPUT_EXTENSIONS = (".mp4",)
 
@@ -78,39 +83,7 @@ def available_lora_names(available_names):
 
 
 def resolve_assets(template, available_names, resolve_name):
-    workflow = copy.deepcopy(template)
-    specs = (
-        ("127", "UNETLoader", "unet_name", "diffusion model"),
-        ("128", "CLIPLoader", "clip_name", "CLIP model"),
-        ("119", "VAELoader", "vae_name", "video VAE"),
-        ("120", "VAELoader", "vae_name", "audio VAE"),
-    )
-    available_cache = {}
-    try:
-        for node_id, node_type, input_name, label in specs:
-            inputs = workflow[node_id]["inputs"]
-            configured = inputs[input_name]
-            cache_key = (node_type, input_name)
-            if cache_key not in available_cache:
-                available_cache[cache_key] = available_names(node_type, input_name, label)
-            inputs[input_name] = resolve_name(configured, available_cache[cache_key], label)
-
-        power_inputs = workflow["138"]["inputs"]
-        enabled_power_loras = [
-            value
-            for value in power_inputs.values()
-            if isinstance(value, dict) and value.get("on") is True and str(value.get("lora") or "").strip()
-        ]
-        if enabled_power_loras or "164" in workflow:
-            lora_names = available_lora_names(available_names)
-            if "164" in workflow:
-                pika_inputs = workflow["164"]["inputs"]
-                pika_inputs["lora_name"] = resolve_name(pika_inputs["lora_name"], lora_names, "LoRA")
-            for entry in enabled_power_loras:
-                entry["lora"] = resolve_name(entry["lora"], lora_names, "LoRA")
-    except (KeyError, TypeError) as exc:
-        raise ValueError("MiniMax H3 Test Bench workflow is missing required model inputs.") from exc
-    return workflow
+    return resolve_inference_assets(template, available_names, resolve_name, candidate_node="148")
 
 
 def workflow_seed(workflow):
@@ -139,7 +112,7 @@ def build_workflow(template, prompt, comfy_lora_name, settings=None, strength_mo
         else:
             power_inputs = workflow["138"]["inputs"]
             power_inputs["model"] = workflow["148"]["inputs"]["model"]
-            power_inputs["clip"] = ["128", 0]
+            power_inputs["clip"] = workflow["148"]["inputs"]["clip"]
             workflow.pop("148", None)
         workflow["115"]["inputs"]["aspect_ratio"] = selected["aspectRatio"]
         workflow["115"]["inputs"]["megapixels"] = selected["megapixels"]

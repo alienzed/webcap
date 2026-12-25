@@ -3,6 +3,15 @@ import copy
 from .common import normalize_name, validate_seed
 
 
+WORKFLOW_BINDINGS = (
+    ("332", "ImpactWildcardProcessor", ("wildcard_text", "populated_text", "mode", "seed")),
+    ("276", "Seed (rgthree)", ("seed",)),
+    ("328", "SDXL Empty Latent Image (rgthree)", ("dimensions",)),
+    ("315", "Power Lora Loader (rgthree)", ("model", "clip")),
+    ("334", "LoraLoader", ("lora_name", "strength_model", "strength_clip", "model", "clip")),
+    ("213", "SaveImage", ("filename_prefix",)),
+)
+
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")
 
 
@@ -59,10 +68,14 @@ def resolve_assets(template, available_names, resolve_name):
             if key not in cache:
                 cache[key] = available_names(node_type, input_name, label)
             inputs[input_name] = resolve_name(inputs[input_name], cache[key], label)
-        available_loras = available_lora_names(available_names)
-        for value in workflow["315"]["inputs"].values():
-            if isinstance(value, dict) and value.get("on") is True and str(value.get("lora") or "").strip():
-                value["lora"] = resolve_name(value["lora"], available_loras, "LoRA")
+        fixed_loras = [
+            value for value in workflow["315"]["inputs"].values()
+            if isinstance(value, dict) and value.get("on") is True and str(value.get("lora") or "").strip()
+        ]
+        if fixed_loras:
+            available_loras = available_lora_names(available_names)
+            for entry in fixed_loras:
+                entry["lora"] = resolve_name(entry["lora"], available_loras, "LoRA")
     except (KeyError, TypeError) as exc:
         raise ValueError("Krea2 workflow is missing required model inputs.") from exc
     return workflow
@@ -88,8 +101,8 @@ def build_workflow(template, prompt, settings, loras, _uploaded_references, file
     workflow["213"]["inputs"]["filename_prefix"] = filename_prefix
 
     power = workflow["315"]["inputs"]
-    power["model"] = ["316", 0]
-    power["clip"] = ["317", 0]
+    power["model"] = workflow["334"]["inputs"]["model"]
+    power["clip"] = workflow["334"]["inputs"]["clip"]
     workflow.pop("334", None)
 
     available_loras = available_lora_names(available_names)

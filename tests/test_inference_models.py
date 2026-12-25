@@ -174,7 +174,7 @@ def test_krea2_inference_workflow_moves_selected_loras_into_power_loader():
         "317": {"inputs": {"clip_name": "clip.safetensors"}},
         "328": {"inputs": {"dimensions": "832 x 1216"}},
         "332": {"inputs": {"wildcard_text": "old", "populated_text": "old", "mode": "fixed", "seed": 1}},
-        "334": {"inputs": {"lora_name": "candidate.safetensors"}},
+        "334": {"inputs": {"lora_name": "candidate.safetensors", "model": ["316", 0], "clip": ["317", 0]}},
     }
 
     workflow = krea2.build_workflow(

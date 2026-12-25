@@ -1,8 +1,8 @@
-import json
 from pathlib import Path
 
 from ..training_profiles import profiles as training_profiles
 from . import h3, krea2
+from ..workflow_templates import load_workflow, require_bindings
 
 _ADAPTERS = {
     "h3": h3,
@@ -27,14 +27,9 @@ class TestModel:
         files = getattr(self.adapter, "WORKFLOW_FILES", None)
         return _TEMPLATE_ROOT / files[self.adapter.normalize_sampling_mode(sampling_mode)] if files else self.TEMPLATE_PATH
 
-    def load_template(self, sampling_mode=None):
-        path = self.template_path(sampling_mode)
-        try:
-            workflow = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise RuntimeError("Could not read Test workflow template: " + path.name) from exc
-        if not isinstance(workflow, dict):
-            raise ValueError("Test workflow template must be a JSON object: " + path.name)
+    def load_template(self, sampling_mode=None, *, packaged=False):
+        workflow = load_workflow(self.template_path(sampling_mode), packaged=packaged)
+        require_bindings(workflow, self.adapter.WORKFLOW_BINDINGS)
         return workflow
 
     def setting_options(self, workflow, available_names):

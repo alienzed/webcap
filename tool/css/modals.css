@@ -344,6 +344,14 @@ dialog:modal:not(:fullscreen) {
   align-items: start;
 }
 
+#workflow-defaults-fields .app-settings-field-wide {
+  grid-column: 1 / -1;
+}
+
+#workflow-defaults-source {
+  overflow-wrap: anywhere;
+}
+
 .app-settings-environment-actions {
   display: flex;
   align-items: center;

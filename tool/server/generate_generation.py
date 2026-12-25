@@ -9,7 +9,8 @@ import time
 from . import inference_runtime
 from .generate_store import persist_result, resolve_reference_path
 from .inference_models import get_inference_model, public_models
-from .h3_sampling import is_acceleration_lora
+from .h3_sampling import fixed_lora_slots, is_acceleration_lora, submitted_sampling
+from .workflow_templates import frozen_workflow
 
 _logger = logging.getLogger(__name__)
 
@@ -132,7 +133,8 @@ def prepare_request(data):
     if not isinstance(data, dict):
         raise ValueError("Generate request must be an object.")
     model = get_inference_model(data.get("modelId"))
-    template = model.load_template()
+    selected = data.get("settings") if isinstance(data.get("settings"), dict) else {}
+    template = model.load_template(selected.get("samplingMode"))
     source_prompt = str(data.get("prompt") or "").strip()
     if not source_prompt:
         raise ValueError("Generate prompt is required.")
@@ -140,7 +142,7 @@ def prepare_request(data):
     settings = model.normalize_settings(
         template,
         _new_seed,
-        data.get("settings") if isinstance(data.get("settings"), dict) else {},
+        selected,
     )
     loras = []
     for item in data.get("loras") or []:
@@ -183,6 +185,7 @@ def prepare_request(data):
         "loras": loras,
         "references": references,
         "workflowFile": model.template_path(settings.get("samplingMode")).name,
+        "workflow": template,
     }
 
 
@@ -193,7 +196,7 @@ def execute(job_id, request):
         from .h3_sampling import normalize_mode
         request["settings"]["samplingMode"] = normalize_mode(request["settings"].get("samplingMode"))
         request["workflowFile"] = model.template_path(request["settings"]["samplingMode"]).name
-    template = model.load_template((request.get("settings") or {}).get("samplingMode"))
+    template = frozen_workflow(model, request)
     started = time.monotonic()
     uploaded = {}
     output_ref = None
@@ -223,9 +226,12 @@ def execute(job_id, request):
             inference_runtime.resolve_name,
         )
         if model.PROFILE_ID == "minimax_h3":
-            from .h3_sampling import submitted_sampling
-            request["submittedSampling"] = submitted_sampling(workflow, request["settings"]["samplingMode"])
+            request["submittedSampling"] = submitted_sampling(
+                workflow, request["settings"]["samplingMode"], fixed_slots=fixed_lora_slots(template)
+            )
         request["samplingSteps"] = (request.get("submittedSampling") or {}).get("steps", workflow.get("124", {}).get("inputs", {}).get("steps"))
+        request["workflow"] = template
+        request["effectiveWorkflow"] = workflow
         request["workflowSha256"] = hashlib.sha256(json.dumps(workflow, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
         provider_job_id = inference_runtime.queue_managed_workflow(job_id, workflow)
         output_ref = inference_runtime.wait_for_output(provider_job_id, job_id, model.find_output_ref)

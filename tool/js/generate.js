@@ -1410,12 +1410,10 @@ function sweepLoras(model, folder) {
     if (result && result.modelId === 'minimax_h3') {
       var submitted = result.submittedSampling;
       if (submitted && submitted.mode) {
-        summary.push(submitted.mode === 'quality' ? 'Quality · ' + submitted.steps + ' steps · no Turbo'
-          : (submitted.mode === 'classic' ? 'Classic' : submitted.mode === 'lightx2v' ? 'LightX2V v1.2' : submitted.mode === 'pika' ? 'Pika' : (submitted.steps === 4 ? 'PDMD' : 'Turbo')) + ' · ' + submitted.steps + ' steps · LoRA ' + submitted.turboStrength);
+        summary.push(takeSamplingMode(result) + ' · ' + submitted.steps + ' steps' +
+          (submitted.turboStrength != null ? ' · Workflow LoRA ' + submitted.turboStrength : ''));
       } else {
-        var mode = String(settings.samplingMode || 'current');
-        summary.push(mode === 'quality' || mode === 'no_turbo' ? 'Quality · 20 steps · no Turbo'
-          : (mode === 'current' ? 'Legacy · 8 steps' : (mode === 'classic' ? 'Classic · 8 steps' : mode === 'lightx2v' ? 'LightX2V v1.2 · 8 steps' : mode === 'pika' ? 'Pika · 6 steps' : 'Turbo')));
+        summary.push(takeSamplingMode(result) || 'Legacy');
       }
     }
     if (result && result.seed !== undefined && result.seed !== null) summary.push('Seed ' + result.seed);
@@ -1636,12 +1634,14 @@ function sweepLoras(model, folder) {
     var submitted = result.submittedSampling || {};
     var mode = submitted.mode || (result.settings || {}).samplingMode;
     var steps = submitted.steps ?? result.samplingSteps;
+    // Pre-MVP records were tied to exact stock recipes. New records are not.
+    var legacy = !result.effectiveWorkflow && !(submitted.loras || []).some(function (item) { return item.role; });
     if (mode === 'quality' || mode === 'no_turbo') return 'Quality';
-    if (mode === 'lightx2v') return 'LightX2V v1.2';
+    if (mode === 'lightx2v') return legacy ? 'LightX2V v1.2' : 'LightX2V';
     if (mode === 'classic') return 'Classic';
     if (mode === 'pika') return 'Pika';
     if (mode === 'current') return 'Legacy Turbo';
-    if (mode === 'turbo' && Number(steps) === 4) return 'PDMD';
+    if (mode === 'turbo' && legacy && Number(steps) === 4) return 'PDMD';
     if (mode === 'turbo' || mode === 'single') return 'Turbo';
     return mode || '';
   }
@@ -1710,9 +1710,17 @@ function sweepLoras(model, folder) {
     if (settings.duration != null) detail('Duration', settings.duration + 's');
     var loras = Array.isArray(submitted.loras) ? submitted.loras : result.loras;
     if (Array.isArray(loras) && loras.length) {
-      detail('LoRAs', loras.map(function (item) {
-        return String(item.name || '') + (item.strength != null ? ' · ' + item.strength : '');
-      }).join('\n'));
+      function loraText(items) {
+        return items.map(function (item) {
+          return String(item.name || '') + (item.strength != null ? ' · ' + item.strength : '');
+        }).join('\n');
+      }
+      if (loras.some(function (item) { return item.role; })) {
+        detail('Workflow LoRAs', loraText(loras.filter(function (item) { return item.role === 'workflow'; })));
+        detail('Content LoRAs', loraText(loras.filter(function (item) { return item.role === 'content'; })));
+      } else {
+        detail('LoRAs', loraText(loras));
+      }
     }
     detail('Workflow', result.workflowFile);
     var promptHeading = document.createElement('div');

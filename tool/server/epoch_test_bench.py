@@ -2539,9 +2539,8 @@ def _new_inference_request(folder_path, prompt, settings=None, seed=None, name=N
         if key not in requested_settings and value is not None:
             requested_settings[key] = value
 
-    template = model.load_template()
+    template = model.load_template(requested_settings.get("samplingMode"))
     normalized_settings = model.normalize_settings(template, _new_session_seed, requested_settings)
-    template = model.load_template(normalized_settings.get("samplingMode"))
 
     resolved_prompt, selections = resolve_test_wildcards(prompt, normalized_settings["seed"])
     request = {
@@ -2553,6 +2552,7 @@ def _new_inference_request(folder_path, prompt, settings=None, seed=None, name=N
         "wildcardSelections": selections,
         "settings": dict(normalized_settings),
         "workflow": copy.deepcopy(template),
+        "workflowBindingsVersion": 1,
         "candidateStrengths": strength_by_file,
         "campaignStaging": campaign_staging,
     }
@@ -3080,15 +3080,6 @@ def _resolve_staged_test_lora(lora_file, available):
 
 
 
-def _resolve_test_model_asset(configured, available, label):
-    """Resolve Test workflow assets, using deterministic selection for LoRAs."""
-    from . import inference_runtime
-
-    if label == "LoRA":
-        return _resolve_staged_test_lora(configured, available)
-    return inference_runtime.resolve_name(configured, available, label)
-
-
 def execute_inference(job_id, request, context):
     from . import inference_runtime
 
@@ -3145,7 +3136,7 @@ def execute_inference(job_id, request, context):
         template = model.resolve_assets(
             copy.deepcopy(frozen_template),
             inference_runtime.available_names,
-            _resolve_test_model_asset,
+            inference_runtime.resolve_name,
         )
         settings = model.normalize_settings(
             template,
@@ -3191,15 +3182,19 @@ def execute_inference(job_id, request, context):
             filename_prefix=output_prefix,
         )
         if model.PROFILE_ID == "minimax_h3":
-            from .h3_sampling import submitted_sampling
-            current_template = model.load_template(settings["samplingMode"])
-            older_frozen_template = evidence["workflowSha256"] != _workflow_evidence(
-                model, current_template, settings["samplingMode"]
-            )["workflowSha256"]
+            from .h3_sampling import fixed_lora_slots, submitted_sampling
+            # Only sessions queued before the new binding contract may retain
+            # their original, verified legacy CLIP wiring.
+            older_frozen_template = not request.get("workflowBindingsVersion") and (
+                evidence["workflowSha256"] != _workflow_evidence(
+                    model, model.load_template(settings["samplingMode"], packaged=True),
+                    settings["samplingMode"],
+                )["workflowSha256"]
+            )
             sampling = submitted_sampling(
                 workflow, settings["samplingMode"],
+                fixed_slots=fixed_lora_slots(template, candidate_node="148"),
                 allow_legacy_test_clip=older_frozen_template,
-                allow_legacy_turbo=older_frozen_template,
             )
             if not sampling["conditioningUsesLoraClip"]:
                 _logger.warning(
@@ -3269,6 +3264,7 @@ def execute_inference(job_id, request, context):
             "samplingSteps": sampling["steps"] if sampling is not None else workflow.get("124", {}).get("inputs", {}).get("steps"),
             "workflowFile": request.get("workflowFile"),
             "workflowSha256": request.get("workflowSha256"),
+            "effectiveWorkflow": workflow,
             "effectiveWorkflowSha256": hashlib.sha256(json.dumps(workflow, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest(),
         }
         if candidate_kind == "lora":
@@ -3696,6 +3692,7 @@ def reconcile_startup():
                         "prompt": str(request.get("resolvedPrompt") or ""),
                         "settings": dict(request.get("settings") or {}),
                         "workflow": copy.deepcopy(request.get("workflow") or {}),
+                        "workflowBindingsVersion": request.get("workflowBindingsVersion"),
                         "workflowFile": str(request.get("workflowFile") or ""),
                         "workflowSha256": str(request.get("workflowSha256") or ""),
                     },

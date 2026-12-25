@@ -1,4 +1,5 @@
 from .common import validate_test_seed
+from ..inference_models.krea2 import WORKFLOW_BINDINGS, resolve_assets
 
 import copy
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")
@@ -64,37 +65,6 @@ def available_lora_names(available_names):
     return available_names("LoraLoader", "lora_name", "LoRA")
 
 
-def resolve_assets(template, available_names, resolve_name):
-    workflow = copy.deepcopy(template)
-    specs = (
-        ("316", "UNETLoader", "unet_name", "diffusion model"),
-        ("317", "CLIPLoader", "clip_name", "CLIP model"),
-        ("210", "VAELoader", "vae_name", "VAE"),
-    )
-    available_cache = {}
-    try:
-        for node_id, node_type, input_name, label in specs:
-            inputs = workflow[node_id]["inputs"]
-            configured = inputs[input_name]
-            cache_key = (node_type, input_name)
-            if cache_key not in available_cache:
-                available_cache[cache_key] = available_names(node_type, input_name, label)
-            inputs[input_name] = resolve_name(configured, available_cache[cache_key], label)
-
-        power_inputs = workflow["315"]["inputs"]
-        fixed_loras = [
-            value
-            for value in power_inputs.values()
-            if isinstance(value, dict) and value.get("on") is True and str(value.get("lora") or "").strip()
-        ]
-        if fixed_loras:
-            lora_names = available_lora_names(available_names)
-            for entry in fixed_loras:
-                entry["lora"] = resolve_name(entry["lora"], lora_names, "fixed workflow LoRA")
-    except (KeyError, TypeError) as exc:
-        raise ValueError("Krea Test workflow is missing required model inputs.") from exc
-    return workflow
-
 
 def workflow_seed(workflow):
     inputs = ((workflow.get("276") or {}).get("inputs") or {}) if isinstance(workflow, dict) else {}
@@ -133,8 +103,8 @@ def build_workflow(
             candidate_inputs["strength_clip"] = strength_clip
         else:
             power_inputs = workflow["315"]["inputs"]
-            power_inputs["model"] = ["316", 0]
-            power_inputs["clip"] = ["317", 0]
+            power_inputs["model"] = workflow["334"]["inputs"]["model"]
+            power_inputs["clip"] = workflow["334"]["inputs"]["clip"]
             workflow.pop("334", None)
 
         if filename_prefix:

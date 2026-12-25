@@ -642,6 +642,34 @@ def app_environment_install_requirements():
     return jsonify(payload)
 
 
+@app.route("/app/workflows", methods=["GET"])
+def app_workflow_catalog():
+    from . import workflow_defaults
+    return jsonify({"workflows": workflow_defaults.catalog()})
+
+
+@app.route("/app/workflows/<workflow_id>", methods=["GET", "POST"])
+def app_workflow_defaults(workflow_id):
+    from . import workflow_defaults
+    try:
+        if request.method == "GET":
+            if request.args.get("field"):
+                return jsonify({"choices": workflow_defaults.choices(workflow_id, request.args["field"])})
+            return jsonify(workflow_defaults.details(workflow_id))
+        data = request.get_json(silent=True) or {}
+        if isinstance(data, dict) and data.get("action") == "save":
+            return jsonify(workflow_defaults.save(workflow_id, data.get("revision"), data.get("changes")))
+        if isinstance(data, dict) and data.get("action") == "reset":
+            return jsonify(workflow_defaults.reset(workflow_id))
+        raise ValueError("Unknown workflow editing action.")
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:
+        if app_config.FS_DEBUG:
+            app_config.debug_traceback()
+        return jsonify({"error": str(exc)}), 500
+
+
 @app.route("/app/config", methods=["GET"])
 def app_config_get():
     try:

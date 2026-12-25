@@ -1581,7 +1581,7 @@
                                             <label id="test-generations-aspect-field" class="training-run-option"><span>Aspect ratio</span><select id="test-generations-aspect"></select></label>
                                             <label id="test-generations-megapixels-field" class="training-run-option"><span>Resolution (MP)</span><input id="test-generations-megapixels" type="number" min="0.2" step="0.1"></label>
                                             <label id="test-generations-duration-field" class="training-run-option"><span>Duration (seconds)</span><input id="test-generations-duration" type="number" min="3" step="1"></label>
-                                            <label id="test-generations-sampling-mode-field" class="training-run-option"><span>Sampling mode</span><select id="test-generations-sampling-mode"><option value="classic" title="Original LightX2V v1.0, strength 1.0, Euler/Beta with Sage and no Spark">Classic · 8 steps</option><option value="pika" title="Original Pika H3 Flex FL2VA, 6 LCM steps with reference sigmas">Pika · 6 steps</option><option value="turbo">PDMD · 4 steps</option><option value="lightx2v">LightX2V v1.2 · 8 steps</option><option value="quality">Quality · 20 steps</option></select></label>
+                                            <label id="test-generations-sampling-mode-field" class="training-run-option"><span>Sampling mode</span><select id="test-generations-sampling-mode"><option value="classic">Classic</option><option value="pika">Pika</option><option value="turbo">Turbo</option><option value="lightx2v">LightX2V</option><option value="quality">Quality</option></select></label>
                                             <label id="test-generations-dimensions-field" class="training-run-option hidden"><span>Dimensions</span><select id="test-generations-dimensions"></select></label>
                                             <label id="test-generations-seed-field" class="training-run-option"><span>Seed</span><input id="test-generations-seed" type="number" min="0" max="4294967295" step="1"></label>
                                         </div>
@@ -1910,7 +1910,7 @@
                             </dialog>
                             </div>
                             <aside class="generate-inspector" aria-label="Generation controls">
-                            <div class="generate-inspector-heading"><strong>Generation Settings</strong><span id="generate-status" class="generate-status-badge hidden" aria-live="polite"></span><label id="generate-field-samplingMode" class="generate-header-sampling generate-field" title="Choose H3 sampling mode"><span>Sampling</span><select id="generate-sampling-mode" aria-label="Sampling mode"><option value="classic" title="Original LightX2V v1.0, strength 1.0, Euler/Beta with Sage and no Spark">Classic · 8 steps</option><option value="pika" title="Original Pika H3 Flex FL2VA, 6 LCM steps with reference sigmas">Pika · 6 steps</option><option value="turbo">PDMD · 4 steps</option><option value="lightx2v">LightX2V v1.2 · 8 steps</option><option value="quality">Quality · 20 steps</option></select></label></div>
+                            <div class="generate-inspector-heading"><strong>Generation Settings</strong><span id="generate-status" class="generate-status-badge hidden" aria-live="polite"></span><label id="generate-field-samplingMode" class="generate-header-sampling generate-field" title="Choose H3 sampling mode"><span>Sampling</span><select id="generate-sampling-mode" aria-label="Sampling mode"><option value="classic">Classic</option><option value="pika">Pika</option><option value="turbo">Turbo</option><option value="lightx2v">LightX2V</option><option value="quality">Quality</option></select></label></div>
                             <section class="generate-output-settings">
                             <div class="generate-settings-primary">
                                 <label id="generate-field-aspectRatio" class="generate-field" title="Output aspect ratio"><span>Aspect ratio</span><select id="generate-aspect"></select></label>
@@ -3402,6 +3402,7 @@
                 <div class="app-settings-tabs" role="tablist" aria-label="App settings sections">
                     <button id="app-settings-tab-general" type="button" class="app-settings-tab active" data-app-settings-tab="general" role="tab" aria-selected="true" aria-controls="app-settings-panel-general">General</button>
                     <button id="app-settings-tab-models" type="button" class="app-settings-tab" data-app-settings-tab="models" role="tab" aria-selected="false" aria-controls="app-settings-panel-models" tabindex="-1">Models</button>
+                    <button id="app-settings-tab-workflows" type="button" class="app-settings-tab" data-app-settings-tab="workflows" role="tab" aria-selected="false" aria-controls="app-settings-panel-workflows" tabindex="-1">Workflows</button>
                     <button id="app-settings-tab-training" type="button" class="app-settings-tab" data-app-settings-tab="training" role="tab" aria-selected="false" aria-controls="app-settings-panel-training" tabindex="-1">Training</button>
                     <button id="app-settings-tab-director" type="button" class="app-settings-tab" data-app-settings-tab="director" role="tab" aria-selected="false" aria-controls="app-settings-panel-director" tabindex="-1">Director</button>
                     <button id="app-settings-tab-guidance" type="button" class="app-settings-tab" data-app-settings-tab="guidance" role="tab" aria-selected="false" aria-controls="app-settings-panel-guidance" tabindex="-1">LLM Guidance</button>
@@ -3477,6 +3478,18 @@
                                 <div class="app-settings-section-copy">Browse and edit LoRA profiles from configured Test LoRA roots.</div>
                             </div>
                             <button type="button" id="open-lora-library-settings" class="training-btn">Open LoRA Library</button>
+                        </section>
+                    </div>
+
+                    <div id="app-settings-panel-workflows" class="app-settings-panel hidden" data-app-settings-panel="workflows" role="tabpanel" aria-labelledby="app-settings-tab-workflows">
+                        <section class="app-settings-section">
+                            <label class="app-settings-field app-settings-field-wide">
+                                <span class="app-settings-field-label">Workflow</span>
+                                <select id="workflow-defaults-select" disabled></select>
+                            </label>
+                            <div id="workflow-defaults-source" class="app-settings-help"></div>
+                            <p class="app-settings-help">Edit the existing workflow's model assets, fixed LoRAs and sampling inputs. Content LoRAs are selected separately when generating. Click a supported filename or sampler field for ComfyUI suggestions.</p>
+                            <div id="workflow-defaults-fields"></div>
                         </section>
                     </div>
 
@@ -3727,7 +3740,11 @@
                     </div>
                 </div>
                 <div id="app-settings-status" class="app-settings-status"></div>
+                <div id="workflow-defaults-status" class="app-settings-status hidden" data-workflow-defaults-control role="status"></div>
                 <div class="app-settings-actions">
+                    <button id="workflow-defaults-reload" type="button" class="hidden" data-workflow-defaults-control disabled>Reload</button>
+                    <button id="workflow-defaults-reset" type="button" class="hidden" data-workflow-defaults-control disabled>Reset to factory</button>
+                    <button id="workflow-defaults-save" type="button" class="hidden" data-workflow-defaults-control disabled>Save workflow</button>
                     <button id="app-settings-save-btn" type="button">Save</button>
                     <button id="app-settings-save-reload-btn" type="button">Save + Reboot</button>
                     <button id="app-settings-cancel-btn" type="button">Cancel</button>
@@ -4154,6 +4171,7 @@
         <script src="/static/js/focused_caption.js"></script>
         <script src="/static/js/balance_distribution_wheel.js"></script>
         <script src="/static/js/h3_calibration_results.js"></script>
+        <script src="/static/js/workflow_defaults.js"></script>
         <script src="/static/js/app_settings.js"></script>
         <script src="/static/js/lora_library_ui.js"></script>
         <script src="/static/js/diagnostics.js"></script>

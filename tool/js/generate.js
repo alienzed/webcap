@@ -386,7 +386,7 @@ function sweepLoras(model, folder) {
   }
 
   function normalizeGenerateSamplingMode(value) {
-    var mode = String(value || 'turbo');
+    var mode = String(value || 'classic');
     if (mode === 'current' || mode === 'single') return 'turbo';
     if (mode === 'no_turbo') return 'quality';
     return mode;
@@ -422,7 +422,7 @@ function sweepLoras(model, folder) {
 
     if (el('generate-megapixels')) el('generate-megapixels').value = String((model.defaultSettings || {}).megapixels || '');
     if (el('generate-duration')) el('generate-duration').value = String((model.defaultSettings || {}).duration || '');
-    el('generate-sampling-mode').value = String((model.defaultSettings || {}).samplingMode || 'turbo');
+    el('generate-sampling-mode').value = String((model.defaultSettings || {}).samplingMode || 'classic');
     if (el('generate-seed')) el('generate-seed').value = '-1';
 
     var prompt = el('generate-prompt');

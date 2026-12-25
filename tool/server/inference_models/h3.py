@@ -35,7 +35,7 @@ def template_settings(workflow):
         "aspectRatio": str(resolution.get("aspect_ratio") or "").strip(),
         "megapixels": float(resolution.get("megapixels") or 0),
         "duration": float(duration.get("value") or 0),
-        "samplingMode": "turbo",
+        "samplingMode": "classic",
     }
 
 

@@ -2015,7 +2015,7 @@
       aspectRatio: String(el('test-generations-aspect') && el('test-generations-aspect').value || '').trim(),
       megapixels: Number(el('test-generations-megapixels') && el('test-generations-megapixels').value || 0),
       duration: Number(el('test-generations-duration') && el('test-generations-duration').value || 0),
-      samplingMode: String(el('test-generations-sampling-mode').value || 'turbo'),
+      samplingMode: String(el('test-generations-sampling-mode').value || 'classic'),
       dimensions: String(el('test-generations-dimensions') && el('test-generations-dimensions').value || ''),
       defaultStrength: defaultCandidateStrength,
       sweepWeights: sweepWeights,
@@ -5386,7 +5386,7 @@
 
 
   function normalizeTestSamplingMode(value) {
-    var mode = String(value || 'turbo');
+    var mode = String(value || 'classic');
     if (mode === 'current' || mode === 'single') return 'turbo';
     if (mode === 'no_turbo') return 'quality';
     return mode;

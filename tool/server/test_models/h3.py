@@ -37,7 +37,7 @@ def template_settings(workflow):
         "megapixels": float(resolution.get("megapixels") or 0),
         "duration": float(duration.get("value") or 0),
         "strength": float(lora.get("strength_model") if lora.get("strength_model") is not None else 0.9),
-        "samplingMode": "turbo",
+        "samplingMode": "classic",
     }
 
 

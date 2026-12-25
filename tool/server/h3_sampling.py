@@ -8,7 +8,7 @@ TURBO_LORA_PREFIXES = (LEGACY_TURBO_LORA_PREFIX, "minimax_h3_pdmd_")
 
 
 def normalize_mode(value):
-    mode = str(value or "turbo").strip().lower()
+    mode = str(value or "classic").strip().lower()
     legacy = {"current": "turbo", "single": "turbo", "no_turbo": "quality"}
     mode = legacy.get(mode, mode)
     if mode not in ("turbo", "lightx2v", "classic", "quality"):

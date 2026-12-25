@@ -104,9 +104,10 @@ def test_h3_inference_workflow_supports_multiple_loras_and_frame_anchors():
 
 def test_h3_shared_inference_model_uses_dedicated_workflow_with_standalone_turbo():
     model = get_inference_model("minimax_h3")
-    assert model.TEMPLATE_PATH.name == "minimax_h3_inference_single_api.json"
+    assert model.TEMPLATE_PATH.name == "minimax_h3_inference_classic_api.json"
+    assert model.load_template() == model.load_template("classic")
 
-    workflow = model.load_template()
+    workflow = model.load_template("turbo")
     turbo = workflow["148"]["inputs"]
     power = workflow["138"]["inputs"]
 

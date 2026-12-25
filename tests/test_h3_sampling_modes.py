@@ -80,11 +80,11 @@ def test_test_sampling_workflow_keeps_candidate_separate(mode, steps, turbo_on, 
     assert len(evidence["loras"]) == (1 if turbo_on else 0)
 
 
-def test_invalid_modes_fail_loudly_and_legacy_mode_is_current():
+def test_invalid_modes_fail_loudly_and_default_is_classic():
     model = get_inference_model("minimax_h3")
     legacy = model.normalize_settings(model.load_template(), lambda: 5,
                                       {"duration": 6})
-    assert legacy["samplingMode"] == "turbo"
+    assert legacy["samplingMode"] == "classic"
     with pytest.raises(ValueError, match="sampling mode"):
         model.normalize_settings(model.load_template(), lambda: 5,
                                  {"samplingMode": "typo"})
@@ -93,7 +93,7 @@ def test_invalid_modes_fail_loudly_and_legacy_mode_is_current():
 
 
 @pytest.mark.parametrize("raw,expected", [
-    (None, "turbo"), ("current", "turbo"), ("single", "turbo"),
+    (None, "classic"), ("current", "turbo"), ("single", "turbo"),
     ("no_turbo", "quality"), ("turbo", "turbo"), ("lightx2v", "lightx2v"), ("classic", "classic"), ("quality", "quality"),
 ])
 def test_legacy_aliases_preserve_existing_execution_modes(raw, expected):

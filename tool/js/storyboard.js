@@ -4179,7 +4179,7 @@
       var loraRowsHtml = sceneLoras.map(sceneLoraRowHtml).join('');
       var baseLoras = storyState.generationCapabilities.baseLoras || [];
   function normalizeStoryboardSamplingMode(value) {
-    var mode = String(value || 'turbo');
+    var mode = String(value || 'classic');
     if (mode === 'current' || mode === 'single') return 'turbo';
     if (mode === 'no_turbo') return 'quality';
     return mode;
@@ -4187,7 +4187,7 @@
 
       var sceneMode = normalizeStoryboardSamplingMode(scene.samplingMode);
       var loraStatusTitle = storyState.generationCapabilities.available
-        ? (sceneMode === 'quality' ? '20 steps; Turbo LoRA disabled.' : (sceneMode === 'classic' ? 'Original LightX2V v1.0 at 1.0; 8 Euler/Beta steps, Sage, no Spark.' : sceneMode === 'lightx2v' ? '8 steps; LightX2V v1.2 at strength 1.0.' : '4 steps; PDMD LoRA: ' + baseLoras.join(', ')))
+        ? (sceneMode === 'quality' ? '20 steps; Turbo LoRA disabled.' : (sceneMode === 'classic' ? 'Original LightX2V v1.0 at 1.0; 8 Euler/Beta steps, Sage, no Spark.' : sceneMode === 'lightx2v' ? '8 steps; LightX2V v1.2 at strength 1.0.' : '4 steps; PDMD v6 at strength 1.0.'))
         : (storyState.generationCapabilities.error || 'ComfyUI LoRAs unavailable.');
       var loraStatusText = storyState.generationCapabilities.available
         ? (sceneMode === 'quality' ? 'Quality · 20 steps · no Turbo' : (sceneMode === 'classic' ? 'Classic · 8 steps' : sceneMode === 'lightx2v' ? 'LightX2V v1.2 · 8 steps' : 'PDMD · 4 steps'))

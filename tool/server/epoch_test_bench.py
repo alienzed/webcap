@@ -3266,7 +3266,7 @@ def execute_inference(job_id, request, context):
             "elapsedMs": _candidate_elapsed_ms(started),
             "samplingMode": settings.get("samplingMode", "turbo"),
             "submittedSampling": sampling,
-            "samplingSteps": workflow.get("124", {}).get("inputs", {}).get("steps"),
+            "samplingSteps": sampling["steps"] if sampling is not None else workflow.get("124", {}).get("inputs", {}).get("steps"),
             "workflowFile": request.get("workflowFile"),
             "workflowSha256": request.get("workflowSha256"),
             "effectiveWorkflowSha256": hashlib.sha256(json.dumps(workflow, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest(),

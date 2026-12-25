@@ -1,11 +1,11 @@
 import copy
 
-from ..h3_sampling import normalize_mode as normalize_sampling_mode
+from ..h3_sampling import normalize_mode as normalize_sampling_mode, sampling_steps
 
 from .common import normalize_name, validate_seed
 
 
-WORKFLOW_FILES = {"turbo": "minimax_h3_inference_single_api.json", "lightx2v": "minimax_h3_inference_lightx2v_api.json", "classic": "minimax_h3_inference_classic_api.json", "quality": "minimax_h3_inference_no_turbo_api.json"}
+WORKFLOW_FILES = {"turbo": "minimax_h3_inference_single_api.json", "lightx2v": "minimax_h3_inference_lightx2v_api.json", "classic": "minimax_h3_inference_classic_api.json", "quality": "minimax_h3_inference_no_turbo_api.json", "pika": "minimax_h3_inference_pika_api.json"}
 
 OUTPUT_EXTENSIONS = (".mp4",)
 ASPECT_RATIO_OPTIONS = (
@@ -90,9 +90,10 @@ def resolve_assets(template, available_names, resolve_name):
                 cache[key] = available_names(node_type, input_name, label)
             inputs[input_name] = resolve_name(inputs[input_name], cache[key], label)
         available_loras = available_lora_names(available_names)
-        if "148" in workflow:
-            turbo_inputs = workflow["148"]["inputs"]
-            turbo_inputs["lora_name"] = resolve_name(turbo_inputs["lora_name"], available_loras, "LoRA")
+        for node_id in ("148", "164"):
+            if node_id in workflow:
+                required_inputs = workflow[node_id]["inputs"]
+                required_inputs["lora_name"] = resolve_name(required_inputs["lora_name"], available_loras, "LoRA")
         for value in workflow["138"]["inputs"].values():
             if isinstance(value, dict) and value.get("on") is True and str(value.get("lora") or "").strip():
                 value["lora"] = resolve_name(value["lora"], available_loras, "LoRA")
@@ -102,9 +103,11 @@ def resolve_assets(template, available_names, resolve_name):
 
 
 def base_loras(workflow):
-    inputs = ((workflow.get("148") or {}).get("inputs") or {})
-    name = str(inputs.get("lora_name") or "").strip()
-    return [name] if name else []
+    return [
+        str(inputs["lora_name"]).strip()
+        for node_id in ("148", "164")
+        if (inputs := (workflow.get(node_id) or {}).get("inputs") or {}).get("lora_name")
+    ]
 
 
 def build_workflow(template, prompt, settings, loras, uploaded_references, filename_prefix, available_names, resolve_name):
@@ -190,6 +193,14 @@ def effective_input(workflow):
         "strengthClip": float(turbo.get("strength_clip", 1.0)),
     }] if turbo.get("lora_name") else [])
 
+    pika = ((workflow.get("164") or {}).get("inputs") or {})
+    if pika.get("lora_name"):
+        required_loras.append({
+            "name": str(pika["lora_name"]),
+            "strengthModel": float(pika["strength_model"]),
+            "strengthClip": 0.0,
+        })
+
     assets = {}
     for node_id, key, label in (
         ("127", "unet_name", "diffusion"),
@@ -213,7 +224,8 @@ def effective_input(workflow):
         "assets": assets,
         "loras": loras,
     }
-    if "124" in workflow: effective["samplingSteps"] = workflow["124"]["inputs"]["steps"]
+    if "124" in workflow:
+        effective["samplingSteps"] = sampling_steps(workflow)
     return effective
 
 

@@ -134,10 +134,10 @@ def test_comfyui_choices_are_on_demand_and_use_existing_metadata(local, monkeypa
     workflow_id = get_test_model("minimax_h3").template_path("classic").name
     workflow_defaults.details(workflow_id)
     assert not calls
-    assert workflow_defaults.choices(workflow_id, "138.lora_1.lora") == ["new.safetensors"]
+    assert workflow_defaults.choices(workflow_id, "LoraLoader", "lora_name") == ["new.safetensors"]
     assert calls[0][:2] == ("LoraLoader", "lora_name")
     with pytest.raises(ValueError):
-        workflow_defaults.choices(workflow_id, "148.lora_name")
+        workflow_defaults.choices(workflow_id, "LoraLoader", "strength_model")
     with pytest.raises(ValueError):
         workflow_defaults.reset("../config.json")
 
@@ -154,3 +154,91 @@ def test_workflow_routes_round_trip(local):
     assert client.post(url, json={"action": "save", "revision": detail["revision"], "changes": {"124.steps": 10}}).status_code == 400
     assert client.post(url, json={"action": "reset"}).get_json()["override"] is False
     assert client.get("/app/workflows/not-a-workflow.json").status_code == 400
+
+@pytest.mark.parametrize("node,input_name", [
+    ("KSamplerSelect", "sampler_name"), ("BasicScheduler", "scheduler"),
+    ("UNETLoader", "unet_name"), ("LoraLoader", "lora_name"),
+])
+@pytest.mark.parametrize("spec", [
+    [["first", "second"], {}],
+    ["COMBO", {"options": ["first", "second"]}],
+])
+def test_comfyui_choices_read_both_combo_formats(monkeypatch, node, input_name, spec):
+    def object_info(url, timeout):
+        assert url.endswith("/object_info/" + node)
+        return {node: {"input": {"required": {input_name: spec}}}}
+    monkeypatch.setattr(inference_runtime, "_read_json_response", object_info)
+    assert inference_runtime.available_names(node, input_name, "Choice") == ["first", "second"]
+
+
+@pytest.mark.parametrize("spec", [
+    ["COMBO", {}], ["COMBO", {"options": []}], ["STRING", {"options": ["no"]}],
+])
+def test_unavailable_comfyui_choices_report_failure(monkeypatch, spec):
+    monkeypatch.setattr(inference_runtime, "_read_json_response", lambda *a, **kw: {
+        "KSamplerSelect": {"input": {"required": {"sampler_name": spec}}}
+    })
+    with pytest.raises(RuntimeError, match="KSamplerSelect"):
+        inference_runtime.available_names("KSamplerSelect", "sampler_name", "Sampler")
+
+
+def test_json_and_form_share_an_unsaved_draft_and_atomic_save(local):
+    model = get_inference_model("minimax_h3")
+    workflow_id = model.template_path("classic").name
+    from tool.server.app import app
+    client = app.test_client()
+    url = "/app/workflows/" + workflow_id
+    initial = client.get(url).get_json()
+    original = model.load_template("classic")
+    assert json.loads(initial["json"]) == original
+    # Form -> raw JSON without a disk write.
+    draft = client.post(url, json={"action": "preview", "json": initial["json"],
+                                   "changes": {"124.steps": 11}}).get_json()
+    graph = json.loads(draft["json"])
+    assert graph["124"]["inputs"]["steps"] == 11
+    assert not local.exists()
+    # Raw JSON -> form, including an unexposed input and a large native seed.
+    graph["127"]["inputs"]["unet_name"] = "new.safetensors"
+    graph["129"]["inputs"]["noise_seed"] = 18446744073709551615
+    draft = client.post(url, json={"action": "preview", "json": json.dumps(graph), "changes": {}}).get_json()
+    assert fields(draft)["127.unet_name"] == "new.safetensors"
+    assert not local.exists()
+    saved = client.post(url, json={"action": "save", "revision": initial["revision"],
+                                   "json": draft["json"], "changes": {"124.steps": 12}})
+    assert saved.status_code == 200
+    graph["124"]["inputs"]["steps"] = 12
+    assert model.load_template("classic") == graph
+    assert json.loads(saved.get_json()["json"]) == graph
+    assert model.load_template("classic", packaged=True) == original
+    # Stale raw edits are protected by the same revision check.
+    assert client.post(url, json={"action": "save", "revision": initial["revision"],
+                                  "json": initial["json"], "changes": {}}).status_code == 400
+    assert client.post(url, json={"action": "reset"}).get_json()["override"] is False
+    assert model.load_template("classic") == original
+
+
+@pytest.mark.parametrize("bad_json", ["{", "[]", '{"nodes": []}', '{"1": {"class_type": "Foo", "inputs": {}}}'])
+def test_invalid_raw_json_does_not_overwrite_workflow(local, bad_json):
+    model = get_inference_model("minimax_h3")
+    workflow_id = model.template_path("classic").name
+    initial = workflow_defaults.details(workflow_id)
+    saved = workflow_defaults.save(workflow_id, initial["revision"], {"124.steps": 9})
+    path = local / workflow_id
+    before = path.read_bytes()
+    with pytest.raises(ValueError):
+        workflow_defaults.preview(workflow_id, {}, bad_json)
+    with pytest.raises(ValueError):
+        workflow_defaults.save(workflow_id, saved["revision"], {}, bad_json)
+    assert path.read_bytes() == before
+
+
+def test_metadata_choices_for_draft_node_source(local, monkeypatch):
+    monkeypatch.setattr(inference_runtime, "available_names", lambda node, name, label: [node + "." + name])
+    from tool.server.app import app
+    client = app.test_client()
+    url = "/app/workflows/" + get_inference_model("minimax_h3").template_path("classic").name
+    assert client.get(url + "?node=KSamplerSelect&input=sampler_name").get_json() == {
+        "choices": ["KSamplerSelect.sampler_name"]
+    }
+    assert client.get(url + "?node=KSamplerSelect&input=unknown").status_code == 400
+    assert not local.exists()

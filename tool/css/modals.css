@@ -348,6 +348,54 @@ dialog:modal:not(:fullscreen) {
   grid-column: 1 / -1;
 }
 
+.workflow-defaults-view,
+.workflow-defaults-picker-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.workflow-defaults-view button[aria-pressed="true"] {
+  border: 2px solid currentColor;
+  font-weight: 700;
+}
+
+#workflow-defaults-json {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48vh;
+  resize: vertical;
+  font: 16px/1.45 Consolas, "Cascadia Mono", monospace;
+  white-space: pre;
+}
+
+.workflow-defaults-picker-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.workflow-defaults-picker-row button {
+  flex: 0 0 auto;
+}
+
+.workflow-defaults-picker-panel:not([hidden]) {
+  display: grid;
+  gap: 6px;
+}
+
+.workflow-defaults-picker-panel select {
+  width: 100%;
+  min-width: 0;
+}
+
+#workflow-defaults-fields .app-settings-field-label,
+#workflow-defaults-fields input,
+#workflow-defaults-fields button,
+#workflow-defaults-fields select,
+.workflow-defaults-view button {
+  font-size: 16px;
+}
+
 #workflow-defaults-source {
   overflow-wrap: anywhere;
 }

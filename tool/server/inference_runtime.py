@@ -150,8 +150,11 @@ def available_names(node_type, input_name, label):
     if spec is None:
         spec = optional.get(input_name)
     choices = spec[0] if isinstance(spec, (list, tuple)) and spec else None
+    # V3 Combo inputs expose ["COMBO", {"options": [...]}]; V1 uses [[...], ...].
+    if choices == "COMBO" and len(spec) > 1 and isinstance(spec[1], dict):
+        choices = spec[1].get("options")
     if not isinstance(choices, (list, tuple)):
-        raise RuntimeError("ComfyUI did not expose available " + label + " names for " + str(node_type) + ".")
+        raise RuntimeError(f"ComfyUI did not expose available {label} names for {node_type}.{input_name}.")
     names = [str(name) for name in choices if str(name).strip()]
     if not names:
         raise RuntimeError("ComfyUI reports no " + label + " files available to " + str(node_type) + ".")

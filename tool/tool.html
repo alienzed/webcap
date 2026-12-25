@@ -3488,8 +3488,13 @@
                                 <select id="workflow-defaults-select" disabled></select>
                             </label>
                             <div id="workflow-defaults-source" class="app-settings-help"></div>
-                            <p class="app-settings-help">Edit the existing workflow's model assets, fixed LoRAs and sampling inputs. Content LoRAs are selected separately when generating. Click a supported filename or sampler field for ComfyUI suggestions.</p>
+                            <p class="app-settings-help">Content LoRAs are selected separately when generating.</p>
+                            <div class="workflow-defaults-view">
+                                <button id="workflow-defaults-form-tab" type="button" aria-pressed="true" disabled>Fields</button>
+                                <button id="workflow-defaults-json-tab" type="button" aria-pressed="false" disabled>JSON</button>
+                            </div>
                             <div id="workflow-defaults-fields"></div>
+                            <textarea id="workflow-defaults-json" aria-label="ComfyUI API workflow JSON" spellcheck="false" hidden disabled></textarea>
                         </section>
                     </div>
 

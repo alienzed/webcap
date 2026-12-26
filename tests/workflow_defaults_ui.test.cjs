@@ -177,3 +177,12 @@ test('metadata failure leaves manual input usable', () => {
   f.save.onclick();
   assert.match(f.source.textContent,/^Local override/);
 });
+
+
+test('workflow editor identifies a previous Test-only override without using it', () => {
+  const f = fixture();
+  f.setCurrent({id:'classic.json', path:'/state/classic.json', override:false, revision:'stock',
+    json:f.json, fields:[], previousTestOverride:'/state/test-classic.json'});
+  f.context.workflowDefaultsOpen();
+  assert.match(f.source.textContent, /Previous Test-only override retained, no longer active: \/state\/test-classic.json/);
+});

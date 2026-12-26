@@ -5,15 +5,16 @@ This is the first, deliberately narrow implementation of
 
 ## Audit and scope
 
-Generate and Studio share the inference adapters. Test Generations uses the same
-queue/runtime, but retains separate adapters and freezes its API graph at
-Session creation. H3's exact sample counts, acceleration filenames, strengths
-and sampler checks previously duplicated the values already present in the API
-graphs. Krea2 has one graph shared by Generate and Test, and the built-in
-candidate node is bypassed for Generate.
+Generate, Studio and Test Generations now share the H3 workflow files and task
+binding logic. Test retains its session planning, wildcard freeze, candidate
+selection and strength sweep behavior. The queue/runtime is shared, and a
+queued job keeps its frozen API graph. H3's sample counts, acceleration
+filenames, strengths and sampling policy live in the API graphs. Krea2 already
+shares one graph across its generation and Test surfaces, with separate
+bindings for its built-in candidate node.
 
 **MVP:** the executable ComfyUI graph itself is the editable default. Keep the
-same task fields and existing workflow IDs, including legacy aliases. Do not
+same task fields and existing mode IDs, including legacy aliases. Do not
 add a second recipe format, universal graph interpreter or custom ComfyUI node.
 Use the existing object-info asset lookup and normal ComfyUI submission for
 validation. The settings form edits selected native inputs, and the JSON view edits the complete API graph directly.
@@ -63,35 +64,39 @@ contract and required custom nodes. Keep a native ComfyUI canvas workflow
 separately if editing/exporting from ComfyUI. WebCap does not yet import the
 canvas format or convert back to it.
 
-| Mode ID | Generate and Studio | Test Generations |
-| --- | --- | --- |
-| classic (default) | minimax_h3_inference_classic_api.json | minimax_h3_test_classic_api.json |
-| turbo (retired PDMD; existing jobs/scenes only) | minimax_h3_inference_single_api.json | minimax_h3_test_single_api.json |
-| lightx2v | minimax_h3_inference_lightx2v_api.json | minimax_h3_test_lightx2v_api.json |
-| quality | minimax_h3_inference_no_turbo_api.json | minimax_h3_test_no_turbo_api.json |
-| pika (Pika HD) | minimax_h3_inference_pika_api.json | minimax_h3_test_pika_api.json |
-| Krea2 | krea2_test_api.json | krea2_test_api.json |
+| Mode ID | Generate, Studio and Test Generations |
+| --- | --- |
+| classic (default) | minimax_h3_inference_classic_api.json |
+| turbo (retired PDMD; existing jobs/scenes only) | minimax_h3_inference_single_api.json |
+| lightx2v | minimax_h3_inference_lightx2v_api.json |
+| quality | minimax_h3_inference_no_turbo_api.json |
+| pika (Pika HD) | minimax_h3_inference_pika_api.json |
+| Krea2 | krea2_test_api.json |
 
-Why two H3 graphs per mode? The existing accelerated Test recipes put a
-candidate at node 148 **before** the fixed acceleration entry in the power
-loader, while Generate/Studio apply content LoRAs **after** the standalone
-acceleration node. Pika HD follows the same insertion points as Classic on
-each surface. Its only inference-specific changes from Classic are the
-full eight-step FL2VA Pika HD adapter, the simple scheduler and native H3
-sigma shifts (video 6, audio 3). It keeps Classic's pruned FL2VA INT8 ConvRot,
-32B INT8 ConvRot text encoder, FP16 video VAE, FP32 audio VAE, Sage auto and
-Euler at eight steps with full denoise. Existing task inputs remain unchanged;
-the personal content LoRA stack in a reference ComfyUI graph is not a factory
-default. Existing local overrides remain authoritative; reset a Pika override
-to factory to adopt the HD recipe.
+H3 now shares one recipe and task binding path per mode. The canonical files
+are the unchanged Generate/Studio recipes, so their local overrides remain
+authoritative for all three surfaces. Test expands its wildcard prompt once
+for the comparison and supplies zero or one content LoRA to the same power
+loader used by Generate and Studio. The fixed acceleration LoRA is never
+replaced by the candidate. The default Test candidate strength remains 0.9;
+new evaluations use the selected strength for both model and CLIP, just like
+production (the previous Test path always used CLIP strength 1). The native
+rgthree loader can represent separate model/CLIP strengths when explicitly
+requested. Already queued Test requests keep their original frozen graph,
+LoRA ordering, and strength semantics.
+
+Former Test-only override files are **not deleted or merged automatically**.
+If one exists, the shared workflow editor shows its path. Review any intended
+Test-only recipe differences and apply them explicitly to the shared graph;
+resetting the shared recipe does not delete the former Test file.
+
+Pika HD keeps Classic's pruned FL2VA INT8 ConvRot, 32B INT8 ConvRot text encoder,
+FP16 video VAE, FP32 audio VAE, Sage auto and Euler at eight steps with full
+denoise. Its recipe differences are the full eight-step FL2VA Pika HD adapter,
+the simple scheduler and native H3 sigma shifts (video 6, audio 3).
 
 New selections do not offer PDMD; existing saved jobs and scenes retain their
 recipe until a new mode is chosen.
-Changing the order or moving a fixed LoRA between different loaders can change
-the result. Keep the corresponding local H3 graphs separately editable until
-an intentional, GPU-validated migration to the same graph. Krea2 already has a
-single default file. A Test session still evaluates one candidate per
-rendition; Generate/Studio retain multiple selected LoRAs.
 
 ### Existing insertion points
 
@@ -106,14 +111,14 @@ adapter/binding change; this MVP does not claim arbitrary imports work.
 | Size | 115: aspect_ratio, megapixels | 328: dimensions |
 | Duration | 133: value | Not supported |
 | Selected content LoRAs | 138: append non-conflicting power-loader slots | 315: append non-conflicting power-loader slots |
-| Test candidate | 148: LoraLoader candidate or bypass using its actual incoming links | 334: LoraLoader candidate or bypass using its actual incoming links |
+| Test candidate | 138: same content LoRA binding (zero or one) | 334: LoraLoader candidate or bypass using its actual incoming links |
 | References | 131: first_frame / last_frame; reserved LoadImage IDs 190 / 191 | Not supported |
 | Output prefix | 141: filename_prefix | 213: filename_prefix |
 
 In Krea2, Generate bypasses the candidate node using its own source links.
 Preserve the installed task nodes, input names and paths to the selected
 output. Other node values are workflow rendering policy. Fixed acceleration
-LoRAs (e.g. H3 production 148 or 164, H3 Test 138/164) must remain in the
+LoRAs (e.g. H3 node 148 or other fixed loader entries) must remain in the
 workflow rather than selected as content. Explicit LoRA slots in the frozen
 graph determine workflow ownership; filenames are not recipe requirements.
 The legacy H3 acceleration-name filter still excludes known acceleration

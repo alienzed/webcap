@@ -49,9 +49,12 @@ def lora_slots(workflow):
         elif node_type == "Power Lora Loader (rgthree)":
             for key, entry in inputs.items():
                 if key.startswith("lora_") and isinstance(entry, dict) and entry.get("on") is True:
+                    strength = float(entry["strength"])
+                    clip_value = entry.get("strengthTwo")
                     slots[(node_id, key)] = {
                         "name": str(entry["lora"]),
-                        "strength": float(entry["strength"]),
+                        "strength": strength,
+                        "strengthClip": strength if clip_value is None else float(clip_value),
                         "source": "Power Lora Loader",
                     }
     return slots

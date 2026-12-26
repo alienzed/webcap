@@ -1,4 +1,9 @@
+import json
+from pathlib import Path
+
 import pytest
+
+LEGACY_FIXTURES = Path(__file__).parent / "fixtures" / "comfyui"
 
 from tool.server.inference_models import get_inference_model
 from tool.server.test_models import get_test_model
@@ -7,7 +12,8 @@ from tool.server.h3_sampling import fixed_lora_slots, is_acceleration_lora, norm
 # Exact stock recipes are tested here, not imposed on edited workflows at runtime.
 CLASSIC_LORA_NAME = "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors"
 PDMD_LORA_NAME = "minimax_h3_pdmd_4nfe_comfyui_v6.safetensors"
-LIGHTX2V_LORA_NAME = "minimax_h3_fl2v_turbo_8step_v1.2_768p_pruned_avg_rank_24_bf16.safetensors"
+LIGHTX2V_LORA_NAME = "minimax_h3_fl2v_turbo_8step_v1.2_768p_comfyui_bf16.safetensors"
+LIGHTX2V_LORA_PATH = "mh3" + chr(92) + "turbo" + chr(92) + LIGHTX2V_LORA_NAME
 PIKA_LORA_NAME = "pika_h3_flex_turbo_8step_hd_fl2va.safetensors"
 PIKA_LORA_PATH = "mh3" + chr(92) + "turbo" + chr(92) + PIKA_LORA_NAME
 from tool.server.inference_models import h3 as inference_h3
@@ -16,7 +22,7 @@ from tool.server.test_models import h3 as test_h3
 
 @pytest.mark.parametrize("mode,steps,turbo,sampler,scheduler", [
     ("turbo", 4, 1.0, "euler", "simple"),
-    ("lightx2v", 8, 1.0, "er_sde", "simple"),
+    ("lightx2v", 8, 1.0, "euler", "simple"),
     ("classic", 8, 1.0, "euler", "beta"),
     ("quality", 20, None, "res_multistep", "simple"),
 ])
@@ -26,6 +32,8 @@ def test_inference_sampling_workflow_is_explicit(mode, steps, turbo, sampler, sc
     assert workflow["124"]["inputs"]["steps"] == steps
     assert workflow["123"]["inputs"]["sampler_name"] == sampler
     assert workflow["124"]["inputs"]["scheduler"] == scheduler
+    assert workflow["127"]["inputs"]["unet_name"] == "mh3" + chr(92) + (
+        "minimax_h3_fl2va_int8_convrot.safetensors" if mode == "lightx2v" else "minimax_h3_fl2va_pruned_int8_convrot.safetensors")
     power = workflow["138"]["inputs"]
     assert not any(isinstance(v, dict) and v.get("on") is True and
                    "turbo" in str(v.get("lora", "")).lower() for v in power.values())
@@ -40,13 +48,13 @@ def test_inference_sampling_workflow_is_explicit(mode, steps, turbo, sampler, sc
         assert workflow["161"]["inputs"]["model"] == ["127", 0]
         assert workflow["148"]["inputs"]["strength_model"] == turbo
         assert power["model"] == ["148", 0]
-        expected_name = {"lightx2v": LIGHTX2V_LORA_NAME, "classic": CLASSIC_LORA_NAME, "turbo": PDMD_LORA_NAME}[mode]
-        assert inference_h3.base_loras(workflow) == ["mh3" + chr(92) + expected_name]
+        expected_path = LIGHTX2V_LORA_PATH if mode == "lightx2v" else "mh3" + chr(92) + {"classic": CLASSIC_LORA_NAME, "turbo": PDMD_LORA_NAME}[mode]
+        assert inference_h3.base_loras(workflow) == [expected_path]
 
 
 @pytest.mark.parametrize("mode,steps,turbo_on,sampler,scheduler", [
     ("turbo", 4, True, "euler", "simple"),
-    ("lightx2v", 8, True, "er_sde", "simple"),
+    ("lightx2v", 8, True, "euler", "simple"),
     ("classic", 8, True, "euler", "beta"),
     ("quality", 20, False, "res_multistep", "simple"),
 ])
@@ -56,35 +64,36 @@ def test_test_sampling_workflow_keeps_candidate_separate(mode, steps, turbo_on, 
     assert template["124"]["inputs"]["steps"] == steps
     assert template["123"]["inputs"]["sampler_name"] == sampler
     assert template["124"]["inputs"]["scheduler"] == scheduler
-    assert template["138"]["inputs"]["lora_1"]["on"] is turbo_on
-    if turbo_on:
-        assert template["138"]["inputs"]["lora_1"]["strength"] == 1
-        expected_name = {"lightx2v": LIGHTX2V_LORA_NAME, "classic": CLASSIC_LORA_NAME, "turbo": PDMD_LORA_NAME}[mode]
-        assert template["138"]["inputs"]["lora_1"]["lora"] == "mh3" + chr(92) + expected_name
-    created = test_h3.build_workflow(
-        template, "A prompt", "candidate.safetensors",
-        settings={"aspectRatio": "4:3 (Standard)", "megapixels": 0.2,
-                  "duration": 6, "seed": 123, "samplingMode": mode},
-        strength_model=0.8,
-    )
-    assert created["148"]["inputs"]["lora_name"] == "candidate.safetensors"
-    assert created["148"]["inputs"]["strength_model"] == 0.8
-    assert created["148"]["inputs"]["model"] == (["161", 0] if mode != "quality" else ["127", 0])
-    assert ("161" in created) is (mode != "quality")
+    assert template["127"]["inputs"]["unet_name"] == "mh3" + chr(92) + (
+        "minimax_h3_fl2va_int8_convrot.safetensors" if mode == "lightx2v" else "minimax_h3_fl2va_pruned_int8_convrot.safetensors")
+    assert template == get_inference_model("minimax_h3").load_template(mode)
+    settings = {"aspectRatio": "4:3 (Standard)", "megapixels": 0.2,
+                "duration": 6, "seed": 123, "samplingMode": mode}
+    created = test_h3.build_workflow(template, "A prompt", "candidate.safetensors",
+                                     settings=settings, strength_model=0.8)
+    assert created["138"]["inputs"]["lora_1"] == {
+        "on": True, "lora": "candidate.safetensors", "strength": 0.8,
+    }
+    assert "lora_1" not in template["138"]["inputs"]
+    without_candidate = test_h3.build_workflow(template, "A prompt", None, settings=settings)
+    assert without_candidate["138"] == template["138"]
+    assert without_candidate.get("148") == template.get("148")
+    assert created.get("148") == template.get("148")
     assert created["131"]["inputs"]["clip"] == ["138", 1]
-    assert created["138"]["inputs"]["lora_1"]["on"] is turbo_on
-    assert template["148"]["inputs"]["lora_name"] != "candidate.safetensors"
-    without_candidate = test_h3.build_workflow(
-        template, "A prompt", None,
-        settings={"aspectRatio": "4:3 (Standard)", "megapixels": 0.2,
-                  "duration": 6, "seed": 123, "samplingMode": mode},
-    )
-    assert "148" not in without_candidate
-    assert without_candidate["138"]["inputs"]["model"] == (["161", 0] if mode != "quality" else ["127", 0])
-    assert without_candidate["131"]["inputs"]["clip"] == ["138", 1]
-    evidence = submitted_sampling(without_candidate, mode, fixed_slots=fixed_lora_slots(template, candidate_node="148"))
+    evidence = submitted_sampling(without_candidate, mode, fixed_slots=fixed_lora_slots(template))
     assert evidence["steps"] == steps
     assert len(evidence["loras"]) == (1 if turbo_on else 0)
+
+    # For the same explicit prompt, settings, strengths and output prefix, both
+    # paths produce exactly the same executable graph, including LoRA ordering.
+    generation = get_inference_model("minimax_h3")
+    for candidate in (None, "candidate.safetensors"):
+        loras = [{"name": candidate, "strength": 0.8}] if candidate else []
+        test_graph = model.build_workflow(template, "A prompt", candidate, settings=settings,
+                                         strength_model=0.8, filename_prefix="render")
+        generation_graph = generation.build_workflow(template, "A prompt", settings, loras, {},
+                                                    "render", lambda *_: [], lambda name, *_: name)
+        assert test_graph == generation_graph
 
 
 def test_invalid_modes_fail_loudly_and_default_is_classic():
@@ -132,7 +141,7 @@ def test_actual_generate_graph_contains_correct_turbo(mode, steps, has_turbo):
         assert graph["124"]["inputs"]["model"] == graph["126"]["inputs"]["model"] == ["163", 0]
     else:
         assert graph["124"]["inputs"]["model"] == graph["126"]["inputs"]["model"] == ["138", 0]
-    assert evidence["sampler"] == {"lightx2v": "er_sde", "quality": "res_multistep"}.get(mode, "euler")
+    assert evidence["sampler"] == ("res_multistep" if mode == "quality" else "euler")
     assert evidence["scheduler"] == ("beta" if mode == "classic" else "simple")
     assert evidence["turboEnabled"] is has_turbo
     assert evidence["conditioningUsesLoraClip"] is True
@@ -153,7 +162,7 @@ def test_actual_test_graph_contains_candidate_separate_from_turbo(mode, steps, h
         template, "H3 sample", "candidate.safetensors",
         settings=settings, strength_model=0.8,
     )
-    evidence = submitted_sampling(graph, mode, fixed_slots=fixed_lora_slots(template, candidate_node="148"))
+    evidence = submitted_sampling(graph, mode, fixed_slots=fixed_lora_slots(template))
     assert evidence["steps"] == steps
     assert ("161" in graph) is (mode != "quality")
     assert ("163" in graph) is (mode == "turbo")
@@ -165,7 +174,7 @@ def test_actual_test_graph_contains_candidate_separate_from_turbo(mode, steps, h
         assert graph["124"]["inputs"]["model"] == graph["126"]["inputs"]["model"] == ["163", 0]
     else:
         assert graph["124"]["inputs"]["model"] == graph["126"]["inputs"]["model"] == ["138", 0]
-    assert evidence["sampler"] == {"lightx2v": "er_sde", "quality": "res_multistep"}.get(mode, "euler")
+    assert evidence["sampler"] == ("res_multistep" if mode == "quality" else "euler")
     assert evidence["scheduler"] == ("beta" if mode == "classic" else "simple")
     assert evidence["turboEnabled"] is has_turbo
     assert evidence["conditioningUsesLoraClip"] is True
@@ -232,9 +241,9 @@ def test_verified_frozen_legacy_test_preserves_original_sampling():
     import json
     model = get_test_model("minimax_h3")
     legacy_template = json.loads(
-        model.TEMPLATE_PATH.with_name("minimax_h3_test_api.json").read_text(encoding="utf-8")
+        (LEGACY_FIXTURES / "minimax_h3_test_api.json").read_text(encoding="utf-8")
     )
-    legacy = test_h3.build_workflow(
+    legacy = test_h3.build_legacy_workflow(
         legacy_template, "A prompt", "candidate.safetensors",
         settings={"aspectRatio": "4:3 (Standard)", "megapixels": 0.2,
                   "duration": 6, "seed": 123, "samplingMode": "turbo"},
@@ -269,7 +278,7 @@ def test_classic_is_exact_pre_upgrade_workflow():
     import hashlib
     historical_blobs = {
         get_inference_model("minimax_h3").template_path("classic"): "cd009c729779d47df7a93182e25a685a6337f9d7",
-        get_test_model("minimax_h3").template_path("classic"): "5506fff0193bbcb1ba481e42c46464c980c3828a",
+        LEGACY_FIXTURES / "minimax_h3_test_classic_api.json": "5506fff0193bbcb1ba481e42c46464c980c3828a",
     }
     for path, expected in historical_blobs.items():
         data = path.read_bytes()
@@ -278,12 +287,15 @@ def test_classic_is_exact_pre_upgrade_workflow():
 
 def test_older_frozen_lightx2v_recipe_is_described_without_substitution():
     model = get_test_model("minimax_h3")
-    template = model.load_template("lightx2v")
+    template = json.loads((LEGACY_FIXTURES / "minimax_h3_test_classic_api.json").read_text())
+    template["124"]["inputs"]["scheduler"] = "simple"
     template["163"] = model.load_template("turbo")["163"]
+    template["127"]["inputs"]["unet_name"] = "mh3" + chr(92) + "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
+    template["138"]["inputs"]["lora_1"]["lora"] = "mh3" + chr(92) + "minimax_h3_fl2v_turbo_8step_v1.2_768p_pruned_avg_rank_24_bf16.safetensors"
     for node in ("124", "126"):
         template[node]["inputs"]["model"] = ["163", 0]
     template["123"]["inputs"]["sampler_name"] = "euler"
-    graph = test_h3.build_workflow(template, "A prompt", "candidate.safetensors",
+    graph = test_h3.build_legacy_workflow(template, "A prompt", "candidate.safetensors",
         settings={"aspectRatio": "4:3 (Standard)", "megapixels": 0.2,
                   "duration": 6, "seed": 123, "samplingMode": "lightx2v"})
     evidence = submitted_sampling(graph, "lightx2v", fixed_slots=fixed_lora_slots(template, candidate_node="148"))
@@ -302,15 +314,12 @@ def test_classic_default_matches_both_template_paths_without_changing_legacy_cho
         assert model.normalize_settings(model.load_template(), lambda: 4, {"samplingMode": "current"})["samplingMode"] == "turbo"
 
 
-@pytest.mark.parametrize("get_model,test_surface", [(get_inference_model, False), (get_test_model, True)])
-def test_pika_hd_is_classic_with_only_the_documented_recipe_changes(get_model, test_surface):
+@pytest.mark.parametrize("get_model", [get_inference_model, get_test_model])
+def test_pika_hd_is_classic_with_only_the_documented_recipe_changes(get_model):
     model = get_model("minimax_h3")
     classic = model.load_template("classic", packaged=True)
     pika = model.load_template("pika", packaged=True)
-    if test_surface:
-        classic["138"]["inputs"]["lora_1"]["lora"] = PIKA_LORA_PATH
-    else:
-        classic["148"]["inputs"]["lora_name"] = PIKA_LORA_PATH
+    classic["148"]["inputs"]["lora_name"] = PIKA_LORA_PATH
     classic["124"]["inputs"].update(scheduler="simple", model=["165", 0])
     classic["126"]["inputs"]["model"] = ["165", 0]
     classic["165"] = {"class_type": "MiniMaxH3SigmaShift",
@@ -394,24 +403,38 @@ def test_pika_test_uses_same_recipe_with_and_without_content_lora(candidate):
     settings = model.normalize_settings(resolved, lambda: 123, {"samplingMode": "pika"})
     graph = model.build_workflow(resolved, "A red subject moves.", candidate, settings=settings, strength_model=0.8)
     _assert_pika_reference_graph(graph)
-    assert graph["138"]["inputs"]["lora_1"] == {"on": True, "lora": "mh3/turbo/" + PIKA_LORA_NAME, "strength": 1}
+    assert graph["148"]["inputs"]["lora_name"] == "mh3/turbo/" + PIKA_LORA_NAME
+    assert graph["148"]["inputs"]["strength_model"] == graph["148"]["inputs"]["strength_clip"] == 1.0
+    assert graph["138"]["inputs"]["model"] == ["148", 0]
+    assert graph["138"]["inputs"]["clip"] == ["148", 1]
     assert graph["146"]["inputs"]["wildcard_text"] == graph["146"]["inputs"]["populated_text"] == "A red subject moves."
     assert graph["146"]["inputs"]["mode"] == "fixed"
-    assert graph["129"]["inputs"]["noise_seed"] == 123
+    assert graph["146"]["inputs"]["seed"] == graph["129"]["inputs"]["noise_seed"] == 123
     if candidate:
-        assert graph["148"]["inputs"]["model"] == ["161", 0]
-        assert graph["148"]["inputs"]["clip"] == ["128", 0]
-        assert graph["148"]["inputs"]["lora_name"] == candidate
-        assert graph["148"]["inputs"]["strength_model"] == 0.8
-        assert graph["138"]["inputs"]["model"] == ["148", 0]
-        assert graph["138"]["inputs"]["clip"] == ["148", 1]
+        assert graph["138"]["inputs"]["lora_1"] == {"on": True, "lora": candidate, "strength": 0.8}
     else:
-        assert "148" not in graph
-        assert graph["138"]["inputs"]["model"] == ["161", 0]
-        assert graph["138"]["inputs"]["clip"] == ["128", 0]
-    evidence = submitted_sampling(graph, "pika", fixed_slots=fixed_lora_slots(template, candidate_node="148"))
+        assert "lora_1" not in graph["138"]["inputs"]
+    evidence = submitted_sampling(graph, "pika", fixed_slots=fixed_lora_slots(template))
     assert evidence["steps"] == 8
     assert len(evidence["loras"]) == (2 if candidate else 1)
+    generation = get_inference_model("minimax_h3")
+    base_graph = generation.build_workflow(template, "A red subject moves.", settings,
+        [{"name": candidate, "strength": 0.8}] if candidate else [], {}, None,
+        lambda *_: [], resolve)
+    assert graph == base_graph
+
+
+def test_explicit_distinct_content_clip_strength_is_preserved_in_shared_loader():
+    model = get_test_model("minimax_h3")
+    template = model.load_template("classic")
+    settings = model.normalize_settings(template, lambda: 123, {})
+    graph = model.build_workflow(template, "Prompt", "candidate.safetensors", settings=settings,
+                                 strength_model=0.6, strength_clip=1.0)
+    assert graph["138"]["inputs"]["lora_1"]["strengthTwo"] == 1.0
+    evidence = submitted_sampling(graph, "classic", fixed_slots=fixed_lora_slots(template))
+    candidate = next(item for item in evidence["loras"] if item["role"] == "content")
+    assert candidate["strength"] == 0.6
+    assert candidate["strengthClip"] == 1.0
 
 
 @pytest.mark.parametrize("node,key,value,match", [

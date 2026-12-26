@@ -134,6 +134,16 @@ def base_loras(workflow):
 
 def build_workflow(template, prompt, settings, loras, uploaded_references, filename_prefix, available_names, resolve_name):
     workflow = resolve_assets(template, available_names, resolve_name)
+    available_loras = available_lora_names(available_names)
+    resolved_loras = [
+        {**item, "name": resolve_name(item.get("name"), available_loras, "LoRA")}
+        for item in loras or []
+    ]
+    return bind_task_inputs(workflow, prompt, settings, resolved_loras, uploaded_references, filename_prefix)
+
+
+def bind_task_inputs(workflow, prompt, settings, loras, uploaded_references, filename_prefix):
+    """Bind the same task inputs to an asset-resolved graph on all H3 surfaces."""
     selected = dict(settings or {})
     prompt_inputs = workflow["146"]["inputs"]
     prompt_inputs["wildcard_text"] = prompt
@@ -143,23 +153,25 @@ def build_workflow(template, prompt, settings, loras, uploaded_references, filen
     workflow["115"]["inputs"]["megapixels"] = selected["megapixels"]
     workflow["133"]["inputs"]["value"] = selected["duration"]
     workflow["129"]["inputs"]["noise_seed"] = selected["seed"]
-    workflow["141"]["inputs"]["filename_prefix"] = filename_prefix
+    if filename_prefix is not None:
+        workflow["141"]["inputs"]["filename_prefix"] = filename_prefix
 
     power = workflow["138"]["inputs"]
-    available_loras = available_lora_names(available_names)
     existing = {normalize_name(name) for name in base_loras(workflow)}
     next_index = 1
     for item in loras or []:
-        resolved = resolve_name(item.get("name"), available_loras, "LoRA")
+        resolved = item["name"]
         if normalize_name(resolved) in existing:
             raise RuntimeError("Selected LoRA is already part of the required H3 workflow: " + resolved)
         while "lora_" + str(next_index) in power:
             next_index += 1
-        power["lora_" + str(next_index)] = {
-            "on": True,
-            "lora": resolved,
-            "strength": float(item.get("strength", 1.0)),
-        }
+        slot = {"on": True, "lora": resolved, "strength": float(item.get("strength", 1.0))}
+        # rgthree uses strength for both MODEL and CLIP unless strengthTwo
+        # is explicitly supplied. Keep the single-strength task contract.
+        clip_strength = item.get("strengthClip")
+        if clip_strength is not None and float(clip_strength) != slot["strength"]:
+            slot["strengthTwo"] = float(clip_strength)
+        power["lora_" + str(next_index)] = slot
         existing.add(normalize_name(resolved))
         next_index += 1
 
@@ -202,10 +214,12 @@ def effective_input(workflow, *, fixed_slots=None):
             continue
         strength = value.get("strength", 1.0)
         strength = 1.0 if strength in (None, "") else float(strength)
+        clip_value = value.get("strengthTwo")
+        strength_clip = strength if clip_value is None else float(clip_value)
         if fixed_slots is not None and ("138", key) in fixed_slots:
-            fixed_power_loras.append({"name": name, "strengthModel": strength, "strengthClip": strength})
+            fixed_power_loras.append({"name": name, "strengthModel": strength, "strengthClip": strength_clip})
         else:
-            loras.append({"name": name, "strength": strength})
+            loras.append({"name": name, "strength": strength, **({"strengthClip": strength_clip} if strength_clip != strength else {})})
 
     turbo = ((workflow.get("148") or {}).get("inputs") or {})
     required_loras = ([{

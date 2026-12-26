@@ -19,13 +19,14 @@ def fields(details):
     return {f["id"]: f["value"] for f in details["fields"]}
 
 
-def test_catalog_includes_only_registered_workflows_and_shared_krea(local):
+def test_catalog_includes_only_shared_registered_workflows(local):
     catalog = workflow_defaults.catalog()
-    assert len(catalog) == 9
-    assert len({e["id"] for e in catalog}) == 9
+    assert len(catalog) == 5
+    assert len({e["id"] for e in catalog}) == 5
     assert not any("single_api" in e["id"] for e in catalog)
-    assert sum("Pika HD" in e["label"] for e in catalog) == 2
+    assert sum("Pika HD" in e["label"] for e in catalog) == 1
     for entry in catalog:
+        assert "Generate / Studio, Test Generations" in entry["label"]
         data = workflow_defaults.details(entry["id"])
         assert not data["override"]
         assert fields(data)
@@ -43,10 +44,10 @@ def test_editing_reads_and_changes_executable_graph_without_touching_task_inputs
     values = fields(details)
     assert values["127.unet_name"] == original["127"]["inputs"]["unet_name"]
     assert values["124.steps"] == original["124"]["inputs"]["steps"]
-    lora_name = "138.lora_1.lora" if test_surface else "148.lora_name"
-    lora_strength = "138.lora_1.strength" if test_surface else "148.strength_model"
+    lora_name = "148.lora_name"
+    lora_strength = "148.strength_model"
     assert lora_name in values and lora_strength in values
-    assert ("148.lora_name" in values) is not test_surface
+    assert "148.lora_name" in values
     assert not any(key.startswith(("146.", "129.", "133.", "115.")) for key in values)
 
     assert not workflow_defaults.save(workflow_id, details["revision"], {})["override"]
@@ -61,11 +62,8 @@ def test_editing_reads_and_changes_executable_graph_without_touching_task_inputs
     expected = copy.deepcopy(original)
     expected["127"]["inputs"]["unet_name"] = "unpruned.safetensors"
     expected["124"]["inputs"]["steps"] = 12
-    if test_surface:
-        expected["138"]["inputs"]["lora_1"].update(lora="new_acceleration.safetensors", strength=0.7)
-    else:
-        expected["148"]["inputs"].update(lora_name="new_acceleration.safetensors", strength_model=0.7)
-    assert model.load_template("classic") == expected
+    expected["148"]["inputs"].update(lora_name="new_acceleration.safetensors", strength_model=0.7)
+    assert get_inference_model("minimax_h3").load_template("classic") == get_test_model("minimax_h3").load_template("classic") == expected
     assert json.loads((local / workflow_id).read_text()) == expected
     assert model.load_template("classic", packaged=True) == original
     assert not workflow_defaults.reset(workflow_id)["override"]
@@ -249,3 +247,21 @@ def test_metadata_choices_for_draft_node_source(local, monkeypatch):
     }
     assert client.get(url + "?node=KSamplerSelect&input=unknown").status_code == 400
     assert not local.exists()
+
+
+def test_former_test_override_remains_intact_and_visible(local):
+    model = get_test_model("minimax_h3")
+    local.mkdir()
+    old_path = local / model.LEGACY_WORKFLOW_FILES["classic"]
+    old_path.write_text("former Test override")
+    workflow_id = model.template_path("classic").name
+    initial = workflow_defaults.details(workflow_id)
+    assert initial["previousTestOverride"] == str(old_path)
+    assert not initial["override"]
+    factory = get_inference_model("minimax_h3").load_template("classic")
+    assert model.load_template("classic") == factory
+    workflow_defaults.save(workflow_id, initial["revision"], {"124.steps": 12})
+    assert model.load_template("classic")["124"]["inputs"]["steps"] == 12
+    workflow_defaults.reset(workflow_id)
+    assert old_path.read_text() == "former Test override"
+    assert model.load_template("classic") == factory

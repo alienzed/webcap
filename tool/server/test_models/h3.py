@@ -1,49 +1,29 @@
-from .common import validate_test_seed
-from ..inference_models.h3 import WORKFLOW_BINDINGS as INFERENCE_BINDINGS, resolve_assets as resolve_inference_assets
-
 import copy
 
-from ..h3_sampling import normalize_mode as normalize_sampling_mode
-
-WORKFLOW_FILES = {"turbo": "minimax_h3_test_single_api.json", "lightx2v": "minimax_h3_test_lightx2v_api.json", "classic": "minimax_h3_test_classic_api.json", "quality": "minimax_h3_test_no_turbo_api.json", "pika": "minimax_h3_test_pika_api.json"}
-
-WORKFLOW_BINDINGS = INFERENCE_BINDINGS + (
-    ("148", "LoraLoader", ("lora_name", "strength_model", "strength_clip", "model", "clip")),
-)
-
-OUTPUT_EXTENSIONS = (".mp4",)
-
-ASPECT_RATIO_OPTIONS = (
-    "1:1 (Square)",
-    "2:3 (Portrait Photo)",
-    "3:2 (Photo)",
-    "3:4 (Portrait Standard)",
-    "4:3 (Standard)",
-    "9:16 (Portrait Widescreen)",
-    "16:9 (Widescreen)",
-    "21:9 (Ultrawide)",
+from .common import validate_test_seed
+from ..inference_models import h3 as inference_h3
+from ..inference_models.h3 import (
+    WORKFLOW_FILES, WORKFLOW_BINDINGS, OUTPUT_EXTENSIONS, ASPECT_RATIO_OPTIONS,
+    normalize_sampling_mode, default_prompt, available_lora_names, resolve_assets,
 )
 
 
-def default_prompt(workflow):
-    inputs = ((workflow.get("146") or {}).get("inputs") or {})
-    prompt = str(inputs.get("wildcard_text") or inputs.get("populated_text") or "").strip()
-    if not prompt:
-        raise ValueError("MiniMax H3 Test Bench workflow has no default prompt in node 146.")
-    return prompt
+# Former Test-only filenames identify frozen requests and retained local files.
+LEGACY_WORKFLOW_FILES = {
+    "current": "minimax_h3_test_api.json",
+    "single": "minimax_h3_test_single_api.json",
+    "no_turbo": "minimax_h3_test_no_turbo_api.json",
+    "turbo": "minimax_h3_test_single_api.json",
+    "classic": "minimax_h3_test_classic_api.json",
+    "quality": "minimax_h3_test_no_turbo_api.json",
+    "lightx2v": "minimax_h3_test_lightx2v_api.json",
+    "pika": "minimax_h3_test_pika_api.json",
+}
 
 
 def template_settings(workflow):
-    resolution = ((workflow.get("115") or {}).get("inputs") or {})
-    duration = ((workflow.get("133") or {}).get("inputs") or {})
-    lora = ((workflow.get("148") or {}).get("inputs") or {})
-    return {
-        "aspectRatio": str(resolution.get("aspect_ratio") or "").strip(),
-        "megapixels": float(resolution.get("megapixels") or 0),
-        "duration": float(duration.get("value") or 0),
-        "strength": float(lora.get("strength_model") if lora.get("strength_model") is not None else 0.9),
-        "samplingMode": "classic",
-    }
+    # Candidate strength is a Test task default, not the acceleration LoRA.
+    return {**inference_h3.template_settings(workflow), "strength": 0.9}
 
 
 def normalize_settings(workflow, new_seed, values=None):
@@ -78,14 +58,6 @@ def normalize_settings(workflow, new_seed, values=None):
     }
 
 
-def available_lora_names(available_names):
-    return available_names("LoraLoader", "lora_name", "LoRA")
-
-
-def resolve_assets(template, available_names, resolve_name):
-    return resolve_inference_assets(template, available_names, resolve_name, candidate_node="148")
-
-
 def workflow_seed(workflow):
     inputs = ((workflow.get("129") or {}).get("inputs") or {}) if isinstance(workflow, dict) else {}
     try:
@@ -94,7 +66,21 @@ def workflow_seed(workflow):
         raise ValueError("MiniMax H3 Test Bench workflow has no usable seed.") from exc
 
 
-def build_workflow(template, prompt, comfy_lora_name, settings=None, strength_model=0.9, strength_clip=1, filename_prefix=None):
+def build_workflow(template, prompt, comfy_lora_name, settings=None, strength_model=0.9, strength_clip=None, filename_prefix=None):
+    selected = dict(settings) if settings is not None else template_settings(template)
+    if "seed" not in selected:
+        selected["seed"] = workflow_seed(template)
+    workflow = copy.deepcopy(template)
+    # Test resolves wildcards once for the entire sweep before binding.
+    workflow["146"]["inputs"]["mode"] = "fixed"
+    loras = [{"name": comfy_lora_name, "strength": strength_model,
+              "strengthClip": strength_clip}] if comfy_lora_name else []
+    return inference_h3.bind_task_inputs(workflow, prompt, selected, loras, {}, filename_prefix)
+
+
+# Only frozen requests from the previous Test binding contract use node 148
+# as a candidate. New jobs never build from these graphs.
+def build_legacy_workflow(template, prompt, comfy_lora_name, settings=None, strength_model=0.9, strength_clip=1, filename_prefix=None):
     workflow = copy.deepcopy(template)
     selected = dict(settings) if settings is not None else template_settings(template)
     if "seed" not in selected:

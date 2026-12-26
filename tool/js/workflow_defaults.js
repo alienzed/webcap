@@ -57,6 +57,9 @@ function workflowDefaultsOpen() {
     editor.value = details.json || '';
     fields.replaceChildren();
     source.textContent = (details.override ? 'Local override: ' : 'Factory defaults. Override path: ') + details.path;
+    if (details.previousTestOverride) {
+      source.textContent += ' Previous Test-only override retained, no longer active: ' + details.previousTestOverride;
+    }
     if (details.error) {
       state.view = 'form';
       message(details.error, true);

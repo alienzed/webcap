@@ -1,5 +1,6 @@
 import copy
 import json
+from pathlib import Path
 
 import pytest
 
@@ -90,12 +91,9 @@ def test_unreadable_override_does_not_fall_back(local_workflows, monkeypatch):
         model.load_template("classic")
 
 
-def edit_h3_defaults(template, *, test):
+def edit_h3_defaults(template):
     template["127"]["inputs"]["unet_name"] = "unpruned.safetensors"
-    if test:
-        template["138"]["inputs"]["lora_1"].update(lora="acceleration.safetensors", strength=0.75)
-    else:
-        template["148"]["inputs"].update(lora_name="acceleration.safetensors", strength_model=0.75)
+    template["148"]["inputs"].update(lora_name="acceleration.safetensors", strength_model=0.75)
     template["124"]["inputs"].update(steps=11, scheduler="simple")
     template["123"]["inputs"]["sampler_name"] = "er_sde"
     return template
@@ -118,7 +116,7 @@ def mocked_runtime(monkeypatch):
 @pytest.mark.parametrize("surface", ["generate", "studio"])
 def test_rendering_uses_frozen_local_graph_and_captures_effective_graph(surface, local_workflows, mocked_runtime, monkeypatch):
     model = get_inference_model("minimax_h3")
-    edited = edit_h3_defaults(model.load_template("classic"), test=False)
+    edited = edit_h3_defaults(model.load_template("classic"))
     path = write_override(local_workflows, model, edited, "classic")
     loras = [{"name": "subject.safetensors", "strength": 0.5}, {"name": "style.safetensors", "strength": 0.8}]
     prompt = "A {red|blue} ball."
@@ -160,9 +158,10 @@ def test_rendering_uses_frozen_local_graph_and_captures_effective_graph(surface,
     }
 
 
-def test_test_session_uses_frozen_recipe_without_changing_candidate_order(tmp_path, local_workflows, mocked_runtime, monkeypatch):
+@pytest.mark.parametrize("legacy", [False, True])
+def test_test_session_uses_frozen_recipe_preserving_its_binding_contract(tmp_path, local_workflows, mocked_runtime, monkeypatch, legacy):
     model = get_test_model("minimax_h3")
-    edited = edit_h3_defaults(model.load_template("classic"), test=True)
+    edited = edit_h3_defaults(model.load_template("classic"))
     path = write_override(local_workflows, model, edited, "classic")
     candidate = tmp_path / "candidate.safetensors"
     candidate.write_bytes(b"candidate")
@@ -172,6 +171,19 @@ def test_test_session_uses_frozen_recipe_without_changing_candidate_order(tmp_pa
     monkeypatch.setattr(epoch_test_bench, "resolve_test_wildcards", lambda *_: ("A red ball.", []))
     settings = {"samplingMode": "classic", "seed": 13}
     request, _, _ = epoch_test_bench._new_inference_request(tmp_path, "A {red|blue} ball.", settings=settings)
+    assert request["workflowBindingsVersion"] == 2
+    if legacy:
+        # Simulate a real queued snapshot created before the consolidation.
+        old_file = Path(__file__).parent / "fixtures" / "comfyui" / "minimax_h3_test_classic_api.json"
+        old_graph = json.loads(old_file.read_text())
+        old_graph["127"]["inputs"]["unet_name"] = "unpruned.safetensors"
+        old_graph["138"]["inputs"]["lora_1"].update(lora="acceleration.safetensors", strength=0.75)
+        old_graph["124"]["inputs"].update(steps=11, scheduler="simple")
+        old_graph["123"]["inputs"]["sampler_name"] = "er_sde"
+        request["workflow"] = old_graph
+        request.update(epoch_test_bench._workflow_evidence(model, old_graph, "classic"))
+        request["workflowFile"] = old_file.name
+        request["workflowBindingsVersion"] = 1
     path.write_text("invalid future edit", encoding="utf-8")
     session = tmp_path / "session"
     session.mkdir()
@@ -187,14 +199,23 @@ def test_test_session_uses_frozen_recipe_without_changing_candidate_order(tmp_pa
     result = epoch_test_bench._read_status(session)["results"][0]
     graph = mocked_runtime[0]
     assert graph["127"]["inputs"]["unet_name"] == "unpruned.safetensors"
-    assert graph["148"]["inputs"]["lora_name"] == candidate.name
     assert graph["138"]["inputs"]["model"] == ["148", 0]
-    assert graph["138"]["inputs"]["lora_1"]["lora"] == "acceleration.safetensors"
-    assert graph["138"]["inputs"]["lora_1"]["strength"] == 0.75
+    if legacy:
+        assert graph["148"]["inputs"]["lora_name"] == candidate.name
+        assert graph["148"]["inputs"]["strength_model"] == 0.9
+        assert graph["148"]["inputs"]["strength_clip"] == 1.0
+        assert graph["138"]["inputs"]["lora_1"] == {"on": True, "lora": "acceleration.safetensors", "strength": 0.75}
+    else:
+        assert graph["148"]["inputs"]["lora_name"] == "acceleration.safetensors"
+        assert graph["148"]["inputs"]["strength_model"] == 0.75
+        assert graph["138"]["inputs"]["lora_1"] == {"on": True, "lora": candidate.name, "strength": 0.9}
     assert graph["146"]["inputs"]["populated_text"] == "A red ball."
     assert result["effectiveWorkflow"] == graph
     assert result["samplingSteps"] == 11
     assert result["submittedSampling"]["turboStrength"] == 0.75
+    content = next(item for item in result["submittedSampling"]["loras"] if item["role"] == "content")
+    assert content["strength"] == 0.9
+    assert content["strengthClip"] == (1.0 if legacy else 0.9)
     assert {item["name"]: item["role"] for item in result["submittedSampling"]["loras"]} == {
         candidate.name: "content", "acceleration.safetensors": "workflow"
     }
@@ -203,7 +224,7 @@ def test_test_session_uses_frozen_recipe_without_changing_candidate_order(tmp_pa
 def test_old_pending_generate_and_studio_requests_use_packaged_recipe(local_workflows):
     model = get_inference_model("minimax_h3")
     original = model.load_template("classic")
-    changed = edit_h3_defaults(copy.deepcopy(original), test=False)
+    changed = edit_h3_defaults(copy.deepcopy(original))
     write_override(local_workflows, model, changed, "classic")
     old_request = {"settings": {"samplingMode": "classic"}}
     assert workflow_templates.frozen_workflow(model, old_request) == original
@@ -213,7 +234,7 @@ def test_regenerating_take_uses_its_recorded_template_not_current_local_default(
     from tool.server import inference_runner
 
     model = get_inference_model("minimax_h3")
-    original = edit_h3_defaults(model.load_template("classic"), test=False)
+    original = edit_h3_defaults(model.load_template("classic"))
     path = write_override(local_workflows, model, original, "classic")
     path.write_text("invalid later edit", encoding="utf-8")
     take = {
@@ -239,10 +260,10 @@ def test_regenerating_take_uses_its_recorded_template_not_current_local_default(
     assert captured["workflow"] == original
 
 
-@pytest.mark.parametrize("get_model,test", [(get_inference_model, False), (get_test_model, True)])
-def test_invalid_configured_fixed_asset_is_not_replaced(get_model, test, local_workflows):
+@pytest.mark.parametrize("get_model", [get_inference_model, get_test_model])
+def test_invalid_configured_fixed_asset_is_not_replaced(get_model, local_workflows):
     model = get_model("minimax_h3")
-    template = edit_h3_defaults(model.load_template("classic"), test=test)
+    template = edit_h3_defaults(model.load_template("classic"))
     def names(node, field, _label):
         records = {
             ("UNETLoader", "unet_name"): ["unpruned.safetensors"],

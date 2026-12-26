@@ -2552,7 +2552,7 @@ def _new_inference_request(folder_path, prompt, settings=None, seed=None, name=N
         "wildcardSelections": selections,
         "settings": dict(normalized_settings),
         "workflow": copy.deepcopy(template),
-        "workflowBindingsVersion": 1,
+        "workflowBindingsVersion": 2 if model.PROFILE_ID == "minimax_h3" else 1,
         "candidateStrengths": strength_by_file,
         "campaignStaging": campaign_staging,
     }
@@ -3120,14 +3120,11 @@ def execute_inference(job_id, request, context):
         evidence = _workflow_evidence(model, frozen_template, (request.get("settings") or {}).get("samplingMode"))
         workflow_file = str(request.get("workflowFile") or "")
         source_mode = str((request.get("settings") or {}).get("samplingMode") or "")
-        legacy_h3_files = {
-            "current": "minimax_h3_test_api.json",
-            "single": "minimax_h3_test_single_api.json",
-            "no_turbo": "minimax_h3_test_no_turbo_api.json",
-        }
-        legacy_frozen = (model.PROFILE_ID == "minimax_h3"
-                         and source_mode in legacy_h3_files
-                         and workflow_file == legacy_h3_files[source_mode])
+        legacy_frozen = (
+            model.PROFILE_ID == "minimax_h3"
+            and request.get("workflowBindingsVersion") in (None, 1)
+            and workflow_file == model.LEGACY_WORKFLOW_FILES.get(source_mode)
+        )
         if workflow_file != evidence["workflowFile"] and not legacy_frozen:
             raise ValueError("Test inference workflow identity does not match the selected model.")
         if str(request.get("workflowSha256") or "") != evidence["workflowSha256"]:
@@ -3137,6 +3134,7 @@ def execute_inference(job_id, request, context):
             copy.deepcopy(frozen_template),
             inference_runtime.available_names,
             inference_runtime.resolve_name,
+            **({"candidate_node": "148"} if legacy_frozen else {}),
         )
         settings = model.normalize_settings(
             template,
@@ -3173,7 +3171,8 @@ def execute_inference(job_id, request, context):
             int(context.get("candidateIndex") or 1),
             {"kind": candidate_kind, "label": candidate_label},
         )
-        workflow = model.build_workflow(
+        build_workflow = model.build_legacy_workflow if legacy_frozen else model.build_workflow
+        workflow = build_workflow(
             template,
             prompt,
             comfy_lora_name,
@@ -3185,15 +3184,10 @@ def execute_inference(job_id, request, context):
             from .h3_sampling import fixed_lora_slots, submitted_sampling
             # Only sessions queued before the new binding contract may retain
             # their original, verified legacy CLIP wiring.
-            older_frozen_template = not request.get("workflowBindingsVersion") and (
-                evidence["workflowSha256"] != _workflow_evidence(
-                    model, model.load_template(settings["samplingMode"], packaged=True),
-                    settings["samplingMode"],
-                )["workflowSha256"]
-            )
+            older_frozen_template = legacy_frozen and not request.get("workflowBindingsVersion")
             sampling = submitted_sampling(
                 workflow, settings["samplingMode"],
-                fixed_slots=fixed_lora_slots(template, candidate_node="148"),
+                fixed_slots=fixed_lora_slots(template, candidate_node="148" if legacy_frozen else None),
                 allow_legacy_test_clip=older_frozen_template,
             )
             if not sampling["conditioningUsesLoraClip"]:

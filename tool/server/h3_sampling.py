@@ -12,7 +12,7 @@ TURBO_LORA_PREFIXES = ("minimax_h3_fl2v_turbo_", "minimax_h3_pdmd_", "pika_h3_fl
 def normalize_mode(value):
     mode = str(value or "classic").strip().lower()
     mode = {"current": "turbo", "single": "turbo", "no_turbo": "quality"}.get(mode, mode)
-    if mode not in ("turbo", "lightx2v", "classic", "quality", "pika"):
+    if mode not in ("turbo", "lightx2v", "classic", "quality", "pika", "pika_flex"):
         raise ValueError("Unsupported H3 sampling mode: " + mode)
     return mode
 

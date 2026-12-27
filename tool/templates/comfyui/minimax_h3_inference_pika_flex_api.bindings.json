@@ -23,5 +23,30 @@
   "referenceIds": {
     "first_frame": "190",
     "last_frame": "191"
-  }
+  },
+  "controls": [
+    {
+      "node": "167",
+      "input": "select",
+      "label": "Attention",
+      "options": [
+        {
+          "value": 1,
+          "label": "Unpatched"
+        },
+        {
+          "value": 2,
+          "label": "Sage"
+        },
+        {
+          "value": 3,
+          "label": "Spark (SM120)"
+        },
+        {
+          "value": 4,
+          "label": "SoL (SM120)"
+        }
+      ]
+    }
+  ]
 }

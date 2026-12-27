@@ -1,3 +1,4 @@
+import copy
 import json
 from pathlib import Path
 
@@ -20,6 +21,53 @@ from tool.server.inference_models import h3 as inference_h3
 from tool.server.test_models import h3 as test_h3
 
 
+def _assert_attention_selector(graph, consumer, selected, steps):
+    """Validate the data-defined selector and its selected model path."""
+    control, = graph.definition["controls"]
+    assert (control["label"], control["input"]) == ("Attention", "select")
+    assert [(o["value"], o["label"]) for o in control["options"]] == [
+        (1, "Unpatched"), (2, "Sage"), (3, "Spark (SM120)"), (4, "SoL (SM120)")
+    ]
+    switch_id = control["node"]
+    switch = graph[switch_id]
+    assert switch["class_type"] == "ImpactSwitch"
+    inputs = switch["inputs"]
+    assert inputs["select"] == selected and inputs["sel_mode"] is False
+    assert graph[consumer]["inputs"]["model"] == [switch_id, 0]
+    base = [graph.definition["nodes"]["diffusion"], 0]
+    assert inputs["input1"] == base
+    patches = []
+    for choice, cls in ((2, "PathchSageAttentionKJ"),
+                        (3, "MiniMaxH3SparkAttentionSM120"),
+                        (4, "MiniMaxH3SolAttentionSM120")):
+        patch_id, output = inputs[f"input{choice}"]
+        assert output == 0
+        patch = graph[patch_id]
+        assert patch["class_type"] == cls
+        assert patch["inputs"]["model"] == base
+        if choice == 2:
+            assert patch["inputs"] == {"sage_attention": "auto", "allow_compile": False, "model": base}
+        else:
+            assert patch["inputs"]["steps"] == steps
+            assert patch["inputs"]["mode"] == "fidelity"
+        patches.append(patch_id)
+    assert len(set(patches)) == 3
+    return switch_id, patches
+
+
+def _assert_stock_attention(graph, mode, steps):
+    if mode == "turbo":
+        # Retired PDMD remains exactly the old Sage + BlockSparse path.
+        assert not graph.definition.get("controls")
+        assert graph["148"]["inputs"]["model"] == ["161", 0]
+        assert graph["161"]["class_type"] == "PathchSageAttentionKJ"
+        assert graph["161"]["inputs"] == {"sage_attention": "auto", "allow_compile": False, "model": ["127", 0]}
+        assert graph["163"]["class_type"] == "BlockSparseAttention"
+    else:
+        unpatched = mode in ("quality", "pika_flex")
+        _assert_attention_selector(graph, "138" if unpatched else "148", 1 if unpatched else 2, steps)
+
+
 @pytest.mark.parametrize("mode,steps,turbo,sampler,scheduler", [
     ("turbo", 4, 1.0, "euler", "simple"),
     ("lightx2v", 8, 1.0, "euler", "simple"),
@@ -37,15 +85,12 @@ def test_inference_sampling_workflow_is_explicit(mode, steps, turbo, sampler, sc
     power = workflow["138"]["inputs"]
     assert not any(isinstance(v, dict) and v.get("on") is True and
                    "turbo" in str(v.get("lora", "")).lower() for v in power.values())
+    _assert_stock_attention(workflow, mode, steps)
     if turbo is None:
         assert "148" not in workflow
-        assert "161" not in workflow
-        assert power["model"] == ["127", 0]
         assert power["clip"] == ["128", 0]
         assert inference_h3.base_loras(workflow) == []
     else:
-        assert workflow["161"]["inputs"]["sage_attention"] == "auto"
-        assert workflow["161"]["inputs"]["model"] == ["127", 0]
         assert workflow["148"]["inputs"]["strength_model"] == turbo
         assert power["model"] == ["148", 0]
         expected_path = LIGHTX2V_LORA_PATH if mode == "lightx2v" else "mh3" + chr(92) + {"classic": CLASSIC_LORA_NAME, "turbo": PDMD_LORA_NAME}[mode]
@@ -131,8 +176,7 @@ def test_actual_generate_graph_contains_correct_turbo(mode, steps, has_turbo):
     )
     evidence = submitted_sampling(graph, mode, fixed_slots=fixed_lora_slots(template))
     assert evidence["steps"] == steps
-    assert ("161" in graph) is (mode != "quality")
-    assert ("163" in graph) is (mode == "turbo")
+    _assert_stock_attention(graph, mode, steps)
     if mode == "turbo":
         assert graph["163"]["inputs"]["model"] == ["138", 0]
         assert graph["163"]["inputs"]["selection"] == "spark-attn"
@@ -164,8 +208,7 @@ def test_actual_test_graph_contains_candidate_separate_from_turbo(mode, steps, h
     )
     evidence = submitted_sampling(graph, mode, fixed_slots=fixed_lora_slots(template))
     assert evidence["steps"] == steps
-    assert ("161" in graph) is (mode != "quality")
-    assert ("163" in graph) is (mode == "turbo")
+    _assert_stock_attention(graph, mode, steps)
     if mode == "turbo":
         assert graph["163"]["inputs"]["model"] == ["138", 0]
         assert graph["163"]["inputs"]["selection"] == "spark-attn"
@@ -262,15 +305,44 @@ def test_workflow_and_content_lora_roles_do_not_depend_on_the_default_filename()
     assert next(l for l in submitted_sampling(graph, "lightx2v", fixed_slots=slots)["loras"] if l["name"] == PDMD_LORA_NAME)["role"] == "content"
 
 
-def test_classic_is_exact_pre_upgrade_workflow():
+# Canonical fingerprints of the five factory graphs before the attention-switch
+# change. Recover the old graph by collapsing only the default selector path;
+# unrelated recipe changes must not pass merely because a new file hash matches.
+@pytest.mark.parametrize("mode,consumer,selected,steps,expected", [
+    ("classic", "148", 2, 8, "71324148d9c3cad62096a80401aa6cbe0f2032a945c14bfaf3779b7f16d594e6"),
+    ("lightx2v", "148", 2, 8, "1dc84b65a130e055ba7d27566dcc4342081cec8bdf0479892c90f132376e1ef4"),
+    ("quality", "138", 1, 20, "c079bb98296d0550bd40bea2adfb364caa7b35039d6c33dc7fcbd4918d5359c4"),
+    ("pika", "148", 2, 8, "b63862b13d096fcbce8e70d7982fa5b2e51d4b417df6cc52c1350d7b22331a79"),
+    ("pika_flex", "138", 1, 6, "5206f1279b0614ba5cdffc25c70c0dd797841176b01a87718e8191786ec21622"),
+])
+def test_default_attention_path_preserves_pre_switch_recipe(mode, consumer, selected, steps, expected):
+    from tool.server.workflow_templates import bind_workflow, fingerprint, frozen_workflow, workflow_snapshot
+
+    model = get_inference_model("minimax_h3")
+    graph = model.load_template(mode, packaged=True)
+    switch_id, patches = _assert_attention_selector(graph, consumer, selected, steps)
+    collapsed = copy.deepcopy(dict(graph))
+    switch = collapsed.pop(switch_id)["inputs"]
+    active_link = switch[f"input{selected}"]
+    collapsed[consumer]["inputs"]["model"] = active_link
+    for patch_id in patches:
+        if active_link != [patch_id, 0]:
+            del collapsed[patch_id]
+    assert fingerprint(collapsed) == expected
+
+    # A job frozen before the switch existed must keep its own graph/bindings.
+    old_bindings = copy.deepcopy(graph.definition)
+    del old_bindings["controls"]
+    old_graph = bind_workflow(collapsed, old_bindings)
+    request = {"workflow": collapsed, "settings": {"samplingMode": mode}, **workflow_snapshot(old_graph)}
+    restored = frozen_workflow(model, json.loads(json.dumps(request)))
+    assert dict(restored) == collapsed and restored.definition == old_bindings
+
+
+def test_historical_classic_test_fixture_is_unchanged():
     import hashlib
-    historical_blobs = {
-        get_inference_model("minimax_h3").template_path("classic"): "cd009c729779d47df7a93182e25a685a6337f9d7",
-        LEGACY_FIXTURES / "minimax_h3_test_classic_api.json": "5506fff0193bbcb1ba481e42c46464c980c3828a",
-    }
-    for path, expected in historical_blobs.items():
-        data = path.read_bytes()
-        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == expected
+    data = (LEGACY_FIXTURES / "minimax_h3_test_classic_api.json").read_bytes()
+    assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == "5506fff0193bbcb1ba481e42c46464c980c3828a"
 
 
 def test_older_frozen_lightx2v_recipe_is_described_without_substitution():
@@ -331,9 +403,7 @@ def _assert_pika_reference_graph(graph):
     assert graph["119"]["inputs"]["vae_name"] == "minimax_h3_video_vae_fp16.safetensors"
     assert graph["120"]["inputs"]["vae_name"] == "minimax_h3_audio_vae_fp32.safetensors"
     assert graph["128"]["inputs"]["clip_name"] == "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
-    assert graph["161"]["class_type"] == "PathchSageAttentionKJ"
-    assert graph["161"]["inputs"] == {"sage_attention": "auto", "allow_compile": False, "model": ["127", 0]}
-    assert "163" not in graph
+    _assert_stock_attention(graph, "pika", 8)
 
 
 def test_pika_generate_and_studio_keep_reference_recipe_and_wildcard_inputs():
@@ -351,7 +421,6 @@ def test_pika_generate_and_studio_keep_reference_recipe_and_wildcard_inputs():
     )
     _assert_pika_reference_graph(graph)
     assert graph["148"]["class_type"] == "LoraLoader"
-    assert graph["148"]["inputs"]["model"] == ["161", 0]
     assert graph["148"]["inputs"]["clip"] == ["128", 0]
     assert graph["148"]["inputs"]["lora_name"] == "mh3/turbo/" + PIKA_LORA_NAME
     assert graph["148"]["inputs"]["strength_model"] == graph["148"]["inputs"]["strength_clip"] == 1.0
@@ -521,7 +590,7 @@ def _assert_pika_flex_graph(graph):
     assert graph["124"]["class_type"] == "ManualSigmas"
     assert graph["124"]["inputs"]["sigmas"] == "1.0, 0.972973, 0.923077, 0.8, 0.571429, 0.333333, 0.0"
     assert graph["125"]["inputs"]["sigmas"] == ["124", 0]
-    assert graph["138"]["inputs"]["model"] == ["127", 0]
+    _assert_stock_attention(graph, "pika_flex", 6)
     assert graph["138"]["inputs"]["clip"] == ["128", 0]
     assert graph["164"]["class_type"] == "LoraLoaderModelOnly"
     assert graph["164"]["inputs"]["model"] == ["138", 0]
@@ -530,7 +599,7 @@ def _assert_pika_flex_graph(graph):
     assert graph["126"]["inputs"]["model"] == ["164", 0]
     assert graph["131"]["inputs"]["clip"] == ["138", 1]
     assert graph["131"]["inputs"]["prompt"] == ["146", 0]
-    assert not {"148", "161", "163", "165"}.intersection(graph)
+    assert not {"148", "165"}.intersection(graph)
 
 
 @pytest.mark.parametrize("candidate", [None, "candidate.safetensors"])

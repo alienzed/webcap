@@ -3223,3 +3223,10 @@ html[data-theme="dark"] .app.shell-revamp .review-output-column {
     display: none;
   }
 }
+
+
+/* Copy the visible caption sheet without changing its selection or contents. */
+.caption-sheet-heading {display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;}
+.caption-sheet-copy-actions {display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:16px;}
+.caption-sheet-copy-actions button {font-size:16px; min-height:40px;}
+#caption-sheet-copy-status {color:var(--text);}

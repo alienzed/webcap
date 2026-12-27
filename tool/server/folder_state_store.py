@@ -311,6 +311,18 @@ def migrate_test_workspace_prompts(state_path, legacy_prompts):
         return result
 
 
+def set_caption_guidance(state_path, guidance):
+    """Save only the explicitly authored Set guidance, never a stale snapshot."""
+    if not isinstance(guidance, str):
+        raise ValueError("Captioning guidance must be text.")
+    path = Path(state_path)
+    with _folder_state_mutation_lock:
+        state = read_folder_state(path)
+        state["set_caption_guidance"] = guidance.strip()
+        write_folder_state_atomic(path, state)
+    return guidance.strip()
+
+
 def write_folder_state_with_owned_drafts(state_path, snapshot):
     """Serialize folder snapshots with independently autosaved Set form drafts."""
     path = Path(state_path)
@@ -318,7 +330,7 @@ def write_folder_state_with_owned_drafts(state_path, snapshot):
         previous = read_folder_state(path)
         next_state = dict(snapshot)
         for field in ("test_workspace_prompts", "test_manual_screening_by_model",
-                      "test_campaign_by_model", "evaluation_rating_dimensions"):
+                      "test_campaign_by_model", "evaluation_rating_dimensions", "set_caption_guidance"):
             if field in previous:
                 next_state[field] = previous[field]
         reject_wholesale_state_map_clear(previous, next_state)

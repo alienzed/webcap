@@ -70,6 +70,9 @@
   ].join('\n\n');
 
   var contextualModes = {};
+  var clipboardVisionDrafts = new Map();
+  var clipboardVisionPending = false;
+  var clipboardVisionRender = '';
   var inputHistory = [];
   var inputHistoryIndex = 0;
   var inputHistoryDraft = '';
@@ -874,6 +877,7 @@
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: mode })
       }).then(function (payload) {
+        moveUnsavedClipboardVision(mode, payload.chat);
         state.sessionByMode[mode] = payload.chat;
         state.sessionActiveByMode[mode] = payload.chat.id;
         upsertSessionSummary(payload.chat);
@@ -1074,6 +1078,7 @@
   }
 
   function removeDeletedSession(chat) {
+    clipboardVisionDrafts.delete(chat.mode + ':' + chat.id);
     state.sessionList = state.sessionList.filter(function (item) { return item.id !== chat.id; });
     var current = state.sessionByMode[chat.mode];
     if (!current || current.id !== chat.id) return;
@@ -1151,6 +1156,7 @@
         renderSessionHistory();
       }
       if (!chatId && !failures.length) {
+        clipboardVisionDrafts.clear();
         inputHistory.length = 0;
         inputHistoryIndex = 0;
         inputHistoryDraft = '';
@@ -2015,18 +2021,28 @@
     editorial.disabled = !studio || state.pending || studioRevisionRunning;
     var revisionInput = el('director-studio-revision-input');
     var revisionPreset = el('director-studio-revision-preset');
+    var visionDraft = renderClipboardVision();
+    var visionHint = !revising && persistentMode(state.activeMode) && !!getCaptionVisionModelId();
+    var hint = el('director-chat-composer-hint');
+    hint.classList.toggle('clipboard-vision-hint', visionHint);
+    if (!revising && persistentMode(state.activeMode)) {
+      hint.textContent = visionHint
+        ? (visionDraft ? 'Enter to Ask VL · Shift+Enter for newline' : 'Paste screenshots (Ctrl+V) to Ask VL · Enter to send')
+        : 'Enter to send · Shift+Enter for newline';
+    }
     if (send) {
       send.disabled = revising
         ? studioRevisionRunning || !state.modelId ||
           (!String(revisionInput.value || '').trim() && !revisionPreset.value) ||
           (revisionPreset.value !== 'coherence' && !syncRevisionSceneSelection().length)
         : state.pending || state.attachmentPending ||
-          (persistentMode(state.activeMode) && !state.sessionReady) || !state.modelId ||
+          (persistentMode(state.activeMode) && !state.sessionReady) ||
+          (visionDraft ? !!visionDraft.reading || !getCaptionVisionModelId() : !state.modelId) ||
           !String(input && input.value || '').trim();
       send.textContent = revising
         ? (revisionPreset.value === 'coherence' ? 'Check Coherence' :
           el('director-studio-revision-fresh').checked ? 'Revise & Generate' : 'Revise Scenes')
-        : 'Send';
+        : visionDraft ? 'Ask VL' : 'Send';
     }
     revisionInput.disabled = studioRevisionRunning;
     el('director-studio-revision-preset').disabled = studioRevisionRunning;
@@ -3362,6 +3378,7 @@
       state.lastStudioIoError = '';
       state.lastStudioIoRaw = '';
       el('studio-director-inspect').dataset.newResult = 'false';
+      clipboardVisionDrafts.delete(mode + ':unsaved');
       state.sessionByMode[mode] = chat;
       state.sessionActiveByMode[mode] = chat.id;
       created = true;
@@ -3456,6 +3473,14 @@
     if (!state.jobId) return;
     stop.disabled = true;
     stop.textContent = 'Stopping…';
+    if (clipboardVisionPending) {
+      cancelCaptionAssistJob(state.jobId).catch(function (err) {
+        stop.disabled = false;
+        stop.textContent = 'Stop';
+        reportConsoleError('Ask VL · Chat',err);
+      });
+      return;
+    }
     resetLlmExecution().then(function () {
       renderProgress({
         phase: 'stopped',
@@ -3818,6 +3843,183 @@
     });
   }
 
+  function clipboardVisionKey(mode) {
+    mode = mode || state.activeMode;
+    if (!persistentMode(mode) || (mode === 'storyboard' && studioRevisionActive())) return '';
+    var session = state.sessionByMode[mode];
+    return mode + ':' + (session ? session.id : 'unsaved');
+  }
+
+  function clipboardVisionDraft(create) {
+    var key = clipboardVisionKey();
+    if (!key) return null;
+    if (create && !clipboardVisionDrafts.has(key)) {
+      clipboardVisionDrafts.set(key, {key:key, images:[], reading:0, revision:0, notice:''});
+    }
+    return clipboardVisionDrafts.get(key) || null;
+  }
+
+  function moveUnsavedClipboardVision(mode, chat) {
+    var previous = mode + ':unsaved';
+    var draft = clipboardVisionDrafts.get(previous);
+    if (!draft) return;
+    clipboardVisionDrafts.delete(previous);
+    draft.key = mode + ':' + chat.id;
+    clipboardVisionDrafts.set(draft.key, draft);
+  }
+
+  function renderClipboardVision() {
+    var tray = el('director-chat-vision-paste');
+    var host = el('director-chat-vision-images');
+    var status = el('director-chat-vision-paste-status');
+    var draft = clipboardVisionDraft(false);
+    var active = !!(draft && (draft.images.length || draft.reading));
+    var visible = active || !!(draft && draft.notice);
+    tray.classList.toggle('hidden', !visible);
+    var model = active ? getCaptionVisionModelId() : '';
+    var signature = active ? [draft.key,draft.revision,state.pending].join(':') : '';
+    if (signature !== clipboardVisionRender) {
+      clipboardVisionRender = signature;
+      host.replaceChildren();
+      if (active) draft.images.forEach(function (url, index) {
+        var item = document.createElement('div');
+        var preview = document.createElement('img');
+        preview.src = url;
+        preview.alt = 'Pasted screenshot ' + (index + 1);
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = '×';
+        remove.setAttribute('aria-label', 'Remove screenshot ' + (index + 1));
+        remove.disabled = state.pending;
+        remove.onclick = function () {
+          draft.images.splice(index,1);
+          draft.revision++;
+          if (!draft.images.length && !draft.reading) clipboardVisionDrafts.delete(draft.key);
+          syncControls();
+        };
+        item.append(preview,remove);
+        host.appendChild(item);
+      });
+    }
+    var message = !visible ? '' : draft.notice || (draft.reading ? 'Reading pasted screenshots…' :
+      model ? 'Ask VL · ' + model + ' · answer becomes editable text' :
+        'No Vision model available. Remove the screenshots to send text.');
+    if (status.textContent !== message) status.textContent = message;
+    return active ? draft : null;
+  }
+
+  function clipboardVisionNotice(draft, message) {
+    draft.notice = message;
+    setStatus(message);
+    syncControls();
+  }
+
+  function pasteClipboardVision(event) {
+    if (!clipboardVisionKey() || !state.sessionReady || state.sessionMutationPending) return;
+    var files = Array.from(event.clipboardData && event.clipboardData.items || [])
+      .filter(function (item) { return item.kind === 'file' && /^image\//.test(item.type); })
+      .map(function (item) { return item.getAsFile(); }).filter(Boolean);
+    if (!files.length) return; // preserve native text paste
+    event.preventDefault();
+    var draft = clipboardVisionDraft(true);
+    if (state.pending) {
+      clipboardVisionNotice(draft, 'Finish the current response before pasting screenshots.');
+      return;
+    }
+    if (files.some(function (file) { return !/^image\/(png|jpeg|webp)$/.test(file.type); })) {
+      clipboardVisionNotice(draft, 'Paste a PNG, JPEG or WebP screenshot.');
+      return;
+    }
+    if (draft.reading) {
+      clipboardVisionNotice(draft, 'Wait for the pasted screenshots to appear before pasting more.');
+      return;
+    }
+    draft.notice = '';
+    draft.reading++;
+    syncControls();
+    return loadCaptionVisionCapabilities().then(function () {
+      if (!getCaptionVisionModelId()) {
+        clipboardVisionNotice(draft, 'No Vision model available. Screenshot not attached.');
+        return [];
+      }
+      return Promise.all(files.map(function (file) {
+        return new Promise(function (resolve,reject) {
+          var reader = new FileReader();
+          reader.onload = function () { resolve(String(reader.result)); };
+          reader.onerror = function () { reject(reader.error || new Error('Could not read pasted screenshot.')); };
+          reader.readAsDataURL(file);
+        });
+      }));
+    }).then(function (images) {
+      if (clipboardVisionDrafts.get(draft.key) !== draft) return;
+      if (images.length) {
+        draft.images.push.apply(draft.images,images);
+        draft.notice = '';
+        draft.revision++;
+      }
+    }).catch(function (err) {
+      reportConsoleError('Ask VL · Chat',err);
+      clipboardVisionNotice(draft, String(err.message || err));
+    }).finally(function () {
+      draft.reading--;
+      if (clipboardVisionDrafts.get(draft.key) === draft && !draft.images.length && !draft.reading && !draft.notice)
+        clipboardVisionDrafts.delete(draft.key);
+      syncControls();
+    });
+  }
+
+  function askClipboardVision(draft, question) {
+    var model = getCaptionVisionModelId();
+    if (state.pending || draft.reading || !question || !model || !state.sessionReady || state.attachmentPending) return;
+    var input = el('director-chat-input');
+    var mode = state.activeMode;
+    var error = null;
+    state.pending = true;
+    clipboardVisionPending = true;
+    draft.notice = '';
+    state.jobId = '';
+    syncControls();
+    startProgress();
+    return requestJson('/caption/vision-question', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({model:model, question:question, images:draft.images.slice()})
+    }).then(function (payload) {
+      if (!payload.job || !payload.job.jobId) throw new Error('Ask VL did not return a queued job.');
+      state.jobId = String(payload.job.jobId);
+      trackTransientLlmJob(payload.job);
+      renderProgress({phase:payload.job.status === 'queued' ? 'queued' : 'preparing',jobStatus:payload.job.status,model:model});
+      return waitForJob(payload.job);
+    }).then(function (job) {
+      var answer = String(job.result && job.result.text || '').trim();
+      if (!answer) throw new Error('Ask VL returned an empty answer.');
+      // Material becomes an editable, visible text draft, never an implicit
+      // Studio Read, Write, image attachment or automatic second model call.
+      var evidence = 'Visual evidence (Ask VL · ' + model + ')\nQuestion: ' + question + '\nAnswer: ' + answer;
+      var current = String(input.value || '');
+      input.value = current.trim() === question ? evidence : [current.trim(),evidence].filter(Boolean).join('\n\n');
+      draft.images = [];
+      draft.revision++;
+      draft.notice = 'Vision answer ready. Review, then Send.';
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      setStatus(draft.notice);
+    }).catch(function (err) {
+      error = err;
+      if (['stopped','cancelled'].indexOf(String(err.jobStatus || '')) === -1) {
+        reportConsoleError('Ask VL · Chat',err);
+        setStatus(String(err.message || err));
+      } else {
+        draft.notice = 'Ask VL cancelled. Screenshots and question retained.';
+      }
+    }).finally(function () {
+      clipboardVisionPending = false;
+      state.pending = false;
+      state.jobId = '';
+      finishProgress(error && ['stopped','cancelled'].indexOf(String(error.jobStatus || '')) === -1 ? error : null);
+      syncControls();
+      if (state.open && state.activeMode === mode) input.focus();
+    });
+  }
+
   function sendMessage() {
     var options = arguments[0];
     var input = el('director-chat-input');
@@ -3825,12 +4027,16 @@
     var writeMode = options && options.taskWrite === true ? activeContextMode() : null;
     var content = String(input.value || '').trim();
     if (writeMode && !content) content = String(writeMode.writeInstruction || 'Author the working draft using our discussion.');
+    var visionDraft = clipboardVisionDraft(false);
+    if (!writeMode && visionDraft && (visionDraft.images.length || visionDraft.reading))
+      return askClipboardVision(visionDraft,content);
     if (!content || !state.modelId) return;
     var activeChatMode = state.activeMode;
     if (persistentMode(activeChatMode) && !state.sessionReady) {
       showSessionFailure(new Error('Conversation history must load before sending a message.'));
       return;
     }
+    if (visionDraft) clipboardVisionDrafts.delete(visionDraft.key);
 
     // Freeze the selected Scene before conversation persistence or network work.
     // Fetch its latest saved fields later, when building the actual LLM request.
@@ -4444,7 +4650,17 @@
       if (Array.prototype.some.call(model.options, function (option) { return option.value === selected; })) model.value = selected;
       syncControls();
     });
+    input.addEventListener('paste', pasteClipboardVision);
+    window.addEventListener('webcap:vision-capabilities-refreshed', function () {
+      if (state.open && persistentMode(state.activeMode)) syncControls();
+    });
+    window.addEventListener('webcap:vision-model-changed', function () {
+      if (state.open && persistentMode(state.activeMode)) syncControls();
+    });
     input.addEventListener('input', function () {
+      var visionDraft = clipboardVisionDraft(false);
+      if (!state.pending && visionDraft && !visionDraft.images.length && !visionDraft.reading && !input.value.trim())
+        clipboardVisionDrafts.delete(visionDraft.key);
       if (!applyingHistoryValue) {
         inputHistoryIndex = inputHistory.length;
         inputHistoryDraft = input.value;

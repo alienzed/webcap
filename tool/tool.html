@@ -788,7 +788,10 @@
                     </div>
                     <section id="caption-sheet-pane" class="review-detail-pane caption-sheet-pane hidden">
                         <div class="review-output-column-header">
-                            <div class="review-output-column-title">Combined Captions <span id="caption-sheet-summary" class="caption-sheet-summary"></span></div>
+                            <div class="caption-sheet-heading">
+                                <div class="review-output-column-title">Combined Captions <span id="caption-sheet-summary" class="caption-sheet-summary"></span></div>
+                                <div class="caption-sheet-copy-actions"><span id="caption-sheet-copy-status" role="status"></span><button id="caption-sheet-copy" type="button" class="review-captions-btn" disabled>Copy Captions</button></div>
+                            </div>
                             <div class="review-output-column-subtitle">Current training-selection captions for proofreading. This view does not save edits.</div>
                         </div>
                         <textarea id="caption-sheet-text" class="caption-sheet-text" readonly spellcheck="true" aria-label="Combined captions"></textarea>
@@ -1168,6 +1171,11 @@
             </div>
             <p id="set-dashboard-focus-migration" class="set-dashboard-distribution-note hidden" role="status"></p>
 
+            <div class="set-dashboard-guidance-edit">
+                <label for="set-dashboard-caption-guidance">Caption Assist guidance</label>
+                <textarea id="set-dashboard-caption-guidance" rows="3" placeholder="Optional instructions for new and refreshed captions" aria-describedby="set-dashboard-guidance-status"></textarea>
+                <div class="set-dashboard-section-actions"><span id="set-dashboard-guidance-status" role="status"></span><button id="set-dashboard-guidance-save" type="button" class="set-dashboard-primary">Save Guidance</button></div>
+            </div>
             <details class="set-dashboard-template-disclosure" open><summary>Caption Template</summary><textarea id="set-dashboard-template-draft" rows="5" aria-label="Caption template"></textarea><div id="set-dashboard-template-placeholders" class="primer-template-placeholder-list" aria-label="Insert unused group placeholders"></div><div class="set-dashboard-section-actions"><button id="set-dashboard-template-design" type="button" class="set-dashboard-quiet">Design Template</button><button id="set-dashboard-template-save" type="button" class="set-dashboard-primary">Save Template</button><button id="set-dashboard-template-reset" type="button" class="set-dashboard-quiet">Reset draft</button></div></details>
               </section>
           <section class="set-dashboard-section set-dashboard-intelligence-panel" aria-label="Set Intelligence">
@@ -2415,6 +2423,10 @@
                         <div id="studio-revision-options-slot"></div>
                         <p id="director-studio-revision-status" role="status" aria-live="polite"></p>
                     </div>
+                    <section id="director-chat-vision-paste" class="director-chat-vision-paste hidden" aria-label="Pasted screenshots">
+                        <div id="director-chat-vision-images" class="director-chat-vision-images"></div>
+                        <span id="director-chat-vision-paste-status" role="status"></span>
+                    </section>
                     <textarea id="director-chat-input" rows="6" placeholder="Ask the model anything…"></textarea>
                     <div id="studio-blocks-slash" class="studio-blocks-slash hidden" role="listbox" aria-label="Insert reusable Studio Block"></div>
 
@@ -2917,6 +2929,7 @@
                         </div>
                         <button id="editor-caption-candidate-dismiss" class="editor-caption-candidate-close" type="button" title="Dismiss candidate and stay on this item" aria-label="Dismiss candidate and stay on this item">&times;</button>
                     </div>
+                    <div id="editor-caption-guidance-status" class="editor-caption-guidance-status hidden" role="status"></div>
                     <div id="editor-caption-focus-loading" class="editor-caption-focus-loading hidden" role="status">
                         <span class="editor-caption-focus-spinner" aria-hidden="true"></span>
                         <strong id="editor-caption-focus-loading-text">Generating caption…</strong>

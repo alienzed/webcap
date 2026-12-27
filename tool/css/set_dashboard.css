@@ -782,7 +782,7 @@
 #set-dashboard-group-list .set-dashboard-variable-reset { margin-left:auto; }
 #set-dashboard-group-list .set-dashboard-section-actions { margin-top:10px; }
 #set-dashboard-definition .set-dashboard-guidance-edit label { font-size:18px; margin:0 0 8px; }
-#set-dashboard-definition :is(#set-dashboard-training-focus,#stats-required-phrase,#set-dashboard-template-draft) {
+#set-dashboard-definition :is(#set-dashboard-training-focus,#stats-required-phrase,#set-dashboard-template-draft,#set-dashboard-caption-guidance) {
   width:100%; min-height:48px; box-sizing:border-box; padding:10px 12px;
   font-size:18px; line-height:1.45; border:1px solid var(--border);
   border-radius:6px; background:var(--panel-soft); color:var(--text);
@@ -791,6 +791,7 @@
 #set-dashboard-definition .set-dashboard-template-disclosure > summary { font-size:18px; font-weight:650; cursor:pointer; }
 #set-dashboard-definition .set-dashboard-template-disclosure[open] > summary { margin-bottom:12px; }
 #set-dashboard-definition #set-dashboard-template-draft { min-height:150px; resize:vertical; }
+#set-dashboard-caption-guidance { resize:vertical; }
 #set-dashboard-template-placeholders { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 #set-dashboard-template-placeholders:empty { display:none; }
 #set-dashboard-template-placeholders .primer-template-placeholder-btn {
@@ -898,3 +899,7 @@
   #set-dashboard-modal .set-dashboard-section { padding:16px; }
   #set-dashboard-modal #set-dashboard-review > summary .set-dashboard-qa-open-label { float:none; }
 }
+
+
+#set-dashboard-guidance-status {font-size:16px; color:var(--text); flex:1 1 150px; overflow-wrap:anywhere;}
+#set-dashboard-guidance-status[data-error="true"] {color:var(--danger, #c2410c);}

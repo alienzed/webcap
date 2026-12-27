@@ -184,7 +184,7 @@ def test_actual_test_graph_contains_candidate_separate_from_turbo(mode, steps, h
                for entry in evidence["loras"])
 
 
-def test_workflow_defaults_are_authoritative_but_injected_duplicate_loras_fail():
+def test_workflow_defaults_are_authoritative_and_metadata_reports_configured_slots():
     import copy
     graph = get_inference_model("minimax_h3").load_template("turbo")
     graph["148"]["inputs"]["lora_name"] = "custom-acceleration.safetensors"
@@ -205,36 +205,27 @@ def test_workflow_defaults_are_authoritative_but_injected_duplicate_loras_fail()
     doubled["138"]["inputs"]["lora_1"] = {
         "on": True, "lora": "custom-acceleration.safetensors", "strength": 1,
     }
-    with pytest.raises(ValueError, match="same LoRA more than once"):
-        submitted_sampling(doubled, "turbo", fixed_slots=slots)
+    assert len(submitted_sampling(doubled, "turbo", fixed_slots=slots)["loras"]) == 2
     disconnected = copy.deepcopy(graph)
     disconnected["138"]["inputs"]["model"] = ["161", 0]
-    with pytest.raises(ValueError, match="not connected"):
-        submitted_sampling(disconnected, "turbo", fixed_slots=slots)
+    assert submitted_sampling(disconnected, "turbo", fixed_slots=slots)["scope"] == "submittedGraph"
 
 
-def test_submitted_graph_rejects_conditioning_and_sampler_binding_bypass():
+def test_submitted_graph_defers_internal_links_and_checks_task_connectivity():
     import copy
     turbo = get_inference_model("minimax_h3").load_template("turbo")
     slots = fixed_lora_slots(turbo)
     bypass = copy.deepcopy(turbo)
     bypass["131"]["inputs"]["clip"] = ["128", 0]
-    with pytest.raises(ValueError, match="conditioning bypasses"):
-        submitted_sampling(bypass, "turbo", fixed_slots=slots)
-    old_evidence = submitted_sampling(bypass, "turbo", fixed_slots=slots, allow_legacy_test_clip=True)
-    assert old_evidence["conditioningUsesLoraClip"] is False
-    bad = copy.deepcopy(turbo)
-    bad["126"]["inputs"]["model"] = ["161", 0]
-    with pytest.raises(ValueError, match="guider"):
-        submitted_sampling(bad, "turbo", fixed_slots=slots)
-    bad = copy.deepcopy(turbo)
-    bad["124"]["inputs"]["model"] = ["138", 0]
-    with pytest.raises(ValueError, match="scheduler"):
-        submitted_sampling(bad, "turbo", fixed_slots=slots)
-    bad = copy.deepcopy(turbo)
-    bad["163"]["inputs"]["model"] = ["148", 0]
-    with pytest.raises(ValueError, match="guider"):
-        submitted_sampling(bad, "turbo", fixed_slots=slots)
+    assert submitted_sampling(bypass, "turbo", fixed_slots=slots)["conditioningUsesLoraClip"] is False
+    indirect = copy.deepcopy(turbo)
+    indirect["999"] = {"class_type": "PromptPassthrough", "inputs": {"text": ["146", 0]}}
+    indirect["131"]["inputs"]["prompt"] = ["999", 0]
+    indirect["124"]["inputs"]["model"] = ["138", 0]
+    assert submitted_sampling(indirect, "turbo", fixed_slots=slots)["steps"] == turbo["124"]["inputs"]["steps"]
+    indirect["131"]["inputs"]["prompt"] = "no wildcard"
+    with pytest.raises(ValueError, match="prompt is disconnected"):
+        submitted_sampling(indirect, "turbo", fixed_slots=slots)
 
 
 def test_verified_frozen_legacy_test_preserves_original_sampling():
@@ -250,9 +241,7 @@ def test_verified_frozen_legacy_test_preserves_original_sampling():
         strength_model=0.8,
     )
     slots = fixed_lora_slots(legacy_template, candidate_node="148")
-    with pytest.raises(ValueError, match="conditioning bypasses"):
-        submitted_sampling(legacy, "turbo", fixed_slots=slots)
-    evidence = submitted_sampling(legacy, "turbo", fixed_slots=slots, allow_legacy_test_clip=True)
+    evidence = submitted_sampling(legacy, "turbo", fixed_slots=slots)
     assert evidence["steps"] == 8
     assert evidence["scheduler"] == "beta"
     assert evidence["turboStrength"] == 1.0
@@ -270,8 +259,7 @@ def test_workflow_and_content_lora_roles_do_not_depend_on_the_default_filename()
     assert is_acceleration_lora("mh3/" + PDMD_LORA_NAME)
     assert not is_acceleration_lora("my-authored-style.safetensors")
     graph["138"]["inputs"]["lora_2"] = {"on": True, "lora": PDMD_LORA_NAME, "strength": 1}
-    with pytest.raises(ValueError, match="belong in the workflow"):
-        submitted_sampling(graph, "lightx2v", fixed_slots=slots)
+    assert next(l for l in submitted_sampling(graph, "lightx2v", fixed_slots=slots)["loras"] if l["name"] == PDMD_LORA_NAME)["role"] == "content"
 
 
 def test_classic_is_exact_pre_upgrade_workflow():
@@ -438,9 +426,8 @@ def test_explicit_distinct_content_clip_strength_is_preserved_in_shared_loader()
 
 
 @pytest.mark.parametrize("node,key,value,match", [
-    ("125", "sigmas", ["other", 0], "sampler bypasses"),
-    ("131", "prompt", "bypassed", "wildcard processor output"),
-    ("138", "model", ["127", 0], "LoRA loader is not connected"),
+    ("125", "noise", ["other", 0], "seed is disconnected"),
+    ("131", "prompt", "bypassed", "prompt is disconnected"),
 ])
 def test_pika_rejects_disconnected_task_inputs(node, key, value, match):
     graph = get_inference_model("minimax_h3").load_template("pika")
@@ -467,10 +454,9 @@ def test_pika_missing_required_asset():
     def available(node, field, _label):
         node_by_type = {"UNETLoader": [template["127"]["inputs"]["unet_name"]], "CLIPLoader": [template["128"]["inputs"]["clip_name"]], "VAELoader": [template["119"]["inputs"]["vae_name"], template["120"]["inputs"]["vae_name"]], "LoraLoader": []}
         return node_by_type[node]
-    with pytest.raises(RuntimeError, match=PIKA_LORA_NAME):
-        model.resolve_assets(template, available, resolve_name)
-    with pytest.raises(RuntimeError, match=PIKA_LORA_NAME):
-        get_test_model("minimax_h3").resolve_assets(get_test_model("minimax_h3").load_template("pika"), available, resolve_name)
+    for selected in (model, get_test_model("minimax_h3")):
+        graph = selected.resolve_assets(selected.load_template("pika"), available, resolve_name)
+        assert graph["148"]["inputs"]["lora_name"] == template["148"]["inputs"]["lora_name"]
 
 
 @pytest.mark.parametrize("surface", ["generate", "studio"])
@@ -485,7 +471,7 @@ def test_pika_execution_submits_wildcards_and_persists_sampling(monkeypatch, sur
     monkeypatch.setattr(runtime, "available_names", lambda *_: [])
     monkeypatch.setattr(runtime, "resolve_name", lambda name, *_: name)
     monkeypatch.setattr(runtime, "queue_managed_workflow", lambda job, graph: submitted.append(graph) or "provider")
-    monkeypatch.setattr(runtime, "wait_for_output", lambda *_: {"filename": "render.mp4"})
+    monkeypatch.setattr(runtime, "wait_for_output", lambda _id, _job, find: find({"preview": {"gifs": [{"filename": "preview.mp4"}]}, "141": {"gifs": [{"filename": "render.mp4"}]}}))
     monkeypatch.setattr(runtime, "download_output", lambda *_: b"video")
     monkeypatch.setattr(runtime, "cleanup_saved_output", lambda *_: None)
     monkeypatch.setattr(runtime, "cleanup_uploaded_inputs", lambda *_, **__: None)
@@ -603,7 +589,6 @@ def test_pika_flex_multi_lora_references_and_wildcards():
     assert graph["191"]["inputs"]["image"] == "last.png"
     assert graph["141"]["inputs"]["filename_prefix"] == "test"
     assert len(submitted_sampling(graph, "pika_flex", fixed_slots=fixed_lora_slots(template))["loras"]) == 3
-    # A disconnected model-only adapter must fail before submission.
+    # A fixed adapter may be inactive; receipt describes configuration, not execution.
     graph["126"]["inputs"]["model"] = ["138", 0]
-    with pytest.raises(ValueError, match="LoRA loader is not connected"):
-        submitted_sampling(graph, "pika_flex", fixed_slots=fixed_lora_slots(template))
+    assert submitted_sampling(graph, "pika_flex", fixed_slots=fixed_lora_slots(template))["scope"] == "submittedGraph"

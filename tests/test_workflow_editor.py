@@ -97,19 +97,29 @@ def test_save_preserves_manual_edits_and_rejects_stale_ui(local):
 
 @pytest.mark.parametrize("changes", [
     {"146.wildcard_text": "not editable"},
-    {"124.steps": 0},
-    {"124.steps": 2.5},
-    {"124.steps": "8"},
-    {"124.denoise": 1.1},
-    {"127.unet_name": ""},
     {"148.strength_model": float("inf")},
 ])
-def test_invalid_changes_do_not_create_override(local, changes):
-    workflow_id = "classic"
-    details = workflow_defaults.details(workflow_id)
+def test_unrepresentable_changes_do_not_create_override(local, changes):
+    details = workflow_defaults.details("classic")
     with pytest.raises(ValueError):
-        workflow_defaults.save(workflow_id, details["revision"], changes)
+        workflow_defaults.save("classic", details["revision"], changes, name="Broken")
     assert not local.exists()
+
+
+@pytest.mark.parametrize("changes", [
+    {"124.steps": 0}, {"124.steps": 2.5}, {"124.steps": "8"},
+    {"124.denoise": 1.1}, {"127.unet_name": ""}, {"124.steps": None},
+])
+def test_invalid_form_values_are_editable_with_warning(local, changes):
+    details = workflow_defaults.details("classic")
+    draft = workflow_defaults.preview("classic", changes, details["json"], details["bindings"])
+    assert "error" in draft
+    key, value = next(iter(changes.items()))
+    node, field = key.split(".")
+    assert json.loads(draft["json"])[node]["inputs"][field] == value
+    saved = workflow_defaults.save("classic", details["revision"], {}, draft["json"], draft["bindings"], name="Broken")
+    assert saved["error"]
+    assert json.loads(saved["json"])[node]["inputs"][field] == value
 
 
 def test_manual_sigmas_and_corrupt_override_reset(local):
@@ -125,8 +135,7 @@ def test_manual_sigmas_and_corrupt_override_reset(local):
     assert "124.sigmas" in fields(details)
     assert "124.steps" not in fields(details)
     for bad in ("1, huh, 0", "1", "1, nan, 0"):
-        with pytest.raises(ValueError):
-            workflow_defaults.save(workflow_id, details["revision"], {"124.sigmas": bad})
+        assert workflow_defaults.preview(workflow_id, {"124.sigmas": bad}, details["json"])["error"]
     workflow_defaults.save(workflow_id, details["revision"], {"124.sigmas": "1, 0.5, 0"})
     assert model.load_template(workflow_id)["124"]["inputs"]["sigmas"] == "1, 0.5, 0"
     (local / workflow_id / "workflow.json").write_text("broken JSON")
@@ -229,19 +238,54 @@ def test_json_and_form_share_an_unsaved_draft_and_atomic_save(local):
 
 
 @pytest.mark.parametrize("bad_json", ["{", "[]", '{"nodes": []}', '{"1": {"class_type": "Foo", "inputs": {}}}'])
-def test_invalid_raw_json_does_not_overwrite_workflow(local, bad_json):
-    model = get_inference_model("minimax_h3")
-    workflow_id = "classic"
-    initial = workflow_defaults.details(workflow_id)
-    saved = workflow_defaults.save(workflow_id, initial["revision"], {"124.steps": 9}, name="Custom")
+def test_invalid_raw_json_is_editable_and_only_objects_can_be_saved(local, bad_json):
+    initial = workflow_defaults.details("classic")
+    saved = workflow_defaults.save("classic", initial["revision"], {"124.steps": 9}, name="Custom")
     workflow_id = saved["id"]
     path = local / workflow_id / "workflow.json"
     before = path.read_bytes()
-    with pytest.raises(ValueError):
-        workflow_defaults.preview(workflow_id, {}, bad_json)
-    with pytest.raises(ValueError):
-        workflow_defaults.save(workflow_id, saved["revision"], {}, bad_json)
-    assert path.read_bytes() == before
+    draft = workflow_defaults.preview(workflow_id, {}, bad_json)
+    assert draft["error"] and draft["json"] == bad_json and draft["bindings"] == saved["bindings"]
+    if bad_json in ("{", "[]"):
+        with pytest.raises(ValueError):
+            workflow_defaults.save(workflow_id, saved["revision"], {}, bad_json)
+        assert path.read_bytes() == before
+    else:
+        broken = workflow_defaults.save(workflow_id, saved["revision"], {}, bad_json)
+        assert broken["error"]
+        assert workflow_id not in {m["id"] for m in workflow_templates.mode_options("minimax_h3")}
+        saved = broken
+    # Repair even raw invalid JSON introduced outside WebCap.
+    path.write_text("{")
+    broken = workflow_defaults.details(workflow_id)
+    assert broken["json"] == "{" and broken["bindings"] and broken["error"]
+    repaired = workflow_defaults.save(workflow_id, broken["revision"], {}, initial["json"])
+    assert "error" not in repaired
+    assert workflow_id in {m["id"] for m in workflow_templates.mode_options("minimax_h3")}
+
+
+def test_graph_and_bindings_can_be_changed_in_either_order_and_repaired(local):
+    initial = workflow_defaults.details("classic")
+    saved = workflow_defaults.save("classic", initial["revision"], {}, name="Custom")
+    mode = saved["id"]
+    graph, bindings = json.loads(saved["json"]), json.loads(saved["bindings"])
+    graph["999"] = graph.pop("141")
+    draft = workflow_defaults.preview(mode, {}, json.dumps(graph), saved["bindings"])
+    assert draft["error"] and draft["json"] == json.dumps(graph)
+    bindings["nodes"]["output"] = "999"
+    corrected = workflow_defaults.preview(mode, {}, draft["json"], json.dumps(bindings))
+    assert "error" not in corrected
+    # Save a missing binding as a repairable custom mode.
+    del bindings["nodes"]["prompt"]
+    broken = workflow_defaults.save(mode, saved["revision"], {}, draft["json"], json.dumps(bindings))
+    assert broken["error"] and broken["label"] == saved["label"]
+    assert mode not in {m["id"] for m in workflow_templates.mode_options("minimax_h3")}
+    assert workflow_defaults.details(mode)["bindings"] == broken["bindings"]
+    with pytest.raises(ValueError, match="Missing WebCap binding: prompt"):
+        get_inference_model("minimax_h3").load_template(mode)
+    repaired = workflow_defaults.save(mode, broken["revision"], {}, corrected["json"], corrected["bindings"])
+    assert "error" not in repaired
+    assert get_inference_model("minimax_h3").load_template(mode).definition["nodes"]["output"] == "999"
 
 
 def test_metadata_choices_for_draft_node_source(local, monkeypatch):

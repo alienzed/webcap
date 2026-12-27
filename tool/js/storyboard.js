@@ -3949,8 +3949,8 @@
     var sampling = take.submittedSampling;
     if (sampling && sampling.mode) {
       facts.splice(2, 0, 'Sampling: ' + (
-        (sampling.mode === 'quality' ? 'Quality' : sampling.mode === 'classic' ? 'Classic' : sampling.mode === 'lightx2v' ? 'LightX2V' : sampling.mode === 'pika_flex' ? 'Pika Flex' : sampling.mode === 'pika' ? 'Pika' : 'Turbo') +
-          ' · ' + sampling.steps + ' steps' + (sampling.turboStrength != null ? ' · Workflow LoRA ' + sampling.turboStrength : '')
+        (take.workflowLabel || workflowModeLabel(storyState.generationCapabilities.modes, sampling.mode)) +
+          (sampling.steps != null ? ' · ' + sampling.steps + ' steps' : '') + (sampling.turboStrength != null ? ' · Workflow LoRA ' + sampling.turboStrength : '')
       ));
     } else if (take.samplingMode) {
       facts.splice(2, 0, 'Sampling mode (legacy): ' + String(take.samplingMode));
@@ -3961,11 +3961,11 @@
     });
     var requiredLoraLines = requiredLoras.map(function (item) {
       return String(item.name || '') +
-        ' · model ' + String(item.strengthModel == null ? 1 : item.strengthModel) +
-        ' · CLIP ' + String(item.strengthClip == null ? 1 : item.strengthClip);
+        ' · model ' + String(item.strengthModel == null ? 'not recorded' : item.strengthModel) +
+        ' · CLIP ' + String(item.strengthClip == null ? 'not recorded' : item.strengthClip);
     });
     var loraLines = loras.map(function (item) {
-      return String(item.name || '') + ' @ ' + String(item.strength == null ? 1 : item.strength);
+      return String(item.name || '') + ' @ ' + String(item.strength == null ? 'not recorded' : item.strength);
     });
 
     return '<section class="storyboard-take-effective-input">' +
@@ -3975,7 +3975,7 @@
         '<strong>Exact prompt sent to ComfyUI</strong>' +
         '<pre>' + escapeHtml(String(input.prompt || take.prompt || '')) + '</pre>' +
         (referenceLines.length ? '<strong>Reference inputs</strong><pre>' + escapeHtml(referenceLines.join('\n')) + '</pre>' : '') +
-        (requiredLoraLines.length ? '<strong>Required workflow LoRA</strong><pre>' + escapeHtml(requiredLoraLines.join('\n')) + '</pre>' : '') +
+        (requiredLoraLines.length ? '<strong>' + (sampling && sampling.scope === 'submittedGraph' ? 'Configured workflow LoRAs' : 'Required workflow LoRA') + '</strong><pre>' + escapeHtml(requiredLoraLines.join('\n')) + '</pre>' : '') +
         (loraLines.length ? '<strong>Effective LoRAs</strong><pre>' + escapeHtml(loraLines.join('\n')) + '</pre>' : '') +
       '</div>' +
     '</section>';

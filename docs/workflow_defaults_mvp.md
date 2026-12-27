@@ -25,8 +25,9 @@ Open **App Settings → Workflows**. Fields exposes native model assets,
 fixed LoRAs, sampling and explicitly declared controls. Browse uses existing
 ComfyUI object-info choices (manual input remains available offline).
 **Workflow JSON** exposes the complete executable graph; **Bindings JSON**
-exposes its task mapping. Switching views validates and applies pending
-edits to the same unsaved draft.
+exposes its task mapping. Switching views applies pending edits to the same
+unsaved draft and reports validation warnings without preventing navigation.
+Both raw documents remain editable even when their bindings disagree.
 
 - Factory modes are immutable. Edit and **Save as new mode** (or **Duplicate**)
   to create a named custom mode. Custom modes appear with a pencil marker in
@@ -38,9 +39,10 @@ edits to the same unsaved draft.
 - Revisions include both graph and bindings. A stale editor cannot overwrite
   externally changed files. New pairs are published together; editing a pair
   uses the shared reader lock and rolls back a failed replacement.
-- Graph and binding validation catches missing task nodes and malformed
-  controls. ComfyUI still validates actual custom node availability, assets,
-  wiring and runtime compatibility.
+- A syntactically valid JSON-object pair with valid mode identity can be saved
+  even if its task bindings are broken. Repair it in Settings; structurally
+  invalid modes are not offered for new renders. Malformed JSON text remains
+  an unsaved draft. Recipe-value warnings do not replace provider validation.
 
 ### Add a mode without changing application code
 
@@ -179,12 +181,18 @@ families from the content selector.
 ### Validation and provenance
 
 - Load the selected graph before normalizing its task defaults; reject malformed
-  graph formats and missing required binding fields. H3 checks the prompt,
-  content-model, noise and sampler chain; exact sampler names, sampling
-  schedules, steps, and acceleration weights are not imposed by Python.
-- Resolve workflow assets via ComfyUI's existing `/object_info` choices and
-  exact/unique portable names. A missing/ambiguous workflow asset is an error.
-  Test's staged-candidate lookup is separate from fixed workflow assets.
+  graph formats and missing required binding fields. H3 checks that bound task
+  nodes are structurally upstream of the declared output, not the internal
+  sampler or model-chain wiring. Rendering metadata bindings are optional;
+  linked or unrecorded settings are not guessed.
+- Discover modes independently of factory asset installation. Resolve literal
+  workflow assets through ComfyUI's existing `/object_info` choices and
+  exact/unique portable names. Preserve unresolved literals for provider
+  validation rather than rejecting possibly inactive branches. Explicit user
+  LoRAs and staged Test candidates still require resolution.
+- Retrieve results only from the declared output node; do not substitute
+  previews or outputs from unrelated nodes. Sampling receipts describe the
+  submitted graph configuration, not which dynamic branches actually ran.
 - The existing provider `/prompt` call validates the submitted graph with actual
   node implementations. There is no separate WebCap renderer or new validator
   that tries to determine GPU/model compatibility.

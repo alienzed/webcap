@@ -60,10 +60,10 @@ function workflowDefaultsOpen() {
     return !state.mutating && (!dirty() || window.confirm('Discard unsaved workflow changes?'));
   };
 
-  function message(text, error) {
+  function message(text, error, report = true) {
     status.textContent = text || '';
     status.style.color = error ? '#b91c1c' : '';
-    if (error) {
+    if (error && report) {
       window.reportConsoleError('Workflow defaults', new Error(text));
     }
   }
@@ -71,7 +71,7 @@ function workflowDefaultsOpen() {
   function controls() {
     picker.disabled = state.busy || !picker.options.length;
     reload.disabled = state.busy || !picker.value;
-    save.disabled = state.busy || !state.details || !!state.details.error || !dirty();
+    save.disabled = state.busy || !state.details || !dirty();
     reset.disabled = state.busy || !state.details || state.details.kind === 'factory';
     duplicate.disabled = state.busy || !state.draft;
     save.textContent = state.details && state.details.kind === 'custom' ? 'Save mode' : 'Save as new mode';
@@ -88,16 +88,14 @@ function workflowDefaultsOpen() {
   function render(details) {
     state.details = details;
     state.changes = {};
-    state.draft = details.error ? null : details;
+    state.draft = details;
     editor.value = details.json || '';
     fields.replaceChildren();
     source.textContent = (details.kind === 'factory' ? 'Factory · Save as a new mode to customize. ' :
       details.kind === 'legacy' ? 'Local legacy graph · Save as a new mode to customize. ' : 'Custom mode · ') + details.path;
     if (details.error) {
-      state.view = 'form';
-      message(details.error, true);
-      controls();
-      return;
+      if (state.view === 'form' && !details.fields.length) state.view = 'json';
+      message(details.error, true, false);
     }
     renderView();
   }
@@ -258,14 +256,14 @@ function workflowDefaultsOpen() {
       if (!alive()) return;
       state.busy = false;
       if (code !== 200) {
-        message(getErrorMessage(body, 'Could not read workflow draft.'), true);
+        message(getErrorMessage(body, 'Could not read workflow draft.'), true, code !== 400);
         controls();
         return;
       }
       state.draft = JSON.parse(body);
       state.changes = {};
       state.view = view;
-      message('');
+      message(state.draft.error || '', !!state.draft.error, false);
       renderView();
     });
   }
@@ -284,7 +282,7 @@ function workflowDefaultsOpen() {
       state.busy = false;
       state.mutating = false;
       if (code !== 200) {
-        message(getErrorMessage(body, 'Could not load or update workflow.'), true);
+        message(getErrorMessage(body, 'Could not load or update workflow.'), true, code !== 400);
         controls();
         return;
       }

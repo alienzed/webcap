@@ -110,7 +110,7 @@ def test_invalid_modes_fail_loudly_and_default_is_classic():
 
 @pytest.mark.parametrize("raw,expected", [
     (None, "classic"), ("current", "turbo"), ("single", "turbo"),
-    ("no_turbo", "quality"), ("turbo", "turbo"), ("lightx2v", "lightx2v"), ("classic", "classic"), ("quality", "quality"), ("pika", "pika"),
+    ("no_turbo", "quality"), ("turbo", "turbo"), ("lightx2v", "lightx2v"), ("classic", "classic"), ("quality", "quality"), ("pika", "pika"), ("pika_flex", "pika_flex"),
 ])
 def test_legacy_aliases_preserve_existing_execution_modes(raw, expected):
     assert normalize_mode(raw) == expected
@@ -474,7 +474,8 @@ def test_pika_missing_required_asset():
 
 
 @pytest.mark.parametrize("surface", ["generate", "studio"])
-def test_pika_execution_submits_wildcards_and_persists_hd_sampling(monkeypatch, surface):
+@pytest.mark.parametrize("mode,steps,sampler,scheduler", [("pika", 8, "euler", "simple"), ("pika_flex", 6, "lcm", "manual")])
+def test_pika_execution_submits_wildcards_and_persists_sampling(monkeypatch, surface, mode, steps, sampler, scheduler):
     from tool.server import generate_generation, storyboard_generation
 
     module = generate_generation if surface == "generate" else storyboard_generation
@@ -490,7 +491,7 @@ def test_pika_execution_submits_wildcards_and_persists_hd_sampling(monkeypatch, 
     monkeypatch.setattr(runtime, "cleanup_uploaded_inputs", lambda *_, **__: None)
     monkeypatch.setattr(runtime, "resolve_wildcard_prompt", lambda prompt, seed: "A red subject moves.")
     model = get_inference_model("minimax_h3")
-    settings = model.normalize_settings(model.load_template("pika"), lambda: 123, {"samplingMode": "pika"})
+    settings = model.normalize_settings(model.load_template(mode), lambda: 123, {"samplingMode": mode})
     prompt = "A {red|green} __subject__ moves."
     request = {
         "modelId": "minimax_h3",
@@ -504,7 +505,7 @@ def test_pika_execution_submits_wildcards_and_persists_hd_sampling(monkeypatch, 
             return {}
         monkeypatch.setattr(module, "persist_result", persist)
         module.execute("job", request)
-        assert persisted["samplingSteps"] == 8
+        assert persisted["samplingSteps"] == steps
         assert persisted["resolvedPrompt"] == "A red subject moves."
     else:
         def add_take(*_, **kwargs):
@@ -513,12 +514,96 @@ def test_pika_execution_submits_wildcards_and_persists_hd_sampling(monkeypatch, 
         monkeypatch.setattr(module, "add_take_upload", add_take)
         monkeypatch.setattr(module, "execution_update_job", lambda *_, **__: None)
         assert module.execute_inference("job", request, {"storyId": "story", "sceneId": "scene"}) == {"takeId": "take"}
-        assert persisted["effectiveInput"]["samplingSteps"] == 8
+        assert persisted["effectiveInput"]["samplingSteps"] == steps
     assert len(submitted) == 1
-    _assert_pika_reference_graph(submitted[0])
+    (_assert_pika_reference_graph if mode == "pika" else _assert_pika_flex_graph)(submitted[0])
     assert submitted[0]["146"]["inputs"]["wildcard_text"] == prompt
     assert submitted[0]["146"]["inputs"]["seed"] == 123
-    assert persisted["submittedSampling"]["steps"] == 8
-    assert persisted["submittedSampling"]["sampler"] == "euler"
-    assert persisted["submittedSampling"]["scheduler"] == "simple"
-    assert persisted["workflowFile"] == "minimax_h3_inference_pika_api.json"
+    assert persisted["submittedSampling"]["steps"] == steps
+    assert persisted["submittedSampling"]["sampler"] == sampler
+    assert persisted["submittedSampling"]["scheduler"] == scheduler
+    assert persisted["workflowFile"] == model.template_path(mode).name
+    assert persisted["submittedSampling"]["mode"] == mode
+
+
+def _assert_pika_flex_graph(graph):
+    assert graph["127"]["inputs"]["unet_name"] == "mh3" + chr(92) + "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
+    assert graph["128"]["inputs"]["clip_name"] == "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
+    assert graph["119"]["inputs"]["vae_name"] == "minimax_h3_video_vae_int8_convrot.safetensors"
+    assert graph["120"]["inputs"]["vae_name"] == "minimax_h3_audio_vae_fp32.safetensors"
+    assert graph["123"]["inputs"]["sampler_name"] == "lcm"
+    assert graph["124"]["class_type"] == "ManualSigmas"
+    assert graph["124"]["inputs"]["sigmas"] == "1.0, 0.972973, 0.923077, 0.8, 0.571429, 0.333333, 0.0"
+    assert graph["125"]["inputs"]["sigmas"] == ["124", 0]
+    assert graph["138"]["inputs"]["model"] == ["127", 0]
+    assert graph["138"]["inputs"]["clip"] == ["128", 0]
+    assert graph["164"]["class_type"] == "LoraLoaderModelOnly"
+    assert graph["164"]["inputs"]["model"] == ["138", 0]
+    assert graph["164"]["inputs"]["strength_model"] == 1.0
+    assert graph["164"]["inputs"]["lora_name"].endswith("pika_h3_flex_fl2va_v1_bf16.safetensors")
+    assert graph["126"]["inputs"]["model"] == ["164", 0]
+    assert graph["131"]["inputs"]["clip"] == ["138", 1]
+    assert graph["131"]["inputs"]["prompt"] == ["146", 0]
+    assert not {"148", "161", "163", "165"}.intersection(graph)
+
+
+@pytest.mark.parametrize("candidate", [None, "candidate.safetensors"])
+def test_pika_flex_shared_recipe_and_content_bindings(candidate):
+    mode = "pika_flex"
+    inference = get_inference_model("minimax_h3")
+    test = get_test_model("minimax_h3")
+    template = inference.load_template(mode)
+    assert inference.template_path(mode) == test.template_path(mode)
+    assert template == test.load_template(mode)
+    _assert_pika_flex_graph(template)
+    settings = inference.normalize_settings(template, lambda: 123,
+        {"samplingMode": mode, "duration": 15, "megapixels": 0.6, "aspectRatio": "16:9 (Widescreen)"})
+    prompt = "A red subject moves."
+    def resolve(name, *_):
+        return "mh3/turbo/" + name if name.startswith("pika_h3_flex_") else name
+    loras = [{"name": candidate, "strength": 0.8, "strengthClip": 1.0}] if candidate else []
+    generation = inference.build_workflow(template, prompt, settings, loras, {}, None, lambda *_: [], resolve)
+    graph = test.build_workflow(test.resolve_assets(template, lambda *_: [], resolve),
+        prompt, candidate, settings=settings, strength_model=0.8, strength_clip=1.0)
+    assert graph == generation
+    _assert_pika_flex_graph(graph)
+    assert graph["146"]["inputs"]["mode"] == "fixed"
+    assert graph["146"]["inputs"]["populated_text"] == prompt
+    assert graph["146"]["inputs"]["seed"] == graph["129"]["inputs"]["noise_seed"] == 123
+    assert graph["133"]["inputs"]["value"] == 15
+    assert graph["115"]["inputs"]["megapixels"] == 0.6
+    assert graph["115"]["inputs"]["aspect_ratio"] == "16:9 (Widescreen)"
+    if candidate:
+        assert graph["138"]["inputs"]["lora_1"] == {"on": True, "lora": candidate, "strength": 0.8, "strengthTwo": 1.0}
+    evidence = submitted_sampling(graph, mode, fixed_slots=fixed_lora_slots(template))
+    assert (evidence["mode"], evidence["steps"], evidence["sampler"], evidence["scheduler"]) == (mode, 6, "lcm", "manual")
+    assert evidence["sigmas"] == [1, 0.972973, 0.923077, 0.8, 0.571429, 0.333333, 0]
+    fixed = [item for item in evidence["loras"] if item["role"] == "workflow"]
+    assert len(fixed) == 1 and fixed[0]["strength"] == 1.0 and fixed[0]["strengthClip"] == 0.0
+    assert len(evidence["loras"]) == (2 if candidate else 1)
+    assert inference.effective_input(graph)["requiredLoras"] == [
+        {"name": "mh3/turbo/pika_h3_flex_fl2va_v1_bf16.safetensors", "strengthModel": 1.0, "strengthClip": 0.0}]
+
+
+def test_pika_flex_multi_lora_references_and_wildcards():
+    model = get_inference_model("minimax_h3")
+    template = model.load_template("pika_flex")
+    settings = model.normalize_settings(template, lambda: 123, {"samplingMode": "pika_flex"})
+    prompt = "A {red|green} __subject__ moves."
+    graph = model.build_workflow(template, prompt, settings,
+        [{"name": "subject.safetensors", "strength": 0.8}, {"name": "style.safetensors", "strength": 0.4}],
+        {"first_frame": "first.png", "last_frame": "last.png"}, "test", lambda *_: [], lambda name, *_: name)
+    _assert_pika_flex_graph(graph)
+    assert graph["146"]["inputs"]["wildcard_text"] == prompt
+    assert graph["138"]["inputs"]["lora_1"]["lora"] == "subject.safetensors"
+    assert graph["138"]["inputs"]["lora_2"]["lora"] == "style.safetensors"
+    assert graph["131"]["inputs"]["first_frame"] == ["190", 0]
+    assert graph["131"]["inputs"]["last_frame"] == ["191", 0]
+    assert graph["190"]["inputs"]["image"] == "first.png"
+    assert graph["191"]["inputs"]["image"] == "last.png"
+    assert graph["141"]["inputs"]["filename_prefix"] == "test"
+    assert len(submitted_sampling(graph, "pika_flex", fixed_slots=fixed_lora_slots(template))["loras"]) == 3
+    # A disconnected model-only adapter must fail before submission.
+    graph["126"]["inputs"]["model"] = ["138", 0]
+    with pytest.raises(ValueError, match="LoRA loader is not connected"):
+        submitted_sampling(graph, "pika_flex", fixed_slots=fixed_lora_slots(template))

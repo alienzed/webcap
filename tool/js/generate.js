@@ -1639,6 +1639,7 @@ function sweepLoras(model, folder) {
     if (mode === 'quality' || mode === 'no_turbo') return 'Quality';
     if (mode === 'lightx2v') return legacy ? 'LightX2V v1.2' : 'LightX2V';
     if (mode === 'classic') return 'Classic';
+    if (mode === 'pika_flex') return 'Pika Flex';
     if (mode === 'pika') return 'Pika';
     if (mode === 'current') return 'Legacy Turbo';
     if (mode === 'turbo' && legacy && Number(steps) === 4) return 'PDMD';

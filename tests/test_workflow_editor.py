@@ -21,10 +21,11 @@ def fields(details):
 
 def test_catalog_includes_only_shared_registered_workflows(local):
     catalog = workflow_defaults.catalog()
-    assert len(catalog) == 5
-    assert len({e["id"] for e in catalog}) == 5
+    assert len(catalog) == 6
+    assert len({e["id"] for e in catalog}) == 6
     assert not any("single_api" in e["id"] for e in catalog)
     assert sum("Pika HD" in e["label"] for e in catalog) == 1
+    assert sum("Pika Flex" in e["label"] for e in catalog) == 1
     for entry in catalog:
         assert "Generate / Studio, Test Generations" in entry["label"]
         data = workflow_defaults.details(entry["id"])
@@ -265,3 +266,22 @@ def test_former_test_override_remains_intact_and_visible(local):
     workflow_defaults.reset(workflow_id)
     assert old_path.read_text() == "former Test override"
     assert model.load_template("classic") == factory
+
+
+def test_flex_override_is_independent_of_pika_hd(local):
+    model = get_inference_model("minimax_h3")
+    test = get_test_model("minimax_h3")
+    hd = model.load_template("pika")
+    original = model.load_template("pika_flex")
+    workflow_id = model.template_path("pika_flex").name
+    data = workflow_defaults.details(workflow_id)
+    assert "previousTestOverride" not in data
+    assert fields(data)["164.strength_model"] == 1
+    assert fields(data)["124.sigmas"] == original["124"]["inputs"]["sigmas"]
+    updated = workflow_defaults.save(workflow_id, data["revision"], {"164.strength_model": 0.8})
+    assert updated["override"]
+    assert model.load_template("pika_flex") == test.load_template("pika_flex")
+    assert model.load_template("pika_flex")["164"]["inputs"]["strength_model"] == 0.8
+    assert model.load_template("pika") == test.load_template("pika") == hd
+    assert not workflow_defaults.reset(workflow_id)["override"]
+    assert model.load_template("pika_flex") == original

@@ -18,7 +18,7 @@ def local_workflows(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("get_model", [get_inference_model, get_test_model])
-@pytest.mark.parametrize("mode", ["classic", "turbo", "lightx2v", "quality", "pika"])
+@pytest.mark.parametrize("mode", ["classic", "turbo", "lightx2v", "quality", "pika", "pika_flex"])
 def test_shipped_h3_workflow_is_unchanged_without_local_copy(get_model, mode, local_workflows):
     model = get_model("minimax_h3")
     assert model.load_template(mode) == json.loads(model.template_path(mode).read_text(encoding="utf-8"))
@@ -274,3 +274,48 @@ def test_invalid_configured_fixed_asset_is_not_replaced(get_model, local_workflo
         return records[node, field]
     with pytest.raises(RuntimeError, match="ambiguous.*acceleration.safetensors"):
         model.resolve_assets(template, names, inference_runtime.resolve_name)
+
+
+def test_pika_flex_test_session_freezes_and_executes_shared_recipe(tmp_path, local_workflows, mocked_runtime, monkeypatch):
+    model = get_test_model("minimax_h3")
+    mode = "pika_flex"
+    candidate = tmp_path / "candidate.safetensors"
+    candidate.write_bytes(b"candidate")
+    monkeypatch.setattr(epoch_test_bench, "_selected_lora_files_for_set", lambda *_, **__: [candidate])
+    monkeypatch.setattr(epoch_test_bench, "_staged_loras_for_set", lambda *_: [candidate])
+    monkeypatch.setattr(epoch_test_bench, "_resolve_staged_test_lora", lambda *_: candidate.name)
+    monkeypatch.setattr(epoch_test_bench, "resolve_test_wildcards", lambda *_: ("A red ball.", []))
+    request, _, _ = epoch_test_bench._new_inference_request(
+        tmp_path, "A {red|blue} ball.", settings={"samplingMode": mode, "seed": 13})
+    assert request["workflowBindingsVersion"] == 2
+    assert request["workflowFile"] == model.template_path(mode).name
+    assert request["workflow"] == get_inference_model("minimax_h3").load_template(mode)
+    # The frozen request stays authoritative even after the local file changes.
+    (local_workflows / request["workflowFile"]).write_text("invalid future edit")
+    session = tmp_path / "session"
+    session.mkdir()
+    monkeypatch.setattr(epoch_test_bench, "_session_directory", lambda *_: session)
+    monkeypatch.setattr(epoch_test_bench, "_session_result_folder", lambda *_: "session")
+    monkeypatch.setattr(epoch_test_bench, "execution_update_job", lambda *_, **__: None)
+    monkeypatch.setattr(epoch_test_bench, "_candidate_output_prefix", lambda *_: "test/render")
+    monkeypatch.setattr(epoch_test_bench, "_move_saved_output", lambda ref, destination, **_: destination.write_bytes(b"video"))
+    monkeypatch.setattr(epoch_test_bench, "_queue_test_auto_vl", lambda *_: None)
+    monkeypatch.setattr(epoch_test_bench, "_staged_lora_provenance", lambda *_: {})
+    context = {"sessionId": "session", "candidateKind": "lora", "candidateFile": candidate.name, "candidateStrength": 0.9}
+    epoch_test_bench.execute_inference("job", request, context)
+    result = epoch_test_bench._read_status(session)["results"][0]
+    assert len(mocked_runtime) == 1
+    graph = mocked_runtime[0]
+    assert result["effectiveWorkflow"] == graph
+    assert graph["138"]["inputs"]["lora_1"]["lora"] == candidate.name
+    assert graph["164"]["inputs"]["model"] == ["138", 0]
+    assert graph["126"]["inputs"]["model"] == ["164", 0]
+    assert graph["146"]["inputs"]["populated_text"] == "A red ball."
+    assert result["submittedSampling"]["mode"] == mode
+    assert result["submittedSampling"]["steps"] == 6
+    assert result["submittedSampling"]["scheduler"] == "manual"
+    assert result["submittedSampling"]["sampler"] == "lcm"
+    assert result["submittedSampling"]["turboStrength"] == 1.0
+    assert {item["name"]: item["role"] for item in result["submittedSampling"]["loras"]} == {
+        candidate.name: "content", "pika_h3_flex_fl2va_v1_bf16.safetensors": "workflow"
+    }

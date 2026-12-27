@@ -58,7 +58,7 @@ def _catalog():
                     continue
                 path = model.template_path(mode)
                 entry = entries.setdefault(path.name, {
-                    "id": path.name, "label": model.profile["label"] + (f" — {'Pika HD' if mode == 'pika' else 'LightX2V' if mode == 'lightx2v' else mode.title()}" if mode else ""),
+                    "id": path.name, "label": model.profile["label"] + (f" — {'Pika HD' if mode == 'pika' else 'Pika Flex' if mode == 'pika_flex' else 'LightX2V' if mode == 'lightx2v' else mode.title()}" if mode else ""),
                     "models": [], "surfaces": [],
                 })
                 entry["models"].append((model, mode))
@@ -172,9 +172,9 @@ def details(workflow_id):
     result = {"id": workflow_id, "path": str(path), "override": path.exists()}
     model, mode = entry["models"][0]
     if model.PROFILE_ID == "minimax_h3":
-        old_name = test_models.get_test_model(model.PROFILE_ID).LEGACY_WORKFLOW_FILES[mode]
-        old_path = path.with_name(old_name)
-        if old_path.exists():
+        old_name = test_models.get_test_model(model.PROFILE_ID).LEGACY_WORKFLOW_FILES.get(mode)
+        old_path = path.with_name(old_name) if old_name else None
+        if old_path is not None and old_path.exists():
             # A separate Test override may not be equivalent to production.
             # Keep it for manual review instead of guessing or overwriting.
             result["previousTestOverride"] = str(old_path)

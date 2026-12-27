@@ -71,6 +71,7 @@ canvas format or convert back to it.
 | lightx2v | minimax_h3_inference_lightx2v_api.json |
 | quality | minimax_h3_inference_no_turbo_api.json |
 | pika (Pika HD) | minimax_h3_inference_pika_api.json |
+| pika_flex (Pika Flex) | minimax_h3_inference_pika_flex_api.json |
 | Krea2 | krea2_test_api.json |
 
 H3 now shares one recipe and task binding path per mode. The canonical files
@@ -94,6 +95,14 @@ Pika HD keeps Classic's pruned FL2VA INT8 ConvRot, 32B INT8 ConvRot text encoder
 FP16 video VAE, FP32 audio VAE, Sage auto and Euler at eight steps with full
 denoise. Its recipe differences are the full eight-step FL2VA Pika HD adapter,
 the simple scheduler and native H3 sigma shifts (video 6, audio 3).
+
+Pika Flex restores the corrected original graph from PR #1189, separately from
+Pika HD. It uses pruned FL2VA INT8 ConvRot, the INT8 ConvRot text encoder and
+video VAE, FP32 audio VAE, no attention or sigma-shift patch, and the original
+model-only BF16 Flex FL2VA adapter at 1.0 **after** the content LoRA loader.
+LCM uses six steps with manual sigmas `1.0, 0.972973, 0.923077, 0.8, 0.571429,
+0.333333, 0.0`. Existing `pika` selections still choose Pika HD; the new mode
+uses `pika_flex` and has its own independent override.
 
 New selections do not offer PDMD; existing saved jobs and scenes retain their
 recipe until a new mode is chosen.

@@ -5,7 +5,7 @@ from ..h3_sampling import normalize_mode as normalize_sampling_mode, sampling_st
 from .common import normalize_name, validate_seed
 
 
-WORKFLOW_FILES = {"turbo": "minimax_h3_inference_single_api.json", "lightx2v": "minimax_h3_inference_lightx2v_api.json", "classic": "minimax_h3_inference_classic_api.json", "quality": "minimax_h3_inference_no_turbo_api.json", "pika": "minimax_h3_inference_pika_api.json"}
+WORKFLOW_FILES = {"turbo": "minimax_h3_inference_single_api.json", "lightx2v": "minimax_h3_inference_lightx2v_api.json", "classic": "minimax_h3_inference_classic_api.json", "quality": "minimax_h3_inference_no_turbo_api.json", "pika": "minimax_h3_inference_pika_api.json", "pika_flex": "minimax_h3_inference_pika_flex_api.json"}
 
 # These are the existing task input boundaries, not rendering policy.
 WORKFLOW_BINDINGS = (

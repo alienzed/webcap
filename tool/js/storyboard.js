@@ -3939,7 +3939,7 @@
     var sampling = take.submittedSampling;
     if (sampling && sampling.mode) {
       facts.splice(2, 0, 'Sampling: ' + (
-        (sampling.mode === 'quality' ? 'Quality' : sampling.mode === 'classic' ? 'Classic' : sampling.mode === 'lightx2v' ? 'LightX2V' : sampling.mode === 'pika' ? 'Pika' : 'Turbo') +
+        (sampling.mode === 'quality' ? 'Quality' : sampling.mode === 'classic' ? 'Classic' : sampling.mode === 'lightx2v' ? 'LightX2V' : sampling.mode === 'pika_flex' ? 'Pika Flex' : sampling.mode === 'pika' ? 'Pika' : 'Turbo') +
           ' · ' + sampling.steps + ' steps' + (sampling.turboStrength != null ? ' · Workflow LoRA ' + sampling.turboStrength : '')
       ));
     } else if (take.samplingMode) {
@@ -4188,7 +4188,7 @@
         ? 'The selected workflow defines its model, LoRAs and sampling.'
         : (storyState.generationCapabilities.error || 'ComfyUI LoRAs unavailable.');
       var loraStatusText = storyState.generationCapabilities.available
-        ? (sceneMode === 'quality' ? 'Quality' : (sceneMode === 'classic' ? 'Classic' : sceneMode === 'lightx2v' ? 'LightX2V' : sceneMode === 'pika' ? 'Pika HD' : 'PDMD (retired)'))
+        ? (sceneMode === 'quality' ? 'Quality' : (sceneMode === 'classic' ? 'Classic' : sceneMode === 'lightx2v' ? 'LightX2V' : sceneMode === 'pika' ? 'Pika HD' : sceneMode === 'pika_flex' ? 'Pika Flex' : 'PDMD (retired)'))
         : (storyState.generationCapabilities.error || 'ComfyUI LoRAs unavailable.');
       var referencesHtml = sceneReferences.map(function (reference) {
         if (!reference || !reference.role) return '';
@@ -4276,6 +4276,7 @@
                 '<label class="storyboard-field" title="H3 sampling workflow used for this Scene."><span>Sampling mode</span><select data-scene-field="samplingMode">' +
                   '<option value="classic"' + (sceneMode === 'classic' ? ' selected' : '') + '>Classic</option>' +
                   '<option value="pika"' + (sceneMode === 'pika' ? ' selected' : '') + '>Pika HD</option>' +
+                  '<option value="pika_flex"' + (sceneMode === 'pika_flex' ? ' selected' : '') + '>Pika Flex</option>' +
                   (sceneMode === 'turbo' ? '<option value="turbo" selected disabled>PDMD (retired)</option>' : '') +
                   '<option value="lightx2v"' + (sceneMode === 'lightx2v' ? ' selected' : '') + '>LightX2V</option>' +
                   '<option value="quality"' + (sceneMode === 'quality' ? ' selected' : '') + '>Quality</option>' +

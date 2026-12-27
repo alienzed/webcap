@@ -1,7 +1,7 @@
 import copy
 
 from ..h3_sampling import normalize_mode as normalize_sampling_mode, sampling_steps, lora_slots
-from ..workflow_templates import definition_of, node_id, inputs as bound_inputs
+from ..workflow_templates import definition_of, node_id, optional_node, inputs as bound_inputs
 
 from .common import normalize_name, validate_seed, resolve_graph_assets, workflow_lora_names
 
@@ -164,8 +164,8 @@ def effective_input(workflow, *, fixed_slots=None):
     assets = {}
     for role, key in (("diffusion", "unet_name"), ("textEncoder", "clip_name"),
                       ("videoVae", "vae_name"), ("audioVae", "vae_name")):
-        value = bound_inputs(workflow, role).get(key)
-        if value:
+        value = optional_node(workflow, role).get("inputs", {}).get(key)
+        if isinstance(value, str) and value:
             assets[role] = str(value)
 
     effective = {
@@ -180,8 +180,8 @@ def effective_input(workflow, *, fixed_slots=None):
         "assets": assets,
         "loras": loras,
     }
-    if node_id(workflow, "scheduler") in workflow:
-        effective["samplingSteps"] = sampling_steps(workflow)
+    if (steps := sampling_steps(workflow)) is not None:
+        effective["samplingSteps"] = steps
     return effective
 
 

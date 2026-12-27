@@ -1,3 +1,7 @@
+import logging
+
+_logger = logging.getLogger(__name__)
+
 SEED_MAX = (2 ** 32) - 1
 
 
@@ -29,10 +33,18 @@ def resolve_graph_assets(template, available_names, resolve_name, *, candidate_n
     }
     cache = {}
     def resolve(inputs, field, cls, name, label):
+        literal = inputs.get(field)
+        if not isinstance(literal, str) or not literal:
+            return
         key = (cls, name)
-        if key not in cache:
-            cache[key] = available_names(cls, name, label)
-        inputs[field] = resolve_name(inputs[field], cache[key], label)
+        try:
+            if key not in cache:
+                cache[key] = available_names(cls, name, label)
+            inputs[field] = resolve_name(literal, cache[key], label)
+        except RuntimeError as exc:
+            # The graph may contain inactive branches. No substitute is
+            # chosen; ComfyUI validates the exact literal if it needs it.
+            _logger.warning("Preserving workflow asset %r for ComfyUI validation: %s", literal, exc)
 
     for key, node in graph.items():
         if key == candidate_node:
@@ -42,10 +54,7 @@ def resolve_graph_assets(template, available_names, resolve_name, *, candidate_n
             field, label = specs[cls]
             # Standard and model-only LoRAs share the same filename library.
             source_cls = "LoraLoader" if cls == "LoraLoaderModelOnly" else cls
-            try:
-                resolve(inputs, field, source_cls, field, label)
-            except (KeyError, TypeError) as exc:
-                raise ValueError(f"Workflow loader #{key} ({cls}) has no usable {field}.") from exc
+            resolve(inputs, field, source_cls, field, label)
         elif cls == "Power Lora Loader (rgthree)":
             for field, slot in inputs.items():
                 if field.startswith("lora_") and isinstance(slot, dict) and slot.get("on") is True and slot.get("lora"):

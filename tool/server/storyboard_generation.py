@@ -21,7 +21,7 @@ from .execution_queue import (
 )
 from .inference_models import get_inference_model
 from .h3_sampling import fixed_lora_slots, is_acceleration_lora, submitted_sampling
-from .workflow_templates import frozen_workflow, workflow_snapshot, attach_frozen, mode_options, fingerprint
+from .workflow_templates import output_finder, frozen_workflow, workflow_snapshot, attach_frozen, mode_options, fingerprint
 from .storyboard_store import (
     add_take_upload,
     load_story,
@@ -55,11 +55,6 @@ def generation_capabilities():
     try:
         template = model.load_template()
         available = model.available_lora_names(inference_runtime.available_names)
-        resolved = model.resolve_assets(
-            template,
-            inference_runtime.available_names,
-            inference_runtime.resolve_name,
-        )
     except (ConnectionError, TimeoutError):
         return {
             "available": False,
@@ -69,7 +64,7 @@ def generation_capabilities():
             "modes": mode_options("minimax_h3"),
         }
 
-    base_loras = model.base_loras(resolved)
+    base_loras = model.base_loras(template)
     base_keys = {str(name).replace("\\", "/").casefold() for name in base_loras}
     selectable = [
         name
@@ -241,7 +236,7 @@ def execute_inference(job_id, request, context):
         output_ref = inference_runtime.wait_for_output(
             provider_job_id,
             job_id,
-            model.find_output_ref,
+            output_finder(model, workflow),
         )
         media = inference_runtime.download_output(output_ref)
         elapsed_ms = int((time.monotonic() - started) * 1000)

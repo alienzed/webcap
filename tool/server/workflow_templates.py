@@ -19,8 +19,6 @@ _ALIASES = {"current": "turbo", "single": "turbo", "no_turbo": "quality"}
 _COMMON = {
     "prompt": (("ImpactWildcardProcessor",), ("wildcard_text", "populated_text", "mode", "seed")),
     "contentLoras": (("Power Lora Loader (rgthree)",), ("model", "clip")),
-    "diffusion": (("UNETLoader",), ("unet_name",)),
-    "textEncoder": (("CLIPLoader",), ("clip_name",)),
 }
 _ROLE_SPECS = {
     "minimax_h3": {
@@ -30,12 +28,6 @@ _ROLE_SPECS = {
         "seed": (("RandomNoise",), ("noise_seed",)),
         "conditioning": (("MiniMaxH3ImageToVideo",), ("prompt", "clip")),
         "output": (("VHS_VideoCombine",), ("filename_prefix",)),
-        "videoVae": (("VAELoader",), ("vae_name",)),
-        "audioVae": (("VAELoader",), ("vae_name",)),
-        "sampler": (("KSamplerSelect",), ("sampler_name",)),
-        "scheduler": (("BasicScheduler", "ManualSigmas"), ()),
-        "sample": (("SamplerCustomAdvanced",), ("noise", "guider", "sampler", "sigmas")),
-        "guider": (("BasicGuider",), ("model",)),
     },
     "krea2_raw": {
         **_COMMON,
@@ -43,7 +35,6 @@ _ROLE_SPECS = {
         "dimensions": (("SDXL Empty Latent Image (rgthree)",), ("dimensions",)),
         "candidate": (("LoraLoader",), ("lora_name", "strength_model", "strength_clip", "model", "clip")),
         "output": (("SaveImage",), ("filename_prefix",)),
-        "vae": (("VAELoader",), ("vae_name",)),
     },
 }
 
@@ -55,7 +46,7 @@ def read_json(path):
         raise ValueError(f"Could not read workflow file {path}: {exc}") from exc
 
 
-def validate_definition(definition):
+def validate_identity(definition):
     if not isinstance(definition, dict):
         raise ValueError("Workflow bindings must be a JSON object.")
     mode = definition.get("id")
@@ -65,6 +56,12 @@ def validate_definition(definition):
         raise ValueError("Workflow bindings require a valid id and nonempty label.")
     if not isinstance(profile, str) or profile not in _ROLE_SPECS:
         raise ValueError("Unsupported workflow model family: " + str(profile))
+    return definition
+
+
+def validate_definition(definition):
+    validate_identity(definition)
+    profile = definition["modelId"]
     nodes = definition.get("nodes")
     if not isinstance(nodes, dict):
         raise ValueError("Workflow bindings require a nodes object.")
@@ -73,7 +70,8 @@ def validate_definition(definition):
             raise ValueError("Missing WebCap binding: " + role)
     if any(not isinstance(value, str) or not value for value in nodes.values()):
         raise ValueError("Task binding node IDs must be nonempty strings.")
-    if len(set(nodes.values())) != len(nodes):
+    task_nodes = [nodes[role] for role in _ROLE_SPECS[profile]]
+    if len(set(task_nodes)) != len(task_nodes):
         raise ValueError("Task binding node IDs must be distinct.")
     refs = definition.get("referenceIds", {})
     if not isinstance(refs, dict) or any(not isinstance(v, str) or not v for v in refs.values()):
@@ -122,14 +120,32 @@ def require_bindings(workflow, definition):
         actual = inputs.get(control["input"])
         if not any(type(actual) is type(opt["value"]) and actual == opt["value"] for opt in control["options"]):
             raise ValueError(f"Invalid workflow control {control['label']} at #{control['node']}.{control['input']}")
-        if workflow[control["node"]]["class_type"] == "ImpactSwitch" and control["input"] == "select":
-            if inputs.get("sel_mode") is not False:
-                raise ValueError("ImpactSwitch controls must select on execution.")
-            for option in control["options"]:
-                branch = inputs.get("input" + str(option["value"]))
-                if type(option["value"]) is not int or not isinstance(branch, list) or len(branch) != 2 or not isinstance(branch[0], str) or branch[0] not in workflow:
-                    raise ValueError("ImpactSwitch control option must select a connected input.")
+    if profile == "minimax_h3":
+        require_h3_task_connections(workflow, definition)
     return workflow
+
+
+def upstream_nodes(workflow, *roots):
+    """Structural dependency evidence, not provider execution tracing."""
+    visited = set()
+    pending = list(roots)
+    while pending:
+        key = pending.pop()
+        if not isinstance(key, str) or key in visited or key not in workflow:
+            continue
+        visited.add(key)
+        for value in workflow[key]["inputs"].values():
+            if isinstance(value, list) and len(value) == 2 and isinstance(value[0], str) and type(value[1]) is int:
+                pending.append(value[0])
+    return visited
+
+
+def require_h3_task_connections(workflow, definition):
+    nodes = definition["nodes"]
+    upstream = upstream_nodes(workflow, nodes["output"])
+    for role in ("prompt", "seed", "resolution", "duration", "conditioning", "contentLoras"):
+        if nodes[role] not in upstream:
+            raise ValueError(f"H3 task binding {role} is disconnected from the declared output.")
 
 
 class BoundWorkflow(dict):
@@ -188,7 +204,7 @@ def catalog_entries():
             if not bp.is_file() and not gp.is_file():
                 continue
             try:
-                d = validate_definition(read_json(bp))
+                d = validate_identity(read_json(bp))
                 if d["id"] != directory.name or d["id"] in ids or d["id"] in _ALIASES:
                     raise ValueError("Custom mode ID must match its folder and be unique.")
                 if d.get("default") or d.get("retired"):
@@ -266,6 +282,24 @@ def node_id(workflow, role, profile_id="minimax_h3"):
 
 def inputs(workflow, role, profile_id="minimax_h3"):
     return workflow[node_id(workflow, role, profile_id)]["inputs"]
+
+
+def optional_node(workflow, role, profile_id="minimax_h3"):
+    """Metadata bindings may be absent or point at a different node type."""
+    return workflow.get(definition_of(workflow, profile_id)["nodes"].get(role), {})
+
+
+def output_finder(model, workflow):
+    """Read only the workflow's declared output from ComfyUI history."""
+    output_id = node_id(workflow, "output", model.PROFILE_ID)
+
+    def find(outputs):
+        result = model.find_output_ref(outputs.get(output_id, {}))
+        if not result:
+            raise RuntimeError(f"ComfyUI completed inference without a supported output from bound node #{output_id}.")
+        return result
+
+    return find
 
 
 def workflow_snapshot(workflow):

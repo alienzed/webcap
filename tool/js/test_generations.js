@@ -3496,7 +3496,7 @@
       var samplingMode = String(result && result.samplingMode || status && status.settings && status.settings.samplingMode || 'turbo');
       var label = result && result.workflowLabel || status && status.workflowLabel ||
         workflowModeLabel([], submitted && submitted.mode || samplingMode);
-      metrics.push(submitted && submitted.mode ? label + ' · ' + submitted.steps + ' steps' +
+      metrics.push(submitted && submitted.mode ? label + (submitted.steps != null ? ' · ' + submitted.steps + ' steps' : '') +
         (submitted.turboStrength != null ? ' · Workflow LoRA ' + submitted.turboStrength : '') : label);
     }
     if (strength != null) metrics.push('Strength ' + strength);

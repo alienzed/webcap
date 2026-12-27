@@ -3122,7 +3122,7 @@ def execute_inference(job_id, request, context):
         frozen_template = request.get("workflow")
         if not isinstance(frozen_template, dict):
             raise ValueError("Test inference job has no frozen workflow.")
-        from .workflow_templates import frozen_workflow
+        from .workflow_templates import frozen_workflow, output_finder
         workflow_file = str(request.get("workflowFile") or "")
         if request.get("workflowBindings") is not None:
             frozen_template = frozen_workflow(model, request)
@@ -3191,19 +3191,10 @@ def execute_inference(job_id, request, context):
         )
         if model.PROFILE_ID == "minimax_h3":
             from .h3_sampling import fixed_lora_slots, submitted_sampling
-            # Only sessions queued before the new binding contract may retain
-            # their original, verified legacy CLIP wiring.
-            older_frozen_template = legacy_frozen and not request.get("workflowBindingsVersion")
             sampling = submitted_sampling(
                 workflow, settings["samplingMode"],
                 fixed_slots=fixed_lora_slots(template, candidate_node="148" if legacy_frozen else None),
-                allow_legacy_test_clip=older_frozen_template,
             )
-            if not sampling["conditioningUsesLoraClip"]:
-                _logger.warning(
-                    "H3 Test uses original CLIP wiring from a verified frozen older workflow: %s",
-                    workflow_file,
-                )
         else:
             sampling = None
         provider_job_id = inference_runtime.queue_managed_workflow(str(job_id), workflow)
@@ -3227,7 +3218,7 @@ def execute_inference(job_id, request, context):
         output_ref = inference_runtime.wait_for_output(
             provider_job_id,
             str(job_id),
-            model.find_output_ref,
+            output_finder(model, workflow),
         )
         output_extension = Path(str(output_ref.get("filename") or "")).suffix
         if not output_extension:

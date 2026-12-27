@@ -107,7 +107,17 @@ def mocked_runtime(monkeypatch):
     monkeypatch.setattr(inference_runtime, "available_names", lambda *_: [])
     monkeypatch.setattr(inference_runtime, "resolve_name", lambda name, *_: name)
     monkeypatch.setattr(inference_runtime, "queue_managed_workflow", lambda job, graph: submitted.append(copy.deepcopy(graph)) or "provider-id")
-    monkeypatch.setattr(inference_runtime, "wait_for_output", lambda *_: {"filename": "render.mp4"})
+    def wait(_provider, _job, find):
+        graph = submitted[-1]
+        from tool.server.workflow_templates import node_id
+        profile = "minimax_h3" if any(n["class_type"] == "VHS_VideoCombine" for n in graph.values()) else "krea2_raw"
+        output = node_id(graph, "output", profile)
+        filename = "render.mp4" if profile == "minimax_h3" else "render.png"
+        ref = find({"preview": {"files": [{"filename": "preview" + Path(filename).suffix}]},
+                    output: {"files": [{"filename": filename}]}})
+        assert ref["filename"] == filename
+        return ref
+    monkeypatch.setattr(inference_runtime, "wait_for_output", wait)
     monkeypatch.setattr(inference_runtime, "download_output", lambda *_: b"video")
     monkeypatch.setattr(inference_runtime, "cleanup_saved_output", lambda *_: None)
     monkeypatch.setattr(inference_runtime, "cleanup_uploaded_inputs", lambda *_, **__: None)
@@ -276,8 +286,8 @@ def test_invalid_configured_fixed_asset_is_not_replaced(get_model, local_workflo
             ("LoraLoader", "lora_name"): ["a/acceleration.safetensors", "b/acceleration.safetensors"],
         }
         return records[node, field]
-    with pytest.raises(RuntimeError, match="ambiguous.*acceleration.safetensors"):
-        model.resolve_assets(template, names, inference_runtime.resolve_name)
+    graph = model.resolve_assets(template, names, inference_runtime.resolve_name)
+    assert graph["148"]["inputs"]["lora_name"] == template["148"]["inputs"]["lora_name"]
 
 
 def test_pika_flex_test_session_freezes_and_executes_shared_recipe(tmp_path, local_workflows, mocked_runtime, monkeypatch):

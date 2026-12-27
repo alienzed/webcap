@@ -65,8 +65,23 @@ def _entry(workflow_id):
     return matches[0]
 
 
-def _revision(graph):
-    return workflow_templates.fingerprint(graph, graph.definition)
+def _pair_text(entry):
+    def read(path):
+        try:
+            return path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return ""
+
+    return {
+        "json": read(entry["path"]),
+        "bindings": (read(entry["bindingPath"]) if entry["kind"] != "legacy"
+                     else json.dumps(entry["definition"], ensure_ascii=False, indent=2)),
+    }
+
+
+def _revision(pair):
+    # Include raw text so even a broken file can be repaired with stale-write protection.
+    return workflow_templates.fingerprint(pair)
 
 
 def _fields(entry, graph):
@@ -79,7 +94,7 @@ def _fields(entry, graph):
     def add(node_id, title, path, value, spec, source=None):
         label, kind, choices = spec
         # Links and unknown widget shapes must be edited in the native graph.
-        if isinstance(value, (dict, list)) or value is None:
+        if isinstance(value, (dict, list)):
             return
         fields.append({
             "id": ".".join((node_id, *path)), "node": node_id, "path": path,
@@ -136,26 +151,29 @@ def _fields(entry, graph):
     return fields
 
 
-def _describe(entry, graph):
-    fields = _fields(entry, graph)
-    for field in fields:
-        _validated(field, field["value"])
-    # Keep even 64-bit workflow integers exact: browsers receive JSON as text.
-    return {"json": json.dumps(graph, ensure_ascii=False, indent=2, allow_nan=False),
-            "bindings": json.dumps(graph.definition, ensure_ascii=False, indent=2, allow_nan=False),
-            "fields": fields}
+def _describe(entry, pair):
+    """Inspect a draft without making validation a precondition for editing."""
+    result = {**pair, "fields": []}
+    try:
+        graph = workflow_templates.bind_workflow(json.loads(pair["json"]), json.loads(pair["bindings"]))
+        result["fields"] = _fields(entry, graph)
+        for field in result["fields"]:
+            _validated(field, field["value"])
+    except (ValueError, KeyError, TypeError) as exc:
+        result["error"] = str(exc)
+    return result
 
 
 def details(workflow_id):
     entry = _entry(workflow_id)
     d = entry["definition"]
-    result = {"id": workflow_id, "label": d["label"], "kind": entry["kind"],
-              "path": str(entry["path"]), "bindingPath": str(entry["bindingPath"])}
-    try:
-        graph = workflow_templates.load_entry(entry)
-        return {**result, "revision": _revision(graph), **_describe(entry, graph)}
-    except (ValueError, OSError) as exc:
-        return {**result, "error": str(exc), "fields": []}
+    pair = _pair_text(entry)
+    draft = _describe(entry, pair)
+    if entry.get("error"):
+        draft.setdefault("error", entry["error"])
+    return {"id": workflow_id, "label": d["label"], "kind": entry["kind"],
+            "path": str(entry["path"]), "bindingPath": str(entry["bindingPath"]),
+            "revision": _revision(pair), **draft}
 
 
 def choices(workflow_id, node_type, input_name):
@@ -194,35 +212,38 @@ def _validated(field, value):
     return value
 
 
-def _edited_graph(entry, graph, changes, json_text, bindings_text=None):
-    if json_text is not None or graph is None:
-        if not isinstance(json_text, str):
-            raise ValueError("Workflow JSON must be text.")
-        graph = workflow_templates.validate_workflow(json.loads(json_text))
-    definition = json.loads(bindings_text) if bindings_text is not None else entry["definition"]
-    workflow_templates.validate_definition(definition)
-    original = entry["definition"]
-    if any(definition[k] != original[k] for k in ("id", "modelId")):
-        raise ValueError("A mode's ID and model family cannot change in the editor.")
-    graph = workflow_templates.bind_workflow(graph, definition)
+def _draft_pair(entry, changes, json_text=None, bindings_text=None, *, original=None):
+    pair = dict(original if original is not None else _pair_text(entry))
+    if json_text is not None:
+        pair["json"] = json_text
+    if bindings_text is not None:
+        pair["bindings"] = bindings_text
+    if not all(isinstance(value, str) for value in pair.values()):
+        raise ValueError("Workflow and bindings JSON must be text.")
     if not isinstance(changes, dict):
         raise ValueError("Workflow changes must be an object.")
+    if not changes:
+        return pair
+
+    # Form fields are typed operations on a parsed graph. Raw text never has
+    # to pass binding validation merely to move to another editor tab.
+    graph = workflow_templates.bind_workflow(json.loads(pair["json"]), json.loads(pair["bindings"]))
     allowed = {f["id"]: f for f in _fields(entry, graph)}
     for key, value in changes.items():
         if key not in allowed:
             raise ValueError("Not an editable workflow input: " + key)
         field = allowed[key]
-        value = _validated(field, value)
         target = graph[field["node"]]["inputs"]
         for part in field["path"][:-1]:
             target = target[part]
         target[field["path"][-1]] = value
-    return graph
+    pair["json"] = json.dumps(graph, ensure_ascii=False, indent=2, allow_nan=False)
+    return pair
 
 
 def preview(workflow_id, changes, json_text, bindings=None):
     entry = _entry(workflow_id)
-    return _describe(entry, _edited_graph(entry, None, changes, json_text, bindings))
+    return _describe(entry, _draft_pair(entry, changes, json_text, bindings))
 
 
 def _new_id(label):
@@ -237,8 +258,8 @@ def _new_id(label):
     return mode_id
 
 
-def _write_pair(directory, graph, *, new):
-    """Validate before touching disk. Publish new pairs as a directory; edit
+def _write_pair(directory, graph, definition, *, new):
+    """Parse and identify before touching disk. Publish new pairs as a directory; edit
     existing pairs under the same lock used by readers, retaining old bytes
     for rollback on a failed second replacement."""
     root = directory.parent
@@ -246,14 +267,14 @@ def _write_pair(directory, graph, *, new):
     staged = Path(tempfile.mkdtemp(prefix=".workflow-", dir=root))
     names = ("workflow.json", "bindings.json")
     try:
-        for name, value in zip(names, (graph, graph.definition)):
+        for name, value in zip(names, (graph, definition)):
             (staged / name).write_text(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
         if new:
             if directory.exists():
                 raise ValueError("A workflow with that ID already exists.")
             os.replace(staged, directory)
             return
-        before = {name: (directory / name).read_bytes() for name in names}
+        before = {name: (directory / name).read_bytes() if (directory / name).exists() else None for name in names}
         written = []
         try:
             for name in names:
@@ -261,8 +282,11 @@ def _write_pair(directory, graph, *, new):
                 written.append(name)
         except OSError:
             for name in written:
-                (staged / name).write_bytes(before[name])
-                os.replace(staged / name, directory / name)
+                if before[name] is None:
+                    (directory / name).unlink()
+                else:
+                    (staged / name).write_bytes(before[name])
+                    os.replace(staged / name, directory / name)
             raise
     finally:
         if staged.exists():
@@ -272,28 +296,38 @@ def _write_pair(directory, graph, *, new):
 def save(workflow_id, revision, changes, json_text=None, bindings=None, name=None, *, duplicate=False):
     with _lock:
         entry = _entry(workflow_id)
-        graph = workflow_templates.load_entry(entry)
-        if revision != _revision(graph):
+        original = _pair_text(entry)
+        if revision != _revision(original):
             raise ValueError("Workflow changed since it was opened. Reload before saving.")
-        graph = _edited_graph(entry, graph, changes, json_text, bindings)
+        pair = _draft_pair(entry, changes, json_text, bindings, original=original)
+        # Persist structurally broken JSON as a repairable custom mode, never
+        # as a runnable mode. Syntax and destination identity must be valid.
+        graph = json.loads(pair["json"])
+        definition = json.loads(pair["bindings"])
+        workflow_templates.validate_identity(definition)
+        if not isinstance(graph, dict):
+            raise ValueError("Workflow JSON must be an object.")
+        original_definition = entry["definition"]
+        if definition["id"] != (entry["path"].parent.name if entry["kind"] == "custom" else original_definition["id"]):
+            raise ValueError("A mode's ID cannot change in the editor.")
+        if original_definition.get("modelId") and definition["modelId"] != original_definition["modelId"]:
+            raise ValueError("A mode's model family cannot change in the editor.")
         create = entry["kind"] != "custom" or duplicate
         if create:
             label = str(name or "").strip()
             if not label:
                 raise ValueError("Enter a name for the new custom mode.")
             mode_id = _new_id(label)
-            d = {**graph.definition, "id": mode_id, "label": label}
+            definition = {**definition, "id": mode_id, "label": label}
             for key in ("default", "retired", "order"):
-                d.pop(key, None)
-            graph = workflow_templates.bind_workflow(graph, d)
+                definition.pop(key, None)
             directory = workflow_templates.inference_workflows_root() / mode_id
         else:
             mode_id = workflow_id
-            if graph.definition.get("default") or graph.definition.get("retired"):
+            if definition.get("default") or definition.get("retired"):
                 raise ValueError("Custom modes cannot be factory defaults or retired.")
             directory = entry["path"].parent
-        _describe(entry, graph)
-        _write_pair(directory, graph, new=create)
+        _write_pair(directory, graph, definition, new=create)
         return details(mode_id)
 
 

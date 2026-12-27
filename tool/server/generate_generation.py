@@ -10,7 +10,7 @@ from . import inference_runtime
 from .generate_store import persist_result, resolve_reference_path
 from .inference_models import get_inference_model, public_models
 from .h3_sampling import fixed_lora_slots, is_acceleration_lora, submitted_sampling
-from .workflow_templates import frozen_workflow, workflow_snapshot, mode_options
+from .workflow_templates import output_finder, frozen_workflow, workflow_snapshot, mode_options
 
 _logger = logging.getLogger(__name__)
 
@@ -26,8 +26,9 @@ def _portable_name(value):
 def _public_model(model):
     template = model.load_template()
     available_loras = model.available_lora_names(inference_runtime.available_names)
-    resolved = model.resolve_assets(template, inference_runtime.available_names, inference_runtime.resolve_name)
-    base_loras = model.base_loras(resolved)
+    # Discovery needs only the LoRA inventory and task defaults. Resolve the
+    # selected recipe's assets when it is actually submitted.
+    base_loras = model.base_loras(template)
     base_keys = {_portable_name(value).casefold() for value in base_loras}
     selectable = [
         value for value in available_loras
@@ -239,7 +240,7 @@ def execute(job_id, request):
         request["effectiveWorkflow"] = workflow
         request["workflowSha256"] = hashlib.sha256(json.dumps(workflow, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
         provider_job_id = inference_runtime.queue_managed_workflow(job_id, workflow)
-        output_ref = inference_runtime.wait_for_output(provider_job_id, job_id, model.find_output_ref)
+        output_ref = inference_runtime.wait_for_output(provider_job_id, job_id, output_finder(model, workflow))
         media = inference_runtime.download_output(output_ref)
         elapsed_ms = int((time.monotonic() - started) * 1000)
         return persist_result(

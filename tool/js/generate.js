@@ -1430,7 +1430,7 @@ function sweepLoras(model, folder) {
     if (result && result.modelId === 'minimax_h3') {
       var submitted = result.submittedSampling;
       if (submitted && submitted.mode) {
-        summary.push(takeSamplingMode(result) + ' · ' + submitted.steps + ' steps' +
+        summary.push(takeSamplingMode(result) + (submitted.steps != null ? ' · ' + submitted.steps + ' steps' : '') +
           (submitted.turboStrength != null ? ' · Workflow LoRA ' + submitted.turboStrength : ''));
       } else {
         summary.push(takeSamplingMode(result) || 'Legacy');
@@ -1738,7 +1738,7 @@ function sweepLoras(model, folder) {
         }).join('\n');
       }
       if (loras.some(function (item) { return item.role; })) {
-        detail('Workflow LoRAs', loraText(loras.filter(function (item) { return item.role === 'workflow'; })));
+        detail(submitted.scope === 'submittedGraph' ? 'Configured workflow LoRAs' : 'Workflow LoRAs', loraText(loras.filter(function (item) { return item.role === 'workflow'; })));
         detail('Content LoRAs', loraText(loras.filter(function (item) { return item.role === 'content'; })));
       } else {
         detail('LoRAs', loraText(loras));

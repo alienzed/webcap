@@ -55,7 +55,7 @@ function fixture() {
         else {
           let graph;
           try { graph = JSON.parse(data.json); }
-          catch { return response(callback,{error:'Malformed JSON'},400); }
+          catch { return data.action === 'preview' ? response(callback,{json:data.json, bindings:data.bindings, error:'Malformed JSON', fields:[]}) : response(callback,{error:'Malformed JSON'},400); }
           graph.model = data.changes[field.id] ?? graph.model;
           const draft = {json:JSON.stringify(graph),bindings:data.bindings,fields:[{...field,value:graph.model}]};
           if (data.action === 'preview') return response(callback,draft);
@@ -118,12 +118,15 @@ test('workflow editor protects unsaved changes and can delete a broken custom mo
   assert.equal(f.context.workflowDefaultsClose(),false);
   f.setConfirm(true);
   assert.equal(f.context.workflowDefaultsClose(),true);
-  f.setCurrent({id:'classic', path:'/state/classic.json', kind:'custom', error:'Malformed JSON', fields:[]});
+  f.setCurrent({id:'classic', path:'/state/classic.json', kind:'custom', revision:'broken', json:'{', bindings:f.bindings, error:'Malformed JSON', fields:[]});
   f.context.workflowDefaultsOpen();
   assert.ok(f.save.disabled);
   assert.equal(f.reset.disabled,false);
-  assert.deepEqual(f.reports,['Malformed JSON']);
+  assert.deepEqual(f.reports,[]);
+  assert.equal(f.editor.value,'{');
+  assert.equal(f.editor.disabled,false);
   f.reset.onclick();
+  f.formTab.onclick();
   assert.equal(f.input().value,'stock.safetensors');
 });
 
@@ -156,15 +159,25 @@ test('malformed JSON stays editable, and unsaved raw changes require discard con
   f.jsonTab.onclick();
   f.editor.value = '{';
   f.editor.oninput();
-  f.formTab.onclick();
+  f.context.document.getElementById('workflow-defaults-bindings-tab').onclick();
+  assert.equal(f.editor.value,f.bindings);
+  f.editor.value = JSON.stringify({id:'classic', controls:[]});
+  f.editor.oninput();
+  f.jsonTab.onclick();
   assert.equal(f.editor.value,'{');
   assert.equal(f.editor.hidden,false);
-  assert.deepEqual(f.reports,['Malformed JSON']);
+  assert.deepEqual(f.reports,[]);
   f.save.onclick();
   assert.equal(f.editor.value,'{');
   assert.equal(f.save.disabled,false);
   f.setConfirm(false);
   assert.equal(f.context.workflowDefaultsClose(),false);
+  f.editor.value = f.json;
+  f.editor.oninput();
+  f.formTab.onclick();
+  assert.equal(f.input().value,'stock.safetensors');
+  f.save.onclick();
+  assert.match(f.source.textContent,/^Custom mode/);
 });
 
 test('metadata failure leaves manual input usable', () => {

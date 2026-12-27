@@ -136,3 +136,58 @@ def test_krea_modes_keep_candidate_separate_and_freeze_identity(root):
     assert output[b["candidate"]]["inputs"]["lora_name"] == "candidate.safetensors"
     assert output[b["prompt"]]["inputs"]["wildcard_text"] == "A cat."
     assert output[b["output"]]["inputs"]["filename_prefix"] == "render"
+
+
+@pytest.mark.parametrize("family,extension", [("minimax_h3", ".mp4"), ("krea2_raw", ".png")])
+def test_output_binding_never_selects_another_preview(root, family, extension):
+    model = get_inference_model(family)
+    factory = model.load_template()
+    graph, bindings = renumber(factory, factory.definition)
+    write_mode(root, graph, bindings, "output-custom")
+    selected = model.load_template("output-custom")
+    finder = workflow_templates.output_finder(model, selected)
+    output_id = bindings["nodes"]["output"]
+    history = {"preview": {"files": [{"filename": "preview" + extension}]},
+               output_id: {"files": [{"filename": "final" + extension}]}}
+    assert finder(history)["filename"] == "final" + extension
+    del history[output_id]
+    with pytest.raises(RuntimeError, match=f"bound node #{output_id}"):
+        finder(history)
+
+
+def test_custom_discovery_does_not_validate_factory_assets(root, monkeypatch):
+    model = get_inference_model("minimax_h3")
+    factory = model.load_template()
+    graph, binding = renumber(factory, factory.definition)
+    graph[binding["nodes"]["diffusion"]]["inputs"]["unet_name"] = "independent.safetensors"
+    write_mode(root, graph, binding, "independent")
+    calls = []
+    def names(node, field, label):
+        calls.append((node, field))
+        assert (node, field) == ("LoraLoader", "lora_name"), "Discovery must not query factory assets"
+        return ["content.safetensors"]
+    monkeypatch.setattr(generate_generation.inference_runtime, "available_names", names)
+    assert "independent" in {m["id"] for m in generate_generation._public_model(model)["modes"]}
+    assert "independent" in {m["id"] for m in storyboard_generation.generation_capabilities()["modes"]}
+    assert calls
+    assert "independent" in {m["id"] for m in get_test_model("minimax_h3").mode_options()}
+
+
+def test_recipe_metadata_is_optional_and_linked_values_are_not_guessed(root):
+    from tool.server.inference_models.h3 import effective_input
+    model = get_inference_model("minimax_h3")
+    template = model.load_template()
+    graph, binding = renumber(template, template.definition)
+    # Extra rendering nodes and a linked sampler name remain provider-owned.
+    sampler = binding["nodes"]["sampler"]
+    graph["9999"] = {"class_type": "CustomSamplerChoice", "inputs": {}}
+    graph[sampler]["inputs"]["sampler_name"] = ["9999", 0]
+    for role in ("scheduler", "diffusion", "textEncoder", "videoVae", "audioVae", "sample", "guider"):
+        binding["nodes"].pop(role, None)
+    write_mode(root, graph, binding, "linked-recipe")
+    selected = model.load_template("linked-recipe")
+    evidence = submitted_sampling(selected, "linked-recipe", fixed_slots=fixed_lora_slots(selected))
+    assert evidence["steps"] is None and evidence["sampler"] is None
+    assert "samplingSteps" not in effective_input(selected)
+    assert effective_input(selected)["assets"] == {}
+    assert selected[sampler]["inputs"]["sampler_name"] == ["9999", 0]

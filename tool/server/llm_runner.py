@@ -1523,19 +1523,26 @@ def enqueue(client, model_id, contract, context=None, label=""):
                 raise ValueError("LLM runtime override " + field + " must be a positive integer.")
         if "contextSize" in runtime_overrides and runtime_overrides["contextSize"] < 1024:
             raise ValueError("LLM runtime override contextSize must be at least 1024.")
-    # The complete conversation remains in Director's session file. Large
-    # Studio requests carry only a source-grounded view into that transcript.
-    # Read remains explicit; the assembler sees only existing message text.
+    # Retain the durable transcript; select current artifact context for every
+    # Studio operation before optional conversational compaction.
     context_trace = None
     studio_write_operations = {"studio_project_draft", "studio_brief_draft",
                                "studio_scene_field_draft", "studio_scenes_draft"}
-    studio_context_mode = os.getenv("WEBCAP_STUDIO_CONTEXT_MODE", "chat")
-    studio_compaction_enabled = (contract.get("operation") == "studio_chat"
-                                 or (studio_context_mode == "all"
-                                     and contract.get("operation") in studio_write_operations))
-    if client == "chat" and studio_compaction_enabled and studio_context_mode != "full":
-        from .director_context import assemble_studio_context
-        outbound, context_trace = assemble_studio_context(contract.get("messages"))
+    operation = contract.get("operation")
+    if client == "chat" and operation in studio_write_operations | {"studio_chat"}:
+        from .director_context import assemble_studio_context, select_studio_context
+        outbound = select_studio_context(contract["messages"], operation)
+        studio_context_mode = os.getenv("WEBCAP_STUDIO_CONTEXT_MODE", "chat")
+        if studio_context_mode != "full" and (
+                operation == "studio_chat" or studio_context_mode == "all"):
+            outbound, context_trace = assemble_studio_context(outbound)
+        if operation == "studio_chat" and outbound[-1]["role"] == "user":
+            outbound = outbound[:-1] + [{
+                **outbound[-1],
+                "content": "Respond in accordance with Chat etiquette.\n\n" + outbound[-1]["content"],
+            }]
+            if context_trace is not None:
+                context_trace["outboundChars"] = sum(len(item["content"]) for item in outbound)
         contract = {**contract, "messages": outbound}
     request_diagnostic = _request_diagnostic(client, contract)
     if context_trace is not None:

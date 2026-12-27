@@ -223,10 +223,11 @@
       var p=writeStory;
       var data={projectId:p.id,title:p.title,concept:p.concept,style:p.style,invariants:p.invariants};
       if (writingNewScenes) {
-        data.currentScenes=(p.sceneOrder||[]).map(function (id,index) {
-          var scene=p.scenes[id];
-          return {id:id,position:index+1,title:scene.title,prompt:scene.prompt};
-        });
+        var order=p.sceneOrder||[];
+        data.existingSceneTitles=order.map(function (id) {return p.scenes[id].title;});
+        var prior=order.length ? p.scenes[order[order.length-1]] : null;
+        data.previousScene=prior ? {title:prior.title,prompt:prior.prompt,
+          durationSeconds:prior.durationSeconds} : null;
       }
       if (revisingScenes) {
         data.selectedScenes = Array.from(el('studio-dw-batch-scenes').querySelectorAll('input:checked'))
@@ -238,7 +239,7 @@
       }
       text='Current saved snapshot (reloaded before drafting):' +
         String.fromCharCode(10) + JSON.stringify(data,null,2) +
-        String.fromCharCode(10) + 'The complete Studio conversation is supplied.';
+        String.fromCharCode(10) + 'Studio conversation with current Read and saved-field context is supplied.';
     }
     el('studio-dw-write-context').querySelector('summary').textContent =
       'Inspect draft context';

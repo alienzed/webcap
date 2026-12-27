@@ -288,7 +288,7 @@ test('an explicit Write always authors anew without previous draft-cache shortcu
   assert.doesNotMatch(revise,/applyExisting|completeDraft/);
 });
 
-test('Studio request transmits all original history without trimming or excerpts',async()=>{
+test('Studio frontend submits original history for server-side context selection',async()=>{
   const request=new Function('state','window','requestJson',part(chat,
     '  function studioDirectorRequestMessages(messages, includePromptContract, explicitWrite, navigationSnapshot) {',
     '  function studioDirectorChatRequestMessages(')+

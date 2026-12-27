@@ -8,10 +8,10 @@ Studio Director is an imaginative, capable creative partner. The author can disc
 
 ### 1. Ordinary conversation
 
-- Open Studio Director as a normal, continuous conversation. Answer questions, challenge ideas constructively, and make useful recommendations. Keep conversational exchanges concise and high-level, developing ideas progressively, one aspect at a time. Complete Project fields and Scene specifications are supplied in Chat only when explicitly requested.
-- Read is a one-time user action, not an LLM call. The complete snapshot visible in chat is byte-for-byte the user-message content delivered to subsequent LLM requests; a reload preserves it. Chat **does not author application fields, invoke Write, offer structured draft captures, or save**. Any proposed Project or Scene work is discussion until the author clicks an explicit Write function.
+- Open Studio Director as a normal, continuous conversation. Answer questions, challenge ideas constructively, and make useful recommendations. Follow Chat etiquette: talk naturally and proportionately, generally in one short paragraph, developing one consideration at a time. Discuss Scene ideas and focused excerpts in Chat; reserve complete Scene authoring for Write.
+- Read is a one-time user action, not an LLM call. The complete snapshot remains visible and durable; subsequent requests use only the latest explicit Read, with current Scene baselines taking precedence over historical prompts. Chat **does not author application fields, invoke Write, offer structured draft captures, or save**. Any proposed Project or Scene work is discussion until the author clicks an explicit Write function.
 - New Read snapshots group selected values under `project` and `scenes`, with direct keys such as `prompt` and `durationSeconds` and the saved Scene `number`. Storage IDs and selection paths stay in application targeting, outside the submitted content. Existing conversation snapshots remain unchanged.
-- Chat receives the single editable structured `studio.chat` guidance, the shared H3 toolkit, `h3.authoring` Rulebook and configured empirical playbook once, and the complete persisted conversation, including past explicit Read snapshots. Project/Scene writing schemas and WebCap action catalog remain outside ordinary Chat. The frontend adds no separate hidden conversational instruction.
+- Chat receives the single editable structured `studio.chat` guidance, the shared H3 toolkit, `h3.authoring` Rulebook and configured empirical playbook once, and the selected working conversation. Project/Scene writing schemas and WebCap action catalog remain outside ordinary Chat. The enqueue boundary adds a lightweight Chat etiquette reminder to the latest outbound user message only.
 - WebCap does not infer the author's intent from prose to choose a function. Ordinary Chat Director cannot stage, initiate or authorize Writes or perform hidden readiness/repair steps. The optional independent Action Advisor may recommend and prefill manual controls, never execute them.
 - The original model output, including malformed or unexpected responses, and outbound request remain inspectable in I/O. No hidden rewrite, semantic grading, recovery or automatic retry.
 
@@ -34,7 +34,7 @@ Unless disabled in Settings → Director, a completed, saved Studio conversation
 
 ### 2. Write functions
 
-**The selected UI action is the operation.** The model receives the complete available conversation in order, including immutable Read messages, followed by that operation's focused task instruction, exact necessary saved material, task-specific guidance and **task-specific response schema**.
+**The selected UI action is the operation.** The model receives the available conversation in order with current artifact context selected deterministically, followed by that operation's focused task instruction, exact necessary saved material, task-specific guidance and **task-specific response schema**.
 
 | Explicit action | Supplied task context | Expected model material |
 | --- | --- | --- |
@@ -47,7 +47,7 @@ New/existing and one/many are operation parameters, not additional LLM roles or 
 
 Write → Scene(s) and relevant specialist prompt-writing operations retain their existing technical H3 reference and empirical playbook. Project Write retains the shared H3 creative toolkit. Director Chat receives the Rulebook and configured empirical playbook through its own explicit operation, as expertise to apply within the conversational assignment. No keyword heuristics determine this scope.
 
-**Full conversation passthrough** means the entire available stored user/assistant conversation is sent, in order, without last-N slicing, character clipping, summarization, contraction, or curated excerpts. The system role and the targeted task payload are separate additions; they do not replace or shorten conversational messages. If a provider reports a real context limit, expose the actual error to the user. Do not preemptively shorten history.
+**Working context** is selected independently of the complete durable transcript. Latest explicit Read, current confirmed Project values, and the latest written Scene (unless superseded by a newer explicit Scene Read or current Write baseline) remain available. Older Reads and complete Scene records stay inspectable but are not replayed. Ordinary dialogue is unchanged by artifact selection; optional existing conversational compaction is described in [context assembly](studio_director_context_assembly.md). New Scene creation includes the final saved Scene prompt once and the other Scene titles.
 
 ### 3. Context and ownership
 
@@ -55,7 +55,7 @@ Four concepts remain distinct:
 
 1. **Navigation:** which Project/Scene is open in Studio.
 2. **Conversation attachment:** a deliberate working association, useful for labels or suggesting a target; not permission to read its saved content.
-3. **Read snapshots:** each explicit Read captures the chosen fields from one Project at that moment, displays the exact snapshot in the conversation, and persists it as an ordinary message. Multiple Reads, including across Projects, accumulate in the same uninterrupted history. A pending Read is owned by the conversation active when the author invoked it: switching conversations before the saved Project fetch completes cancels that Read with a visible error, never writing into the newly selected conversation. Later edits never mutate prior snapshots; only another explicit Read captures new values. No standing approvals, refreshes, context subscriptions, system-message injection or additional model call.
+3. **Read snapshots:** each explicit Read captures the chosen fields from one Project at that moment, displays the exact snapshot in the conversation, and persists it as an ordinary message. Multiple Reads remain in the uninterrupted historical transcript; only the latest is eligible for working context. A pending Read is owned by the conversation active when the author invoked it: switching conversations before the saved Project fetch completes cancels that Read with a visible error, never writing into the newly selected conversation. Later edits never mutate prior snapshots; only another explicit Read captures new values. No standing approvals, refreshes, context subscriptions, system-message injection or additional model call.
 4. **Write destination:** an explicit Project/Scene chosen for that operation. A Write action for a saved target may read its exact current saved baseline; it does not authorize unrelated sources.
 
 Changing navigation, opening a chat, performing a Read or selecting a Write target must not silently change the other identities. Conversation history survives those transitions. WebCap owns IDs, destination resolution and persistence; model output never authorizes a different destination.
@@ -68,11 +68,11 @@ Changing navigation, opening a chat, performing a Read or selecting a Write targ
 - Existing field-scoped, browser-session **Revision History** is the text recovery mechanism for enabled textareas: snapshots after inactivity, previous/next revision navigation, and a diff viewer. It is not a persisted multi-step Undo/Redo system. Do not create parallel model-repair or proposal-management systems.
 - A title-only literal edit need not invoke a creative model; a creative prompt revision returns the full new prompt.
 - Use current authoritative saved values to address actual mechanical write conflicts. Report what saved and what did not; never claim success based on an action hint, a promise, or an unconfirmed receipt.
-- Chat and Write operate in the same conversation; neither a new Project nor a saved Scene ends that conversation or silently reattaches it. Confirmed Writes append a visible, persisted receipt with the Project and affected Scene identities and exact saved field values, scoped to the actual save. Later chat and Write requests receive it through ordinary conversation history; it is historical evidence, not a live Read or a claim about unsaved or unrelated fields.
+- Chat and Write operate in the same conversation; neither a new Project nor a saved Scene ends that conversation or silently reattaches it. Confirmed Writes append a visible, persisted receipt with the Project and affected Scene identities and exact saved field values, scoped to the actual save. Later Chat and Write requests see short confirmations and the selected current saved-field context, not all historical values. It is historical evidence, not a live Read or a claim about unsaved or unrelated fields.
 
 ### 5. WebCap's deliberately narrow role
 
-WebCap assembles the explicit request, passes the unabridged conversation, parses the task's structured result for deterministic field assignment, commits available values, keeps field History, and exposes actual I/O and errors. It **does not decide whether a model response is artistically good, sufficient, meaningful, or complete**.
+WebCap assembles the explicit request, selects the working context, parses the task's structured result for deterministic field assignment, commits available values, keeps field History, and exposes actual I/O and errors. It **does not decide whether a model response is artistically good, sufficient, meaningful, or complete**.
 
 If JSON cannot be parsed or cannot be assigned mechanically to the requested fields, display the raw response and actual error. If a provider returns gibberish, display it. Do not add synthetic defaults, recovery prompts, heuristics, extra grading, retries, or speculative gates to compensate for model behavior. A bad request/guidance/schema may be the real fault; diagnose its outbound form rather than assuming the model needs supervision.
 

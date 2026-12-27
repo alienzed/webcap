@@ -105,7 +105,7 @@ test('each explicit Read appends an exact visible persisted message without call
   const reloaded=JSON.parse(JSON.stringify(saved[1]));
   assert.equal(reloaded[0].content,first.content);
 });
-test('ordinary chat and explicit Write pass exact Read message text in full history with no reread',async()=>{
+test('frontend submits stored Read events to the server request boundary without reread',async()=>{
   const requests=[];
   const requestJson=async url=>{
     requests.push(url);

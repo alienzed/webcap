@@ -3494,11 +3494,10 @@
     if (String(status && status.modelId || '') === 'minimax_h3') {
       var submitted = result && result.submittedSampling;
       var samplingMode = String(result && result.samplingMode || status && status.settings && status.settings.samplingMode || 'turbo');
-      metrics.push(submitted && submitted.mode
-        ? ((submitted.mode === 'quality' ? 'Quality' : submitted.mode === 'classic' ? 'Classic' : submitted.mode === 'lightx2v' ? 'LightX2V' : submitted.mode === 'pika_flex' ? 'Pika Flex' : submitted.mode === 'pika' ? 'Pika' : 'Turbo') +
-          ' · ' + submitted.steps + ' steps' + (submitted.turboStrength != null ? ' · Workflow LoRA ' + submitted.turboStrength : ''))
-        : (samplingMode === 'no_turbo' || samplingMode === 'quality'
-          ? 'Quality' : (samplingMode === 'classic' ? 'Classic' : samplingMode === 'lightx2v' ? 'LightX2V' : samplingMode === 'pika_flex' ? 'Pika Flex' : samplingMode === 'pika' ? 'Pika' : 'Turbo')));
+      var label = result && result.workflowLabel || status && status.workflowLabel ||
+        workflowModeLabel([], submitted && submitted.mode || samplingMode);
+      metrics.push(submitted && submitted.mode ? label + ' · ' + submitted.steps + ' steps' +
+        (submitted.turboStrength != null ? ' · Workflow LoRA ' + submitted.turboStrength : '') : label);
     }
     if (strength != null) metrics.push('Strength ' + strength);
     var elapsed = result && result.elapsedMs != null ? formatCandidateElapsed(result.elapsedMs) : '';
@@ -5406,8 +5405,7 @@
     if (settings.duration !== undefined && settings.duration !== null && settings.duration !== '') parts.push(String(settings.duration) + 's');
     if (modelId === 'minimax_h3') {
       var mode = String(settings.samplingMode || 'turbo');
-      parts.push(mode === 'quality' || mode === 'no_turbo' ? 'Quality'
-        : (mode === 'classic' ? 'Classic' : mode === 'lightx2v' ? 'LightX2V' : mode === 'pika_flex' ? 'Pika Flex' : mode === 'pika' ? 'Pika' : 'Turbo'));
+      parts.push(status.workflowLabel || workflowModeLabel([], mode));
     }
     if (settings.dimensions) parts.push(String(settings.dimensions).trim());
     if (settings.seed !== undefined && settings.seed !== null && settings.seed !== '') parts.push('Seed ' + String(settings.seed));
@@ -5608,6 +5606,20 @@
     if (typeof window.syncShellLocationRoute === 'function') window.syncShellLocationRoute();
   }
 
+  window.updateTestWorkflowModes = function (catalogue) {
+    var modelId = currentTestModelId();
+    var select = el('test-generations-sampling-mode');
+    if (!modelId || !select) return;
+    var modes = catalogue.filter(function (mode) { return mode.modelId === modelId; });
+    if (prepared && prepared.modelId === modelId) {
+      prepared.modes = modes;
+      prepared.settings = (prepared.settings || []).filter(function (name) { return name !== 'samplingMode'; });
+      if (modelId === 'minimax_h3' || modes.length > 1) prepared.settings.push('samplingMode');
+    }
+    select.innerHTML = workflowModeOptions(modes, select.value || (modes[0] || {}).id, escapeHtml);
+    el('test-generations-sampling-mode-field').classList.toggle('hidden', modelId !== 'minimax_h3' && modes.length <= 1);
+  };
+
   function populateControls(payload) {
     var defaults = payload.defaults || {};
     var settings = Array.isArray(payload.settings) ? payload.settings : [];
@@ -5645,7 +5657,7 @@
     }
     if (megapixels) megapixels.value = String(savedSettings.megapixels || 0.2);
     if (duration) duration.value = String(savedSettings.duration || 3);
-    samplingMode.value = normalizeTestSamplingMode(savedSettings.samplingMode || defaults.samplingMode);
+    samplingMode.innerHTML = workflowModeOptions(payload.modes, normalizeTestSamplingMode((payload.modelId === 'krea2_raw' && savedSettings.samplingMode === 'classic' ? '' : savedSettings.samplingMode) || defaults.samplingMode || ((payload.modes || [])[0] || {}).id), escapeHtml);
     if (dimensions) {
       var dimensionOptions = payload.settingOptions && Array.isArray(payload.settingOptions.dimensions)
         ? payload.settingOptions.dimensions.slice()

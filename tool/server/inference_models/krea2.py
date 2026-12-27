@@ -1,22 +1,14 @@
 import copy
 
-from .common import normalize_name, validate_seed
+from .common import normalize_name, validate_seed, resolve_graph_assets, workflow_lora_names
+from ..workflow_templates import node_id, inputs as bound_inputs, definition_of, normalize_mode
 
-
-WORKFLOW_BINDINGS = (
-    ("332", "ImpactWildcardProcessor", ("wildcard_text", "populated_text", "mode", "seed")),
-    ("276", "Seed (rgthree)", ("seed",)),
-    ("328", "SDXL Empty Latent Image (rgthree)", ("dimensions",)),
-    ("315", "Power Lora Loader (rgthree)", ("model", "clip")),
-    ("334", "LoraLoader", ("lora_name", "strength_model", "strength_clip", "model", "clip")),
-    ("213", "SaveImage", ("filename_prefix",)),
-)
 
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")
 
 
 def default_prompt(workflow):
-    inputs = ((workflow.get("332") or {}).get("inputs") or {})
+    inputs = bound_inputs(workflow, "prompt", "krea2_raw")
     prompt = str(inputs.get("wildcard_text") or inputs.get("populated_text") or "").strip()
     if not prompt:
         raise ValueError("Krea2 workflow has no default prompt.")
@@ -24,7 +16,7 @@ def default_prompt(workflow):
 
 
 def template_settings(workflow):
-    dimensions = str((((workflow.get("328") or {}).get("inputs") or {}).get("dimensions") or ""))
+    dimensions = str(bound_inputs(workflow, "dimensions", "krea2_raw").get("dimensions") or "")
     if not dimensions.strip():
         raise ValueError("Krea2 workflow has no dimensions.")
     return {"dimensions": dimensions}
@@ -38,7 +30,10 @@ def normalize_settings(workflow, new_seed, values=None):
         raise ValueError("Krea2 dimensions are required.")
     seed = selected.get("seed")
     seed = validate_seed(new_seed() if seed is None or str(seed).strip() in ("", "-1") else seed)
-    return {"dimensions": dimensions, "seed": seed}
+    result = {"dimensions": dimensions, "seed": seed}
+    if selected.get("samplingMode") or definition_of(workflow, "krea2_raw")["id"] != "krea2":
+        result["samplingMode"] = normalize_mode("krea2_raw", selected.get("samplingMode"), workflow)
+    return result
 
 
 def setting_options(workflow, available_names):
@@ -54,56 +49,29 @@ def available_lora_names(available_names):
 
 
 def resolve_assets(template, available_names, resolve_name):
-    workflow = copy.deepcopy(template)
-    specs = (
-        ("316", "UNETLoader", "unet_name", "diffusion model"),
-        ("317", "CLIPLoader", "clip_name", "CLIP model"),
-        ("210", "VAELoader", "vae_name", "VAE"),
-    )
-    cache = {}
-    try:
-        for node_id, node_type, input_name, label in specs:
-            inputs = workflow[node_id]["inputs"]
-            key = (node_type, input_name)
-            if key not in cache:
-                cache[key] = available_names(node_type, input_name, label)
-            inputs[input_name] = resolve_name(inputs[input_name], cache[key], label)
-        fixed_loras = [
-            value for value in workflow["315"]["inputs"].values()
-            if isinstance(value, dict) and value.get("on") is True and str(value.get("lora") or "").strip()
-        ]
-        if fixed_loras:
-            available_loras = available_lora_names(available_names)
-            for entry in fixed_loras:
-                entry["lora"] = resolve_name(entry["lora"], available_loras, "LoRA")
-    except (KeyError, TypeError) as exc:
-        raise ValueError("Krea2 workflow is missing required model inputs.") from exc
-    return workflow
+    return resolve_graph_assets(template, available_names, resolve_name,
+                                candidate_node=node_id(template, "candidate", "krea2_raw"))
 
 
 def base_loras(workflow):
-    return [
-        str(value.get("lora"))
-        for value in ((workflow.get("315") or {}).get("inputs") or {}).values()
-        if isinstance(value, dict) and value.get("on") is True and str(value.get("lora") or "").strip()
-    ]
+    return workflow_lora_names(workflow, candidate_node=node_id(workflow, "candidate", "krea2_raw"))
 
 
 def build_workflow(template, prompt, settings, loras, _uploaded_references, filename_prefix, available_names, resolve_name):
     workflow = resolve_assets(template, available_names, resolve_name)
     selected = dict(settings or {})
-    prompt_inputs = workflow["332"]["inputs"]
+    prompt_inputs = bound_inputs(workflow, "prompt", "krea2_raw")
     prompt_inputs["wildcard_text"] = prompt
     prompt_inputs["populated_text"] = prompt
     prompt_inputs["seed"] = selected["seed"]
-    workflow["276"]["inputs"]["seed"] = selected["seed"]
-    workflow["328"]["inputs"]["dimensions"] = selected["dimensions"]
-    workflow["213"]["inputs"]["filename_prefix"] = filename_prefix
+    bound_inputs(workflow, "seed", "krea2_raw")["seed"] = selected["seed"]
+    bound_inputs(workflow, "dimensions", "krea2_raw")["dimensions"] = selected["dimensions"]
+    bound_inputs(workflow, "output", "krea2_raw")["filename_prefix"] = filename_prefix
 
-    power = workflow["315"]["inputs"]
-    power["model"] = workflow["334"]["inputs"]["model"]
-    power["clip"] = workflow["334"]["inputs"]["clip"]
-    workflow.pop("334", None)
+    power = bound_inputs(workflow, "contentLoras", "krea2_raw")
+    power["model"] = bound_inputs(workflow, "candidate", "krea2_raw")["model"]
+    power["clip"] = bound_inputs(workflow, "candidate", "krea2_raw")["clip"]
+    workflow.pop(node_id(workflow, "candidate", "krea2_raw"), None)
 
     available_loras = available_lora_names(available_names)
     existing = {

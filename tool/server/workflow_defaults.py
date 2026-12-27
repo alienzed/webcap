@@ -1,16 +1,17 @@
 """Form and JSON editor for executable inference graphs."""
 
-import hashlib
 import json
 import math
 import os
 import tempfile
-from threading import Lock
+import re
+import shutil
+from pathlib import Path
 
-from . import inference_models, test_models, workflow_templates, inference_runtime
+from . import workflow_templates, inference_runtime
 
 
-_lock = Lock()
+_lock = workflow_templates.workflow_lock
 
 # Only literal, existing recipe inputs. Other nodes/inputs remain editable in
 # the API JSON. This is not a graph interpreter or a second recipe format.
@@ -45,66 +46,34 @@ _FIELDS = {
 
 
 def _catalog():
-    entries = {}
-    surfaces = [
-        ("Generate / Studio", inference_models.supported_models()),
-        ("Test Generations", [test_models.get_test_model(i) for i in test_models.supported_profile_ids()]),
-    ]
-    for surface, models in surfaces:
-        for model in models:
-            modes = getattr(model.adapter, "WORKFLOW_FILES", None)
-            for mode in (sorted(modes, key=lambda mode: mode != "classic") if modes else (None,)):
-                if mode == "turbo":  # PDMD is retired from active workflow choices.
-                    continue
-                path = model.template_path(mode)
-                entry = entries.setdefault(path.name, {
-                    "id": path.name, "label": model.profile["label"] + (f" — {'Pika HD' if mode == 'pika' else 'Pika Flex' if mode == 'pika_flex' else 'LightX2V' if mode == 'lightx2v' else mode.title()}" if mode else ""),
-                    "models": [], "surfaces": [],
-                })
-                entry["models"].append((model, mode))
-                entry["surfaces"].append(surface)
-    return entries
+    return [e for e in workflow_templates.catalog_entries() if not e["definition"].get("retired")]
 
 
 def catalog():
     return [
-        {"id": e["id"], "label": e["label"] + " (" + ", ".join(e["surfaces"]) + ")"}
-        for e in _catalog().values()
+        {"id": e["definition"]["id"], "label": e["definition"]["label"],
+         "modelId": e["definition"].get("modelId"), "kind": e["kind"],
+         "custom": e["kind"] != "factory", **({"error": e["error"]} if e.get("error") else {})}
+        for e in _catalog()
     ]
 
 
 def _entry(workflow_id):
-    entry = _catalog().get(workflow_id)
-    if entry is None:
-        raise ValueError("Unknown inference workflow: " + str(workflow_id))
-    return entry
-
-
-def _local_path(entry):
-    return workflow_templates.inference_workflows_root() / entry["id"]
-
-
-def _load(entry):
-    # Validate every registered use of this graph, including shared recipes.
-    model, mode = entry["models"][0]
-    graph = model.load_template(mode)
-    for other, _ in entry["models"][1:]:
-        workflow_templates.require_bindings(graph, other.adapter.WORKFLOW_BINDINGS)
-    return graph
+    matches = [e for e in _catalog() if e["definition"]["id"] == workflow_id]
+    if len(matches) != 1:
+        raise ValueError("Unknown or ambiguous inference workflow: " + str(workflow_id))
+    return matches[0]
 
 
 def _revision(graph):
-    return hashlib.sha256(json.dumps(graph, separators=(",", ":")).encode()).hexdigest()
+    return workflow_templates.fingerprint(graph, graph.definition)
 
 
 def _fields(entry, graph):
     # The standard LoRA loader used as an explicit task binding is a candidate
     # slot, not a fixed/acceleration LoRA. Other existing loaders are recipe.
-    candidates = {
-        node_id for model, _ in entry["models"]
-        for node_id, node_type, _ in model.adapter.WORKFLOW_BINDINGS
-        if node_type == "LoraLoader"
-    }
+    definition = graph.definition
+    candidates = {definition["nodes"].get("candidate")}
     fields = []
 
     def add(node_id, title, path, value, spec, source=None):
@@ -154,6 +123,16 @@ def _fields(entry, graph):
                 ):
                     if field in slot:
                         add(node_id, group, [key, field], slot[field], spec, ("LoraLoader", "lora_name"))
+    # Selector labels/values come from the binding file, not WebCap or a
+    # guessed node title. The literal default stays in the executable graph.
+    for control in definition.get("controls", []):
+        node_id, key = control["node"], control["input"]
+        value = graph[node_id]["inputs"][key]
+        field_id = node_id + "." + key
+        fields = [field for field in fields if field["id"] != field_id]
+        fields.append({"id": field_id, "node": node_id, "path": [key],
+                       "group": "Workflow controls", "label": control["label"],
+                       "kind": "enum", "value": value, "enumOptions": control["options"]})
     return fields
 
 
@@ -163,26 +142,19 @@ def _describe(entry, graph):
         _validated(field, field["value"])
     # Keep even 64-bit workflow integers exact: browsers receive JSON as text.
     return {"json": json.dumps(graph, ensure_ascii=False, indent=2, allow_nan=False),
+            "bindings": json.dumps(graph.definition, ensure_ascii=False, indent=2, allow_nan=False),
             "fields": fields}
 
 
 def details(workflow_id):
     entry = _entry(workflow_id)
-    path = _local_path(entry)
-    result = {"id": workflow_id, "path": str(path), "override": path.exists()}
-    model, mode = entry["models"][0]
-    if model.PROFILE_ID == "minimax_h3":
-        old_name = test_models.get_test_model(model.PROFILE_ID).LEGACY_WORKFLOW_FILES.get(mode)
-        old_path = path.with_name(old_name) if old_name else None
-        if old_path is not None and old_path.exists():
-            # A separate Test override may not be equivalent to production.
-            # Keep it for manual review instead of guessing or overwriting.
-            result["previousTestOverride"] = str(old_path)
+    d = entry["definition"]
+    result = {"id": workflow_id, "label": d["label"], "kind": entry["kind"],
+              "path": str(entry["path"]), "bindingPath": str(entry["bindingPath"])}
     try:
-        graph = _load(entry)
+        graph = workflow_templates.load_entry(entry)
         return {**result, "revision": _revision(graph), **_describe(entry, graph)}
     except (ValueError, OSError) as exc:
-        # A broken local file must still be resettable, never silently ignored.
         return {**result, "error": str(exc), "fields": []}
 
 
@@ -199,7 +171,9 @@ def choices(workflow_id, node_type, input_name):
 def _validated(field, value):
     kind = field["kind"]
     valid = False
-    if kind == "boolean":
+    if kind == "enum":
+        valid = any(type(value) is type(o["value"]) and value == o["value"] for o in field["enumOptions"])
+    elif kind == "boolean":
         valid = type(value) is bool
     elif kind == "integer":
         valid = type(value) is int and value > 0
@@ -220,13 +194,17 @@ def _validated(field, value):
     return value
 
 
-def _edited_graph(entry, graph, changes, json_text):
+def _edited_graph(entry, graph, changes, json_text, bindings_text=None):
     if json_text is not None or graph is None:
         if not isinstance(json_text, str):
             raise ValueError("Workflow JSON must be text.")
         graph = workflow_templates.validate_workflow(json.loads(json_text))
-        for model, _ in entry["models"]:
-            workflow_templates.require_bindings(graph, model.adapter.WORKFLOW_BINDINGS)
+    definition = json.loads(bindings_text) if bindings_text is not None else entry["definition"]
+    workflow_templates.validate_definition(definition)
+    original = entry["definition"]
+    if any(definition[k] != original[k] for k in ("id", "modelId")):
+        raise ValueError("A mode's ID and model family cannot change in the editor.")
+    graph = workflow_templates.bind_workflow(graph, definition)
     if not isinstance(changes, dict):
         raise ValueError("Workflow changes must be an object.")
     allowed = {f["id"]: f for f in _fields(entry, graph)}
@@ -242,39 +220,92 @@ def _edited_graph(entry, graph, changes, json_text):
     return graph
 
 
-def preview(workflow_id, changes, json_text):
+def preview(workflow_id, changes, json_text, bindings=None):
     entry = _entry(workflow_id)
-    return _describe(entry, _edited_graph(entry, None, changes, json_text))
+    return _describe(entry, _edited_graph(entry, None, changes, json_text, bindings))
 
 
-def save(workflow_id, revision, changes, json_text=None):
-    entry = _entry(workflow_id)
+def _new_id(label):
+    slug = re.sub(r"[^a-z0-9]+", "-", label.casefold()).strip("-")[:60] or "custom"
+    ids = {e["definition"]["id"] for e in workflow_templates.catalog_entries()} | {"current", "single", "no_turbo"}
+    root = workflow_templates.inference_workflows_root()
+    mode_id = slug
+    index = 2
+    while mode_id in ids or (root / mode_id).exists():
+        mode_id = f"{slug}-{index}"
+        index += 1
+    return mode_id
+
+
+def _write_pair(directory, graph, *, new):
+    """Validate before touching disk. Publish new pairs as a directory; edit
+    existing pairs under the same lock used by readers, retaining old bytes
+    for rollback on a failed second replacement."""
+    root = directory.parent
+    root.mkdir(parents=True, exist_ok=True)
+    staged = Path(tempfile.mkdtemp(prefix=".workflow-", dir=root))
+    names = ("workflow.json", "bindings.json")
+    try:
+        for name, value in zip(names, (graph, graph.definition)):
+            (staged / name).write_text(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+        if new:
+            if directory.exists():
+                raise ValueError("A workflow with that ID already exists.")
+            os.replace(staged, directory)
+            return
+        before = {name: (directory / name).read_bytes() for name in names}
+        written = []
+        try:
+            for name in names:
+                os.replace(staged / name, directory / name)
+                written.append(name)
+        except OSError:
+            for name in written:
+                (staged / name).write_bytes(before[name])
+                os.replace(staged / name, directory / name)
+            raise
+    finally:
+        if staged.exists():
+            shutil.rmtree(staged)
+
+
+def save(workflow_id, revision, changes, json_text=None, bindings=None, name=None, *, duplicate=False):
     with _lock:
-        graph = _load(entry)
+        entry = _entry(workflow_id)
+        graph = workflow_templates.load_entry(entry)
         if revision != _revision(graph):
             raise ValueError("Workflow changed since it was opened. Reload before saving.")
-        graph = _edited_graph(entry, graph, changes, json_text)
+        graph = _edited_graph(entry, graph, changes, json_text, bindings)
+        create = entry["kind"] != "custom" or duplicate
+        if create:
+            label = str(name or "").strip()
+            if not label:
+                raise ValueError("Enter a name for the new custom mode.")
+            mode_id = _new_id(label)
+            d = {**graph.definition, "id": mode_id, "label": label}
+            for key in ("default", "retired", "order"):
+                d.pop(key, None)
+            graph = workflow_templates.bind_workflow(graph, d)
+            directory = workflow_templates.inference_workflows_root() / mode_id
+        else:
+            mode_id = workflow_id
+            if graph.definition.get("default") or graph.definition.get("retired"):
+                raise ValueError("Custom modes cannot be factory defaults or retired.")
+            directory = entry["path"].parent
         _describe(entry, graph)
-        if _revision(graph) != revision:
-            path = _local_path(entry)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            # Atomic replace means a new render sees the old or new graph, never
-            # a half-written JSON file. Never edit packaged templates.
-            tmp = None
-            try:
-                with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
-                    tmp = handle.name
-                    json.dump(graph, handle, ensure_ascii=False, indent=2, allow_nan=False)
-                    handle.write("\n")
-                os.replace(tmp, path)
-            finally:
-                if tmp is not None and os.path.exists(tmp):
-                    os.unlink(tmp)
-        return details(workflow_id)
+        _write_pair(directory, graph, new=create)
+        return details(mode_id)
 
 
-def reset(workflow_id):
-    entry = _entry(workflow_id)
+def delete(workflow_id):
     with _lock:
-        _local_path(entry).unlink(missing_ok=True)
-        return details(workflow_id)
+        entry = _entry(workflow_id)
+        if entry["kind"] == "factory":
+            raise ValueError("Factory workflows cannot be deleted.")
+        # Never delete additional files the author may keep beside the pair.
+        entry["path"].unlink(missing_ok=True)
+        if entry["kind"] == "custom":
+            entry["bindingPath"].unlink(missing_ok=True)
+            if not any(entry["path"].parent.iterdir()):
+                entry["path"].parent.rmdir()
+        return {"deleted": workflow_id}

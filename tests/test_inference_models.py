@@ -44,6 +44,8 @@ def test_h3_inference_workflow_supports_multiple_loras_and_frame_anchors():
         }},
         "161": {"inputs": {"model": ["127", 0]}},
     }
+    for node, value in template.items():
+        value["class_type"] = get_inference_model("minimax_h3").load_template()[node]["class_type"]
     original = copy.deepcopy(template)
 
     workflow = h3.build_workflow(
@@ -177,6 +179,8 @@ def test_krea2_inference_workflow_moves_selected_loras_into_power_loader():
         "334": {"inputs": {"lora_name": "candidate.safetensors", "model": ["316", 0], "clip": ["317", 0]}},
     }
 
+    for node, value in template.items():
+        value["class_type"] = get_inference_model("krea2_raw").load_template()[node]["class_type"]
     workflow = krea2.build_workflow(
         template,
         "Image prompt",

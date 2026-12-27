@@ -1,12 +1,13 @@
 from .common import validate_test_seed
-from ..inference_models.krea2 import WORKFLOW_BINDINGS, resolve_assets
+from ..inference_models.krea2 import resolve_assets
+from ..workflow_templates import inputs as bound_inputs, node_id, definition_of, normalize_mode
 
 import copy
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")
 
 
 def default_prompt(workflow):
-    inputs = ((workflow.get("332") or {}).get("inputs") or {})
+    inputs = bound_inputs(workflow, "prompt", "krea2_raw")
     prompt = str(inputs.get("wildcard_text") or inputs.get("populated_text") or "").strip()
     if not prompt:
         raise ValueError("Krea Test workflow has no default prompt in node 332.")
@@ -14,10 +15,10 @@ def default_prompt(workflow):
 
 
 def template_settings(workflow):
-    dimensions = str((((workflow.get("328") or {}).get("inputs") or {}).get("dimensions") or ""))
+    dimensions = str((bound_inputs(workflow, "dimensions", "krea2_raw").get("dimensions") or ""))
     if not dimensions.strip():
         raise ValueError("Krea Test workflow has no dimensions in node 328.")
-    lora = ((workflow.get("334") or {}).get("inputs") or {})
+    lora = bound_inputs(workflow, "candidate", "krea2_raw")
     return {
         "dimensions": dimensions,
         "strength": float(lora.get("strength_model") if lora.get("strength_model") is not None else 1),
@@ -40,11 +41,14 @@ def normalize_settings(workflow, new_seed, values=None):
     selected_seed = validate_test_seed(
         new_seed() if seed is None or str(seed).strip() == "" else seed
     )
-    return {
+    result = {
         "dimensions": selected_dimensions,
         "strength": selected_strength,
         "seed": selected_seed,
     }
+    if selected.get("samplingMode") or definition_of(workflow, "krea2_raw")["id"] != "krea2":
+        result["samplingMode"] = normalize_mode("krea2_raw", selected.get("samplingMode"), workflow)
+    return result
 
 
 def setting_options(workflow, available_names):
@@ -67,7 +71,7 @@ def available_lora_names(available_names):
 
 
 def workflow_seed(workflow):
-    inputs = ((workflow.get("276") or {}).get("inputs") or {}) if isinstance(workflow, dict) else {}
+    inputs = bound_inputs(workflow, "seed", "krea2_raw") if isinstance(workflow, dict) else {}
     try:
         return int(inputs.get("seed"))
     except (TypeError, ValueError) as exc:
@@ -88,27 +92,27 @@ def build_workflow(
     if "seed" not in selected:
         selected["seed"] = workflow_seed(template)
     try:
-        prompt_inputs = workflow["332"]["inputs"]
+        prompt_inputs = bound_inputs(workflow, "prompt", "krea2_raw")
         prompt_inputs["wildcard_text"] = prompt
         prompt_inputs["populated_text"] = prompt
         prompt_inputs["mode"] = "fixed"
 
-        workflow["276"]["inputs"]["seed"] = selected["seed"]
-        workflow["328"]["inputs"]["dimensions"] = selected["dimensions"]
+        bound_inputs(workflow, "seed", "krea2_raw")["seed"] = selected["seed"]
+        bound_inputs(workflow, "dimensions", "krea2_raw")["dimensions"] = selected["dimensions"]
 
         if comfy_lora_name:
-            candidate_inputs = workflow["334"]["inputs"]
+            candidate_inputs = bound_inputs(workflow, "candidate", "krea2_raw")
             candidate_inputs["lora_name"] = comfy_lora_name
             candidate_inputs["strength_model"] = strength_model
             candidate_inputs["strength_clip"] = strength_clip
         else:
-            power_inputs = workflow["315"]["inputs"]
-            power_inputs["model"] = workflow["334"]["inputs"]["model"]
-            power_inputs["clip"] = workflow["334"]["inputs"]["clip"]
-            workflow.pop("334", None)
+            power_inputs = bound_inputs(workflow, "contentLoras", "krea2_raw")
+            power_inputs["model"] = bound_inputs(workflow, "candidate", "krea2_raw")["model"]
+            power_inputs["clip"] = bound_inputs(workflow, "candidate", "krea2_raw")["clip"]
+            workflow.pop(node_id(workflow, "candidate", "krea2_raw"), None)
 
         if filename_prefix:
-            workflow["213"]["inputs"]["filename_prefix"] = str(filename_prefix)
+            bound_inputs(workflow, "output", "krea2_raw")["filename_prefix"] = str(filename_prefix)
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError("Krea Test workflow is missing required Test bindings.") from exc
     return workflow

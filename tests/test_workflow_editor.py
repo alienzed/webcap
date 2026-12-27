@@ -27,19 +27,19 @@ def test_catalog_includes_only_shared_registered_workflows(local):
     assert sum("Pika HD" in e["label"] for e in catalog) == 1
     assert sum("Pika Flex" in e["label"] for e in catalog) == 1
     for entry in catalog:
-        assert "Generate / Studio, Test Generations" in entry["label"]
+        assert entry["modelId"] in ("minimax_h3", "krea2_raw")
         data = workflow_defaults.details(entry["id"])
-        assert not data["override"]
+        assert data["kind"] == "factory"
         assert fields(data)
     krea = next(e for e in catalog if "krea2" in e["id"])
-    assert "Generate / Studio, Test Generations" in krea["label"]
+    assert krea["modelId"] == "krea2_raw"
     assert not local.exists()
 
 
 @pytest.mark.parametrize("test_surface", [False, True])
 def test_editing_reads_and_changes_executable_graph_without_touching_task_inputs(local, test_surface):
     model = (get_test_model if test_surface else get_inference_model)("minimax_h3")
-    workflow_id = model.template_path("classic").name
+    workflow_id = "classic"
     original = model.load_template("classic")
     details = workflow_defaults.details(workflow_id)
     values = fields(details)
@@ -51,36 +51,38 @@ def test_editing_reads_and_changes_executable_graph_without_touching_task_inputs
     assert "148.lora_name" in values
     assert not any(key.startswith(("146.", "129.", "133.", "115.")) for key in values)
 
-    assert not workflow_defaults.save(workflow_id, details["revision"], {})["override"]
     edited = workflow_defaults.save(workflow_id, details["revision"], {
         "127.unet_name": "unpruned.safetensors",
         "124.steps": 12,
         lora_name: "new_acceleration.safetensors",
         lora_strength: 0.7,
-    })
-    assert edited["override"]
+    }, name="My Classic")
+    assert edited["kind"] == "custom"
+    mode_id = edited["id"]
     assert fields(edited)["127.unet_name"] == "unpruned.safetensors"
     expected = copy.deepcopy(original)
     expected["127"]["inputs"]["unet_name"] = "unpruned.safetensors"
     expected["124"]["inputs"]["steps"] = 12
     expected["148"]["inputs"].update(lora_name="new_acceleration.safetensors", strength_model=0.7)
-    assert get_inference_model("minimax_h3").load_template("classic") == get_test_model("minimax_h3").load_template("classic") == expected
-    assert json.loads((local / workflow_id).read_text()) == expected
+    assert get_inference_model("minimax_h3").load_template(mode_id) == get_test_model("minimax_h3").load_template(mode_id) == expected
+    assert json.loads((local / mode_id / "workflow.json").read_text()) == expected
     assert model.load_template("classic", packaged=True) == original
-    assert not workflow_defaults.reset(workflow_id)["override"]
+    assert workflow_defaults.delete(mode_id) == {"deleted": mode_id}
     assert model.load_template("classic") == original
-    assert not (local / workflow_id).exists()
+    assert not (local / mode_id).exists()
 
 
 def test_save_preserves_manual_edits_and_rejects_stale_ui(local):
     model = get_inference_model("krea2_raw")
-    workflow_id = model.template_path().name
+    workflow_id = "krea2"
     initial = workflow_defaults.details(workflow_id)
     graph = model.load_template()
     graph["265"]["inputs"]["eta"] = 0.9
     graph["265"]["_meta"]["title"] = "Custom"
-    local.mkdir()
-    path = local / workflow_id
+    created = workflow_defaults.save(workflow_id, initial["revision"], {}, name="My Krea")
+    workflow_id = created["id"]
+    initial = created
+    path = local / workflow_id / "workflow.json"
     path.write_text(json.dumps(graph))
     with pytest.raises(ValueError, match="changed since"):
         workflow_defaults.save(workflow_id, initial["revision"], {"265.steps": 7})
@@ -90,7 +92,7 @@ def test_save_preserves_manual_edits_and_rejects_stale_ui(local):
     workflow_defaults.save(workflow_id, details["revision"], {"265.steps": 7, "315.lora_2.on": False})
     graph["265"]["inputs"]["steps"] = 7
     graph["315"]["inputs"]["lora_2"]["on"] = False
-    assert model.load_template() == get_test_model("krea2_raw").load_template() == graph
+    assert model.load_template(workflow_id) == get_test_model("krea2_raw").load_template(workflow_id) == graph
 
 
 @pytest.mark.parametrize("changes", [
@@ -103,7 +105,7 @@ def test_save_preserves_manual_edits_and_rejects_stale_ui(local):
     {"148.strength_model": float("inf")},
 ])
 def test_invalid_changes_do_not_create_override(local, changes):
-    workflow_id = get_inference_model("minimax_h3").template_path("classic").name
+    workflow_id = "classic"
     details = workflow_defaults.details(workflow_id)
     with pytest.raises(ValueError):
         workflow_defaults.save(workflow_id, details["revision"], changes)
@@ -112,32 +114,32 @@ def test_invalid_changes_do_not_create_override(local, changes):
 
 def test_manual_sigmas_and_corrupt_override_reset(local):
     model = get_inference_model("minimax_h3")
-    workflow_id = model.template_path("pika").name
+    workflow_id = "pika"
     factory = workflow_defaults.details(workflow_id)
     assert fields(factory)["124.steps"] == 8
     assert fields(factory)["148.strength_clip"] == 1.0
     graph = json.loads(factory["json"])
     graph["124"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": "1, 0"}}
-    details = workflow_defaults.save(workflow_id, factory["revision"], {}, json.dumps(graph))
+    details = workflow_defaults.save(workflow_id, factory["revision"], {}, json.dumps(graph), name="Manual Pika")
+    workflow_id = details["id"]
     assert "124.sigmas" in fields(details)
     assert "124.steps" not in fields(details)
     for bad in ("1, huh, 0", "1", "1, nan, 0"):
         with pytest.raises(ValueError):
             workflow_defaults.save(workflow_id, details["revision"], {"124.sigmas": bad})
     workflow_defaults.save(workflow_id, details["revision"], {"124.sigmas": "1, 0.5, 0"})
-    assert model.load_template("pika")["124"]["inputs"]["sigmas"] == "1, 0.5, 0"
-    (local / workflow_id).write_text("broken JSON")
+    assert model.load_template(workflow_id)["124"]["inputs"]["sigmas"] == "1, 0.5, 0"
+    (local / workflow_id / "workflow.json").write_text("broken JSON")
     broken = workflow_defaults.details(workflow_id)
-    assert broken["override"] and broken["error"] and not broken["fields"]
-    restored = workflow_defaults.reset(workflow_id)
-    assert fields(restored) == fields(factory)
-    assert not restored["override"]
+    assert broken["kind"] == "custom" and broken["error"] and not broken["fields"]
+    assert workflow_defaults.delete(workflow_id)["deleted"] == workflow_id
+    assert fields(workflow_defaults.details("pika")) == fields(factory)
 
 
 def test_comfyui_choices_are_on_demand_and_use_existing_metadata(local, monkeypatch):
     calls = []
     monkeypatch.setattr(inference_runtime, "available_names", lambda *args: calls.append(args) or ["new.safetensors"])
-    workflow_id = get_test_model("minimax_h3").template_path("classic").name
+    workflow_id = "classic"
     workflow_defaults.details(workflow_id)
     assert not calls
     assert workflow_defaults.choices(workflow_id, "LoraLoader", "lora_name") == ["new.safetensors"]
@@ -145,7 +147,7 @@ def test_comfyui_choices_are_on_demand_and_use_existing_metadata(local, monkeypa
     with pytest.raises(ValueError):
         workflow_defaults.choices(workflow_id, "LoraLoader", "strength_model")
     with pytest.raises(ValueError):
-        workflow_defaults.reset("../config.json")
+        workflow_defaults.delete("../config.json")
 
 
 def test_workflow_routes_round_trip(local):
@@ -154,11 +156,12 @@ def test_workflow_routes_round_trip(local):
     entries = client.get("/app/workflows").get_json()["workflows"]
     url = "/app/workflows/" + entries[0]["id"]
     detail = client.get(url).get_json()
-    response = client.post(url, json={"action": "save", "revision": detail["revision"], "changes": {"124.steps": 9}})
+    response = client.post(url, json={"action": "save", "revision": detail["revision"], "changes": {"124.steps": 9}, "name": "Custom Classic"})
     assert response.status_code == 200
     assert fields(response.get_json())["124.steps"] == 9
-    assert client.post(url, json={"action": "save", "revision": detail["revision"], "changes": {"124.steps": 10}}).status_code == 400
-    assert client.post(url, json={"action": "reset"}).get_json()["override"] is False
+    custom_url = "/app/workflows/" + response.get_json()["id"]
+    assert client.post(custom_url, json={"action": "save", "revision": detail["revision"], "changes": {"124.steps": 10}}).status_code == 400
+    assert client.post(custom_url, json={"action": "delete"}).get_json()["deleted"] == response.get_json()["id"]
     assert client.get("/app/workflows/not-a-workflow.json").status_code == 400
 
 @pytest.mark.parametrize("node,input_name", [
@@ -190,7 +193,7 @@ def test_unavailable_comfyui_choices_report_failure(monkeypatch, spec):
 
 def test_json_and_form_share_an_unsaved_draft_and_atomic_save(local):
     model = get_inference_model("minimax_h3")
-    workflow_id = model.template_path("classic").name
+    workflow_id = "classic"
     from tool.server.app import app
     client = app.test_client()
     url = "/app/workflows/" + workflow_id
@@ -210,26 +213,29 @@ def test_json_and_form_share_an_unsaved_draft_and_atomic_save(local):
     assert fields(draft)["127.unet_name"] == "new.safetensors"
     assert not local.exists()
     saved = client.post(url, json={"action": "save", "revision": initial["revision"],
-                                   "json": draft["json"], "changes": {"124.steps": 12}})
+                                   "json": draft["json"], "changes": {"124.steps": 12}, "name": "Edited"})
     assert saved.status_code == 200
     graph["124"]["inputs"]["steps"] = 12
-    assert model.load_template("classic") == graph
+    custom_id = saved.get_json()["id"]
+    assert model.load_template(custom_id) == graph
     assert json.loads(saved.get_json()["json"]) == graph
     assert model.load_template("classic", packaged=True) == original
     # Stale raw edits are protected by the same revision check.
-    assert client.post(url, json={"action": "save", "revision": initial["revision"],
+    custom_url = "/app/workflows/" + custom_id
+    assert client.post(custom_url, json={"action": "save", "revision": initial["revision"],
                                   "json": initial["json"], "changes": {}}).status_code == 400
-    assert client.post(url, json={"action": "reset"}).get_json()["override"] is False
+    assert client.post(custom_url, json={"action": "delete"}).get_json()["deleted"] == custom_id
     assert model.load_template("classic") == original
 
 
 @pytest.mark.parametrize("bad_json", ["{", "[]", '{"nodes": []}', '{"1": {"class_type": "Foo", "inputs": {}}}'])
 def test_invalid_raw_json_does_not_overwrite_workflow(local, bad_json):
     model = get_inference_model("minimax_h3")
-    workflow_id = model.template_path("classic").name
+    workflow_id = "classic"
     initial = workflow_defaults.details(workflow_id)
-    saved = workflow_defaults.save(workflow_id, initial["revision"], {"124.steps": 9})
-    path = local / workflow_id
+    saved = workflow_defaults.save(workflow_id, initial["revision"], {"124.steps": 9}, name="Custom")
+    workflow_id = saved["id"]
+    path = local / workflow_id / "workflow.json"
     before = path.read_bytes()
     with pytest.raises(ValueError):
         workflow_defaults.preview(workflow_id, {}, bad_json)
@@ -242,7 +248,7 @@ def test_metadata_choices_for_draft_node_source(local, monkeypatch):
     monkeypatch.setattr(inference_runtime, "available_names", lambda node, name, label: [node + "." + name])
     from tool.server.app import app
     client = app.test_client()
-    url = "/app/workflows/" + get_inference_model("minimax_h3").template_path("classic").name
+    url = "/app/workflows/" + "classic"
     assert client.get(url + "?node=KSamplerSelect&input=sampler_name").get_json() == {
         "choices": ["KSamplerSelect.sampler_name"]
     }
@@ -255,15 +261,14 @@ def test_former_test_override_remains_intact_and_visible(local):
     local.mkdir()
     old_path = local / model.LEGACY_WORKFLOW_FILES["classic"]
     old_path.write_text("former Test override")
-    workflow_id = model.template_path("classic").name
+    workflow_id = "classic"
     initial = workflow_defaults.details(workflow_id)
-    assert initial["previousTestOverride"] == str(old_path)
-    assert not initial["override"]
+    assert initial["kind"] == "factory"
     factory = get_inference_model("minimax_h3").load_template("classic")
     assert model.load_template("classic") == factory
-    workflow_defaults.save(workflow_id, initial["revision"], {"124.steps": 12})
-    assert model.load_template("classic")["124"]["inputs"]["steps"] == 12
-    workflow_defaults.reset(workflow_id)
+    custom = workflow_defaults.save(workflow_id, initial["revision"], {"124.steps": 12}, name="Local Test")
+    assert model.load_template(custom["id"])["124"]["inputs"]["steps"] == 12
+    workflow_defaults.delete(custom["id"])
     assert old_path.read_text() == "former Test override"
     assert model.load_template("classic") == factory
 
@@ -273,15 +278,16 @@ def test_flex_override_is_independent_of_pika_hd(local):
     test = get_test_model("minimax_h3")
     hd = model.load_template("pika")
     original = model.load_template("pika_flex")
-    workflow_id = model.template_path("pika_flex").name
+    workflow_id = "pika_flex"
     data = workflow_defaults.details(workflow_id)
     assert "previousTestOverride" not in data
     assert fields(data)["164.strength_model"] == 1
     assert fields(data)["124.sigmas"] == original["124"]["inputs"]["sigmas"]
-    updated = workflow_defaults.save(workflow_id, data["revision"], {"164.strength_model": 0.8})
-    assert updated["override"]
-    assert model.load_template("pika_flex") == test.load_template("pika_flex")
-    assert model.load_template("pika_flex")["164"]["inputs"]["strength_model"] == 0.8
+    updated = workflow_defaults.save(workflow_id, data["revision"], {"164.strength_model": 0.8}, name="Custom Flex")
+    assert updated["kind"] == "custom"
+    mode_id = updated["id"]
+    assert model.load_template(mode_id) == test.load_template(mode_id)
+    assert model.load_template(mode_id)["164"]["inputs"]["strength_model"] == 0.8
     assert model.load_template("pika") == test.load_template("pika") == hd
-    assert not workflow_defaults.reset(workflow_id)["override"]
+    assert workflow_defaults.delete(mode_id)["deleted"] == mode_id
     assert model.load_template("pika_flex") == original

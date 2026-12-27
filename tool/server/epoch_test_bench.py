@@ -1547,7 +1547,7 @@ def _candidate_elapsed_ms(started_at):
     return max(0, int(round((time.monotonic() - started_at) * 1000)))
 
 
-def _workflow_evidence(model, template, sampling_mode=None):
+def _workflow_evidence(model, template, sampling_mode=None, workflow_file=None):
     canonical = json.dumps(
         template,
         ensure_ascii=False,
@@ -1555,7 +1555,7 @@ def _workflow_evidence(model, template, sampling_mode=None):
         separators=(",", ":"),
     ).encode("utf-8")
     return {
-        "workflowFile": model.template_path(sampling_mode).name,
+        "workflowFile": workflow_file or model.template_path(sampling_mode).name,
         "workflowSha256": hashlib.sha256(canonical).hexdigest(),
     }
 
@@ -1580,6 +1580,8 @@ def prepare(folder_path, model_id=None):
         loras = _staged_loras_for_set(folder_path, model)
     except ValueError:
         loras = []
+    from .workflow_templates import mode_options
+    modes = mode_options(model.PROFILE_ID)
     defaults = model.template_settings(template)
     defaults["seed"] = _new_session_seed()
     setting_options = {}
@@ -1609,7 +1611,8 @@ def prepare(folder_path, model_id=None):
         "modelId": model.PROFILE_ID,
         "modelLabel": str(model.profile["label"]),
         "mediaKind": model.MEDIA_KIND,
-        "settings": list(model.settings),
+        "settings": list(model.settings) + (["samplingMode"] if "samplingMode" not in model.settings and len(modes) > 1 else []),
+        "modes": modes,
         "settingOptions": setting_options,
         "warnings": prepare_warnings,
         "workspacePromptPresent": bool(prompt_state["present"]),
@@ -2543,6 +2546,7 @@ def _new_inference_request(folder_path, prompt, settings=None, seed=None, name=N
     normalized_settings = model.normalize_settings(template, _new_session_seed, requested_settings)
 
     resolved_prompt, selections = resolve_test_wildcards(prompt, normalized_settings["seed"])
+    from .workflow_templates import workflow_snapshot
     request = {
         "modelId": model.PROFILE_ID,
         "mediaKind": model.MEDIA_KIND,
@@ -2552,7 +2556,8 @@ def _new_inference_request(folder_path, prompt, settings=None, seed=None, name=N
         "wildcardSelections": selections,
         "settings": dict(normalized_settings),
         "workflow": copy.deepcopy(template),
-        "workflowBindingsVersion": 2 if model.PROFILE_ID == "minimax_h3" else 1,
+        "workflowBindingsVersion": 3,
+        **workflow_snapshot(template),
         "candidateStrengths": strength_by_file,
         "campaignStaging": campaign_staging,
     }
@@ -3117,8 +3122,12 @@ def execute_inference(job_id, request, context):
         frozen_template = request.get("workflow")
         if not isinstance(frozen_template, dict):
             raise ValueError("Test inference job has no frozen workflow.")
-        evidence = _workflow_evidence(model, frozen_template, (request.get("settings") or {}).get("samplingMode"))
+        from .workflow_templates import frozen_workflow
         workflow_file = str(request.get("workflowFile") or "")
+        if request.get("workflowBindings") is not None:
+            frozen_template = frozen_workflow(model, request)
+        evidence = _workflow_evidence(model, frozen_template, (request.get("settings") or {}).get("samplingMode"),
+                                      workflow_file=workflow_file if request.get("workflowBindings") else None)
         source_mode = str((request.get("settings") or {}).get("samplingMode") or "")
         legacy_frozen = (
             model.PROFILE_ID == "minimax_h3"
@@ -3255,9 +3264,12 @@ def execute_inference(job_id, request, context):
             "elapsedMs": _candidate_elapsed_ms(started),
             "samplingMode": settings.get("samplingMode", "turbo"),
             "submittedSampling": sampling,
-            "samplingSteps": sampling["steps"] if sampling is not None else workflow.get("124", {}).get("inputs", {}).get("steps"),
+            "samplingSteps": sampling["steps"] if sampling is not None else None,
             "workflowFile": request.get("workflowFile"),
             "workflowSha256": request.get("workflowSha256"),
+            "workflowBindings": request.get("workflowBindings"),
+            "workflowLabel": request.get("workflowLabel"),
+            "workflowBindingsSha256": request.get("workflowBindingsSha256"),
             "effectiveWorkflow": workflow,
             "effectiveWorkflowSha256": hashlib.sha256(json.dumps(workflow, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest(),
         }
@@ -3451,6 +3463,9 @@ def _enqueue_frozen_test_request(folder_path, request, loras, include_base, lega
         "comfyLastContactAt": None,
         "settings": dict(request.get("settings") or {}),
         "workflowFile": str(request.get("workflowFile") or ""),
+        "workflowLabel": request.get("workflowLabel"),
+        "workflowBindings": request.get("workflowBindings"),
+        "workflowBindingsSha256": request.get("workflowBindingsSha256"),
         "workflowSha256": str(request.get("workflowSha256") or ""),
         "includeBase": bool(include_base),
         "candidates": [
@@ -3687,6 +3702,9 @@ def reconcile_startup():
                         "settings": dict(request.get("settings") or {}),
                         "workflow": copy.deepcopy(request.get("workflow") or {}),
                         "workflowBindingsVersion": request.get("workflowBindingsVersion"),
+                        "workflowBindings": request.get("workflowBindings"),
+                        "workflowLabel": request.get("workflowLabel"),
+                        "workflowBindingsSha256": request.get("workflowBindingsSha256"),
                         "workflowFile": str(request.get("workflowFile") or ""),
                         "workflowSha256": str(request.get("workflowSha256") or ""),
                     },

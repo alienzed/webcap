@@ -2,8 +2,9 @@ import copy
 
 from .common import validate_test_seed
 from ..inference_models import h3 as inference_h3
+from ..workflow_templates import inputs as bound_inputs
 from ..inference_models.h3 import (
-    WORKFLOW_FILES, WORKFLOW_BINDINGS, OUTPUT_EXTENSIONS, ASPECT_RATIO_OPTIONS,
+    OUTPUT_EXTENSIONS, ASPECT_RATIO_OPTIONS,
     normalize_sampling_mode, default_prompt, available_lora_names, resolve_assets,
 )
 
@@ -53,13 +54,13 @@ def normalize_settings(workflow, new_seed, values=None):
         "megapixels": selected_megapixels,
         "duration": selected_duration,
         "strength": selected_strength,
-        "samplingMode": normalize_sampling_mode(selected.get("samplingMode")),
+        "samplingMode": normalize_sampling_mode(selected.get("samplingMode"), workflow=workflow),
         "seed": selected_seed,
     }
 
 
 def workflow_seed(workflow):
-    inputs = ((workflow.get("129") or {}).get("inputs") or {}) if isinstance(workflow, dict) else {}
+    inputs = bound_inputs(workflow, "seed") if isinstance(workflow, dict) else {}
     try:
         return int(inputs.get("noise_seed"))
     except (TypeError, ValueError) as exc:
@@ -72,7 +73,7 @@ def build_workflow(template, prompt, comfy_lora_name, settings=None, strength_mo
         selected["seed"] = workflow_seed(template)
     workflow = copy.deepcopy(template)
     # Test resolves wildcards once for the entire sweep before binding.
-    workflow["146"]["inputs"]["mode"] = "fixed"
+    bound_inputs(workflow, "prompt")["mode"] = "fixed"
     loras = [{"name": comfy_lora_name, "strength": strength_model,
               "strengthClip": strength_clip}] if comfy_lora_name else []
     return inference_h3.bind_task_inputs(workflow, prompt, selected, loras, {}, filename_prefix)
@@ -86,7 +87,7 @@ def build_legacy_workflow(template, prompt, comfy_lora_name, settings=None, stre
     if "seed" not in selected:
         selected["seed"] = workflow_seed(template)
     try:
-        prompt_inputs = workflow["146"]["inputs"]
+        prompt_inputs = bound_inputs(workflow, "prompt")
         prompt_inputs["wildcard_text"] = prompt
         prompt_inputs["populated_text"] = prompt
         prompt_inputs["mode"] = "fixed"
@@ -96,16 +97,16 @@ def build_legacy_workflow(template, prompt, comfy_lora_name, settings=None, stre
             lora_inputs["strength_model"] = strength_model
             lora_inputs["strength_clip"] = strength_clip
         else:
-            power_inputs = workflow["138"]["inputs"]
+            power_inputs = bound_inputs(workflow, "contentLoras")
             power_inputs["model"] = workflow["148"]["inputs"]["model"]
             power_inputs["clip"] = workflow["148"]["inputs"]["clip"]
             workflow.pop("148", None)
-        workflow["115"]["inputs"]["aspect_ratio"] = selected["aspectRatio"]
-        workflow["115"]["inputs"]["megapixels"] = selected["megapixels"]
-        workflow["133"]["inputs"]["value"] = selected["duration"]
-        workflow["129"]["inputs"]["noise_seed"] = selected["seed"]
+        bound_inputs(workflow, "resolution")["aspect_ratio"] = selected["aspectRatio"]
+        bound_inputs(workflow, "resolution")["megapixels"] = selected["megapixels"]
+        bound_inputs(workflow, "duration")["value"] = selected["duration"]
+        bound_inputs(workflow, "seed")["noise_seed"] = selected["seed"]
         if filename_prefix:
-            workflow["141"]["inputs"]["filename_prefix"] = str(filename_prefix)
+            bound_inputs(workflow, "output")["filename_prefix"] = str(filename_prefix)
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError("MiniMax H3 Test Bench workflow is missing required test inputs.") from exc
     return workflow

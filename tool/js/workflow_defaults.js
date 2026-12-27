@@ -1,11 +1,41 @@
 var workflowDefaultsEditor = null;
 
+// All three generation surfaces consume the same catalogue. Settings reloads
+// just their mode controls after a successful mutation, never their drafts.
+function workflowModeLabel(modes, id) {
+  var item = (modes || []).find(function (mode) { return mode.id === id; });
+  return item ? item.label : ({
+    classic: 'Classic', pika: 'Pika HD', pika_flex: 'Pika Flex', quality: 'Quality',
+    no_turbo: 'Quality', lightx2v: 'LightX2V', turbo: 'PDMD (retired)', krea2: 'Krea2'
+  }[id] || id);
+}
+function workflowModeOptions(modes, selected, escapeHtml) {
+  modes = modes || [];
+  var result = modes.map(function (mode) {
+    return '<option value="' + escapeHtml(mode.id) + '"' + (mode.id === selected ? ' selected' : '') +
+      '>' + (mode.custom ? '✎ ' : '') + escapeHtml(mode.label) + '</option>';
+  });
+  if (selected && !modes.some(function (mode) { return mode.id === selected; })) {
+    result.push('<option value="' + escapeHtml(selected) + '" selected disabled>' +
+      escapeHtml(selected === 'turbo' ? 'PDMD (retired)' : 'Unavailable · ' + selected) + '</option>');
+  }
+  return result.join('');
+}
+function workflowModeRefresh(catalogue) {
+  var available = catalogue.filter(function (mode) { return !mode.error; });
+  window.updateGenerateWorkflowModes(available);
+  window.updateTestWorkflowModes(available);
+  window.updateStoryboardWorkflowModes(available);
+}
+
 function workflowDefaultsOpen() {
   if (workflowDefaultsEditor) return;
   var picker = document.getElementById('workflow-defaults-select');
   var fields = document.getElementById('workflow-defaults-fields');
   var formTab = document.getElementById('workflow-defaults-form-tab');
   var jsonTab = document.getElementById('workflow-defaults-json-tab');
+  var bindingsTab = document.getElementById('workflow-defaults-bindings-tab');
+  var duplicate = document.getElementById('workflow-defaults-duplicate');
   var editor = document.getElementById('workflow-defaults-json');
   var source = document.getElementById('workflow-defaults-source');
   var status = document.getElementById('workflow-defaults-status');
@@ -18,11 +48,13 @@ function workflowDefaultsOpen() {
   var endpoint = function () { return '/app/workflows/' + encodeURIComponent(picker.value); };
   var dirty = function () {
     return !!state.draft && (Object.keys(state.changes).length > 0 ||
-      (state.view === 'json' ? editor.value : state.draft.json) !== state.details.json);
+      (state.view === 'json' ? editor.value : state.draft.json) !== state.details.json ||
+      (state.view === 'bindings' ? editor.value : state.draft.bindings) !== state.details.bindings);
   };
   function draftPayload(action) {
     return { action: action, revision: state.details.revision,
-      json: state.view === 'json' ? editor.value : state.draft.json, changes: state.changes };
+      json: state.view === 'json' ? editor.value : state.draft.json,
+      bindings: state.view === 'bindings' ? editor.value : state.draft.bindings, changes: state.changes };
   }
   state.canDiscard = function () {
     return !state.mutating && (!dirty() || window.confirm('Discard unsaved workflow changes?'));
@@ -40,12 +72,15 @@ function workflowDefaultsOpen() {
     picker.disabled = state.busy || !picker.options.length;
     reload.disabled = state.busy || !picker.value;
     save.disabled = state.busy || !state.details || !!state.details.error || !dirty();
-    reset.disabled = state.busy || !state.details || !state.details.override;
-    formTab.disabled = jsonTab.disabled = state.busy || !state.draft;
+    reset.disabled = state.busy || !state.details || state.details.kind === 'factory';
+    duplicate.disabled = state.busy || !state.draft;
+    save.textContent = state.details && state.details.kind === 'custom' ? 'Save mode' : 'Save as new mode';
+    formTab.disabled = jsonTab.disabled = bindingsTab.disabled = state.busy || !state.draft;
     formTab.setAttribute('aria-pressed', String(state.view === 'form'));
     jsonTab.setAttribute('aria-pressed', String(state.view === 'json'));
+    bindingsTab.setAttribute('aria-pressed', String(state.view === 'bindings'));
     fields.hidden = state.view !== 'form';
-    editor.hidden = state.view !== 'json';
+    editor.hidden = state.view === 'form';
     editor.disabled = state.busy || !state.draft;
     fields.querySelectorAll('input, button, select').forEach(function (input) { input.disabled = state.busy; });
   }
@@ -56,10 +91,8 @@ function workflowDefaultsOpen() {
     state.draft = details.error ? null : details;
     editor.value = details.json || '';
     fields.replaceChildren();
-    source.textContent = (details.override ? 'Local override: ' : 'Factory defaults. Override path: ') + details.path;
-    if (details.previousTestOverride) {
-      source.textContent += ' Previous Test-only override retained, no longer active: ' + details.previousTestOverride;
-    }
+    source.textContent = (details.kind === 'factory' ? 'Factory · Save as a new mode to customize. ' :
+      details.kind === 'legacy' ? 'Local legacy graph · Save as a new mode to customize. ' : 'Custom mode · ') + details.path;
     if (details.error) {
       state.view = 'form';
       message(details.error, true);
@@ -71,8 +104,9 @@ function workflowDefaultsOpen() {
 
   function renderView() {
     fields.replaceChildren();
-    if (state.view === 'json') {
-      editor.value = state.draft.json;
+    if (state.view !== 'form') {
+      editor.value = state.view === 'bindings' ? state.draft.bindings : state.draft.json;
+      editor.setAttribute('aria-label', state.view === 'bindings' ? 'WebCap bindings JSON' : 'ComfyUI API workflow JSON');
       controls();
       return;
     }
@@ -96,16 +130,24 @@ function workflowDefaultsOpen() {
       var caption = document.createElement('label');
       caption.className = 'app-settings-field-label';
       caption.textContent = field.label;
-      var input = document.createElement('input');
+      var input = document.createElement(field.kind === 'enum' ? 'select' : 'input');
       input.id = 'workflow-defaults-value-' + index;
       caption.htmlFor = input.id;
-      input.type = field.kind === 'boolean' ? 'checkbox' :
+      if (field.kind !== 'enum') input.type = field.kind === 'boolean' ? 'checkbox' :
         (field.kind === 'integer' || field.kind === 'number' ? 'number' : 'text');
       if (input.type === 'number') input.step = field.kind === 'integer' ? '1' : 'any';
       if (input.type === 'checkbox') input.checked = field.value === true;
-      else input.value = field.value;
+      else if (field.kind === 'enum') {
+        field.enumOptions.forEach(function (choice, i) {
+          var option = document.createElement('option');
+          option.value = String(i);
+          option.textContent = choice.label;
+          option.selected = choice.value === field.value;
+          input.append(option);
+        });
+      } else input.value = field.value;
       function changed() {
-        var value = input.type === 'checkbox' ? input.checked :
+        var value = field.kind === 'enum' ? field.enumOptions[Number(input.value)].value : input.type === 'checkbox' ? input.checked :
           (input.type === 'number' ? (input.value === '' ? null : Number(input.value)) : input.value);
         if (value === field.value) delete state.changes[field.id];
         else state.changes[field.id] = value;
@@ -205,7 +247,7 @@ function workflowDefaultsOpen() {
     // Apply draft edits via the same server parser/field extraction as Save,
     // without touching disk or involving ComfyUI.
     if (!Object.keys(state.changes).length &&
-        (state.view !== 'json' || editor.value === state.draft.json)) {
+        (state.view === 'form' || editor.value === (state.view === 'json' ? state.draft.json : state.draft.bindings))) {
       state.view = view;
       renderView();
       return;
@@ -229,6 +271,7 @@ function workflowDefaultsOpen() {
   }
   formTab.onclick = function () { changeView('form'); };
   jsonTab.onclick = function () { changeView('json'); };
+  bindingsTab.onclick = function () { changeView('bindings'); };
   editor.oninput = controls;
 
   function requestDetails(payload) {
@@ -245,8 +288,13 @@ function workflowDefaultsOpen() {
         controls();
         return;
       }
-      message(payload ? (payload.action === 'reset' ? 'Factory defaults restored.' : 'Workflow saved.') : '');
-      render(JSON.parse(body));
+      var response = JSON.parse(body);
+      if (payload) {
+        loadCatalogue(response.id || '', true, payload.action === 'delete' ? 'Custom mode deleted.' : 'Mode saved.');
+      } else {
+        message('');
+        render(response);
+      }
     };
     if (payload) HttpModule.postJson(endpoint(), payload, callback);
     else {
@@ -269,42 +317,62 @@ function workflowDefaultsOpen() {
     requestDetails();
   };
   reload.onclick = function () { if (state.canDiscard()) requestDetails(); };
-  save.onclick = function () {
-    if (!state.busy && state.details && dirty()) {
-      requestDetails(draftPayload('save'));
+  function saveMode(copy) {
+    if (state.busy || !state.draft) return;
+    var payload = draftPayload('save');
+    if (copy || state.details.kind !== 'custom') {
+      var name = window.prompt('Name for the new mode', state.details.label + ' (custom)');
+      if (name === null || !name.trim()) return;
+      payload.name = name.trim();
+      payload.duplicate = copy;
     }
-  };
+    requestDetails(payload);
+  }
+  save.onclick = function () { if (dirty()) saveMode(false); };
+  duplicate.onclick = function () { saveMode(true); };
   reset.onclick = function () {
-    if (!state.busy && state.details && state.details.override &&
-        window.confirm('Delete this workflow’s entire local override and restore the shipped JSON?')) {
-      requestDetails({ action: 'reset' });
+    if (!state.busy && state.details && state.details.kind !== 'factory' &&
+        window.confirm('Delete this local mode? Existing frozen jobs and Takes are retained.')) {
+      requestDetails({ action: 'delete' });
     }
   };
+
+  function loadCatalogue(selected, changed, successMessage) {
+    state.busy = true;
+    controls();
+    HttpModule.get('/app/workflows', function (code, body) {
+      if (!alive()) return;
+      state.busy = false;
+      if (code !== 200) {
+        message(getErrorMessage(body, 'Could not load workflows. Close and reopen to retry.'), true);
+        controls();
+        return;
+      }
+      var catalogue = JSON.parse(body).workflows;
+      picker.replaceChildren();
+      catalogue.forEach(function (workflow) {
+        var option = document.createElement('option');
+        option.value = workflow.id;
+        option.textContent = (workflow.custom ? '✎ ' : '') +
+          (workflow.modelId === 'minimax_h3' ? 'H3 · ' : workflow.modelId === 'krea2_raw' ? 'Krea2 · ' : '') +
+          workflow.label + (workflow.error ? ' (invalid)' : '');
+        picker.append(option);
+      });
+      if (changed) workflowModeRefresh(catalogue);
+      if (selected) picker.value = selected;
+      if (!picker.value && picker.options.length) picker.selectedIndex = 0;
+      if (picker.value) requestDetails();
+      else { message(successMessage || 'No registered inference workflows.'); controls(); }
+    });
+  }
 
   picker.replaceChildren();
   fields.replaceChildren();
   source.textContent = '';
   editor.value = '';
-  state.busy = true;
-  controls();
   message('Loading workflows...');
-  HttpModule.get('/app/workflows', function (code, body) {
-    if (!alive()) return;
-    state.busy = false;
-    if (code !== 200) {
-      message(getErrorMessage(body, 'Could not load workflows. Close and reopen to retry.'), true);
-      controls();
-      return;
-    }
-    JSON.parse(body).workflows.forEach(function (workflow) {
-      var option = document.createElement('option');
-      option.value = workflow.id;
-      option.textContent = workflow.label;
-      picker.append(option);
-    });
-    if (picker.value) requestDetails();
-    else { message('No registered inference workflows.'); controls(); }
-  });
+  loadCatalogue('', false);
+
 }
 
 function workflowDefaultsClose() {

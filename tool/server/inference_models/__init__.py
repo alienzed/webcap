@@ -2,7 +2,7 @@ from pathlib import Path
 
 from ..training_profiles import MINIMAX_H3_PROFILE_ID, KREA2_PROFILE_ID, profile
 from . import h3, krea2
-from ..workflow_templates import load_workflow, require_bindings
+from ..workflow_templates import load_model_workflow, mode_entry, mode_options
 
 
 _TEMPLATE_ROOT = Path(__file__).resolve().parents[2] / "templates" / "comfyui"
@@ -38,13 +38,13 @@ class InferenceModel:
         self.references = tuple(spec.get("references") or ())
 
     def template_path(self, sampling_mode=None):
-        files = getattr(self.adapter, "WORKFLOW_FILES", None)
-        return _TEMPLATE_ROOT / files[self.adapter.normalize_sampling_mode(sampling_mode)] if files else self.TEMPLATE_PATH
+        return mode_entry(self.PROFILE_ID, sampling_mode)["path"]
 
     def load_template(self, sampling_mode=None, *, packaged=False):
-        workflow = load_workflow(self.template_path(sampling_mode), packaged=packaged)
-        require_bindings(workflow, self.adapter.WORKFLOW_BINDINGS)
-        return workflow
+        return load_model_workflow(self.PROFILE_ID, sampling_mode, packaged=packaged)
+
+    def mode_options(self):
+        return mode_options(self.PROFILE_ID)
 
     def __getattr__(self, name):
         return getattr(self.adapter, name)

@@ -1,22 +1,10 @@
 import copy
 
-from ..h3_sampling import normalize_mode as normalize_sampling_mode, sampling_steps
+from ..h3_sampling import normalize_mode as normalize_sampling_mode, sampling_steps, lora_slots
+from ..workflow_templates import definition_of, node_id, inputs as bound_inputs
 
-from .common import normalize_name, validate_seed
+from .common import normalize_name, validate_seed, resolve_graph_assets, workflow_lora_names
 
-
-WORKFLOW_FILES = {"turbo": "minimax_h3_inference_single_api.json", "lightx2v": "minimax_h3_inference_lightx2v_api.json", "classic": "minimax_h3_inference_classic_api.json", "quality": "minimax_h3_inference_no_turbo_api.json", "pika": "minimax_h3_inference_pika_api.json", "pika_flex": "minimax_h3_inference_pika_flex_api.json"}
-
-# These are the existing task input boundaries, not rendering policy.
-WORKFLOW_BINDINGS = (
-    ("146", "ImpactWildcardProcessor", ("wildcard_text", "populated_text", "mode", "seed")),
-    ("115", "ResolutionSelector", ("aspect_ratio", "megapixels")),
-    ("133", "PrimitiveFloat", ("value",)),
-    ("129", "RandomNoise", ("noise_seed",)),
-    ("138", "Power Lora Loader (rgthree)", ("model", "clip")),
-    ("131", "MiniMaxH3ImageToVideo", ("prompt", "clip")),
-    ("141", "VHS_VideoCombine", ("filename_prefix",)),
-)
 
 OUTPUT_EXTENSIONS = (".mp4",)
 ASPECT_RATIO_OPTIONS = (
@@ -32,7 +20,7 @@ ASPECT_RATIO_OPTIONS = (
 
 
 def default_prompt(workflow):
-    inputs = ((workflow.get("146") or {}).get("inputs") or {})
+    inputs = bound_inputs(workflow, "prompt")
     prompt = str(inputs.get("wildcard_text") or inputs.get("populated_text") or "").strip()
     if not prompt:
         raise ValueError("MiniMax H3 workflow has no default prompt.")
@@ -40,13 +28,13 @@ def default_prompt(workflow):
 
 
 def template_settings(workflow):
-    resolution = ((workflow.get("115") or {}).get("inputs") or {})
-    duration = ((workflow.get("133") or {}).get("inputs") or {})
+    resolution = bound_inputs(workflow, "resolution")
+    duration = bound_inputs(workflow, "duration")
     return {
         "aspectRatio": str(resolution.get("aspect_ratio") or "").strip(),
         "megapixels": float(resolution.get("megapixels") or 0),
         "duration": float(duration.get("value") or 0),
-        "samplingMode": "classic",
+        "samplingMode": definition_of(workflow)["id"],
     }
 
 
@@ -71,7 +59,7 @@ def normalize_settings(workflow, new_seed, values=None):
         "aspectRatio": aspect,
         "megapixels": megapixels,
         "duration": duration,
-        "samplingMode": normalize_sampling_mode(selected.get("samplingMode")),
+        "samplingMode": normalize_sampling_mode(selected.get("samplingMode"), workflow=workflow),
         "seed": seed,
     }
 
@@ -85,51 +73,11 @@ def available_lora_names(available_names):
 
 
 def resolve_assets(template, available_names, resolve_name, *, candidate_node=None):
-    workflow = copy.deepcopy(template)
-    specs = (
-        ("127", "UNETLoader", "unet_name", "diffusion model"),
-        ("128", "CLIPLoader", "clip_name", "CLIP model"),
-        ("119", "VAELoader", "vae_name", "video VAE"),
-        ("120", "VAELoader", "vae_name", "audio VAE"),
-    )
-    cache = {}
-    try:
-        for node_id, node_type, input_name, label in specs:
-            inputs = workflow[node_id]["inputs"]
-            key = (node_type, input_name)
-            if key not in cache:
-                cache[key] = available_names(node_type, input_name, label)
-            inputs[input_name] = resolve_name(inputs[input_name], cache[key], label)
-        fixed_nodes = [
-            workflow[node_id]["inputs"] for node_id in ("148", "164")
-            if node_id in workflow and node_id != candidate_node
-        ]
-        fixed_power = [
-            value for value in workflow["138"]["inputs"].values()
-            if isinstance(value, dict) and value.get("on") is True and str(value.get("lora") or "").strip()
-        ]
-        if fixed_nodes or fixed_power:
-            available_loras = available_lora_names(available_names)
-            for inputs in fixed_nodes:
-                inputs["lora_name"] = resolve_name(inputs["lora_name"], available_loras, "LoRA")
-            for entry in fixed_power:
-                entry["lora"] = resolve_name(entry["lora"], available_loras, "LoRA")
-    except (KeyError, TypeError) as exc:
-        raise ValueError("MiniMax H3 workflow is missing required model inputs.") from exc
-    return workflow
+    return resolve_graph_assets(template, available_names, resolve_name, candidate_node=candidate_node)
 
 
 def base_loras(workflow):
-    names = [
-        str(inputs["lora_name"]).strip()
-        for node_id in ("148", "164")
-        if (inputs := (workflow.get(node_id) or {}).get("inputs") or {}).get("lora_name")
-    ]
-    names.extend(
-        str(value["lora"]) for value in workflow["138"]["inputs"].values()
-        if isinstance(value, dict) and value.get("on") is True and value.get("lora")
-    )
-    return names
+    return workflow_lora_names(workflow)
 
 
 def build_workflow(template, prompt, settings, loras, uploaded_references, filename_prefix, available_names, resolve_name):
@@ -145,18 +93,18 @@ def build_workflow(template, prompt, settings, loras, uploaded_references, filen
 def bind_task_inputs(workflow, prompt, settings, loras, uploaded_references, filename_prefix):
     """Bind the same task inputs to an asset-resolved graph on all H3 surfaces."""
     selected = dict(settings or {})
-    prompt_inputs = workflow["146"]["inputs"]
+    prompt_inputs = bound_inputs(workflow, "prompt")
     prompt_inputs["wildcard_text"] = prompt
     prompt_inputs["populated_text"] = prompt
     prompt_inputs["seed"] = selected["seed"]
-    workflow["115"]["inputs"]["aspect_ratio"] = selected["aspectRatio"]
-    workflow["115"]["inputs"]["megapixels"] = selected["megapixels"]
-    workflow["133"]["inputs"]["value"] = selected["duration"]
-    workflow["129"]["inputs"]["noise_seed"] = selected["seed"]
+    bound_inputs(workflow, "resolution")["aspect_ratio"] = selected["aspectRatio"]
+    bound_inputs(workflow, "resolution")["megapixels"] = selected["megapixels"]
+    bound_inputs(workflow, "duration")["value"] = selected["duration"]
+    bound_inputs(workflow, "seed")["noise_seed"] = selected["seed"]
     if filename_prefix is not None:
-        workflow["141"]["inputs"]["filename_prefix"] = filename_prefix
+        bound_inputs(workflow, "output")["filename_prefix"] = filename_prefix
 
-    power = workflow["138"]["inputs"]
+    power = bound_inputs(workflow, "contentLoras")
     existing = {normalize_name(name) for name in base_loras(workflow)}
     next_index = 1
     for item in loras or []:
@@ -175,78 +123,50 @@ def bind_task_inputs(workflow, prompt, settings, loras, uploaded_references, fil
         existing.add(normalize_name(resolved))
         next_index += 1
 
-    for role, node_id in {"first_frame": "190", "last_frame": "191"}.items():
+    for role in ("first_frame", "last_frame"):
         image_name = str((uploaded_references or {}).get(role) or "").strip()
         if not image_name:
             continue
-        if node_id in workflow:
-            raise ValueError("H3 workflow occupies reserved reference insertion node " + node_id)
-        workflow[node_id] = {
+        ref_id = definition_of(workflow).get("referenceIds", {}).get(role)
+        if not ref_id or ref_id in workflow:
+            ref_id = str(max((int(k) for k in workflow if k.isdecimal()), default=0) + 1)
+        workflow[ref_id] = {
             "inputs": {"image": image_name},
             "class_type": "LoadImage",
             "_meta": {"title": "Generate " + role.replace("_", " ")},
         }
-        workflow["131"]["inputs"][role] = [node_id, 0]
+        bound_inputs(workflow, "conditioning")[role] = [ref_id, 0]
     return workflow
 
 
 def effective_input(workflow, *, fixed_slots=None):
-    prompt_inputs = ((workflow.get("146") or {}).get("inputs") or {})
-    resolution = ((workflow.get("115") or {}).get("inputs") or {})
-    duration = ((workflow.get("133") or {}).get("inputs") or {})
-    noise = ((workflow.get("129") or {}).get("inputs") or {})
-    power = ((workflow.get("138") or {}).get("inputs") or {})
+    prompt_inputs = bound_inputs(workflow, "prompt")
+    resolution = bound_inputs(workflow, "resolution")
+    duration = bound_inputs(workflow, "duration")
+    noise = bound_inputs(workflow, "seed")
 
     references = {}
-    for role, node_id in {"first_frame": "190", "last_frame": "191"}.items():
-        inputs = ((workflow.get(node_id) or {}).get("inputs") or {})
-        image = str(inputs.get("image") or "").strip()
-        if image:
-            references[role] = image
+    for role in ("first_frame", "last_frame"):
+        link = bound_inputs(workflow, "conditioning").get(role)
+        if isinstance(link, list) and len(link) == 2:
+            image = str(workflow.get(link[0], {}).get("inputs", {}).get("image") or "").strip()
+            if image:
+                references[role] = image
 
-    loras = []
-    fixed_power_loras = []
-    for key, value in power.items():
-        if not isinstance(value, dict) or value.get("on") is not True:
-            continue
-        name = str(value.get("lora") or "").strip()
-        if not name:
-            continue
-        strength = value.get("strength", 1.0)
-        strength = 1.0 if strength in (None, "") else float(strength)
-        clip_value = value.get("strengthTwo")
-        strength_clip = strength if clip_value is None else float(clip_value)
-        if fixed_slots is not None and ("138", key) in fixed_slots:
-            fixed_power_loras.append({"name": name, "strengthModel": strength, "strengthClip": strength_clip})
+    loras, required_loras = [], []
+    power_id = node_id(workflow, "contentLoras")
+    for slot, item in lora_slots(workflow).items():
+        name, strength, clip_strength = item["name"], item["strength"], item["strengthClip"]
+        if slot[0] != power_id or (fixed_slots is not None and slot in fixed_slots):
+            required_loras.append({"name": name, "strengthModel": strength, "strengthClip": clip_strength})
         else:
-            loras.append({"name": name, "strength": strength, **({"strengthClip": strength_clip} if strength_clip != strength else {})})
-
-    turbo = ((workflow.get("148") or {}).get("inputs") or {})
-    required_loras = ([{
-        "name": str(turbo.get("lora_name") or ""),
-        "strengthModel": float(turbo.get("strength_model", 1.0)),
-        "strengthClip": float(turbo.get("strength_clip", 1.0)),
-    }] if turbo.get("lora_name") else [])
-
-    pika = ((workflow.get("164") or {}).get("inputs") or {})
-    if pika.get("lora_name"):
-        required_loras.append({
-            "name": str(pika["lora_name"]),
-            "strengthModel": float(pika["strength_model"]),
-            "strengthClip": 0.0,
-        })
-
-    required_loras.extend(fixed_power_loras)
+            loras.append({"name": name, "strength": strength, **({"strengthClip": clip_strength} if clip_strength != strength else {})})
     assets = {}
-    for node_id, key, label in (
-        ("127", "unet_name", "diffusion"),
-        ("128", "clip_name", "textEncoder"),
-        ("119", "vae_name", "videoVae"),
-        ("120", "vae_name", "audioVae"),
-    ):
-        value = ((workflow.get(node_id) or {}).get("inputs") or {}).get(key)
+    for role, key in (("diffusion", "unet_name"), ("textEncoder", "clip_name"),
+                      ("videoVae", "vae_name"), ("audioVae", "vae_name")):
+        value = bound_inputs(workflow, role).get(key)
         if value:
-            assets[label] = str(value)
+            assets[role] = str(value)
 
     effective = {
         "prompt": str(prompt_inputs.get("populated_text") or prompt_inputs.get("wildcard_text") or ""),
@@ -260,7 +180,7 @@ def effective_input(workflow, *, fixed_slots=None):
         "assets": assets,
         "loras": loras,
     }
-    if "124" in workflow:
+    if node_id(workflow, "scheduler") in workflow:
         effective["samplingSteps"] = sampling_steps(workflow)
     return effective
 

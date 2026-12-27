@@ -283,7 +283,7 @@ def test_running_session_progress_uses_processed_over_total_and_updates_live():
     assert "progress.className = 'test-generations-session-progress';" in render_block
     assert "progress.setAttribute('role', 'progressbar');" in render_block
     assert "var processed = Math.max(0, completed + failed);" in sync_block
-    assert "fill.style.width = percent.toFixed(1) + '%';" in sync_block
+    assert "fill.style.width = width;" in sync_block
 
 
 def test_active_session_row_surfaces_live_elapsed_time():
@@ -297,16 +297,17 @@ def test_active_session_row_uses_live_polled_progress():
     script = (ROOT / "tool/js/test_generations.js").read_text(encoding="utf-8")
     assert "function sessionStatusText(session)" in script
     block = script.split("function syncVisibleSessionProgress(status)", 1)[1].split("function renderSessions", 1)[0]
-    assert "meta.textContent = sessionStatusText(status);" in block
+    assert "if (meta && meta.textContent !== text) meta.textContent = text;" in block
     assert "progress.setAttribute('aria-valuenow', String(processed));" in block
-    assert "if (fill) fill.style.width = percent.toFixed(1) + '%';" in block
+    assert "fill.style.width = width;" in block
     render = script.split("function renderStatus(status)", 1)[1].split("function pollStatus()", 1)[0]
     assert "syncVisibleSessionProgress(status || {});" in render
 
 def test_test_generations_persists_only_against_its_current_set():
     script = (ROOT / "tool" / "js" / "test_generations.js").read_text(encoding="utf-8")
 
-    assert "currentSession = String(status.session || '')" in script
+    assert "var nextSession = String(status.session || '')" in script
+    assert "currentSession = nextSession;" in script
     assert "function owningSetFolder(folder)" in script
     assert "launchFolder = owningSetFolder((state && state.folder) || '')" in script
     assert "folder: owningSetFolder(launchFolder || (state && state.folder) || '')" in script
@@ -323,18 +324,18 @@ def test_test_generations_compare_mode_reuses_current_session_results():
     assert "test-generations-view-grid-btn" in script
     assert "test-generations-view-compare-btn" in script
     assert "function setResultsView(mode)" in script
-    assert "function renderCompare(status)" in script
+    assert "function renderCompare(status, navigate)" in script
     assert "function comparePairs(status)" in script
     assert "var pair = pairs[compareIndex];" in script
     assert "compareIndex = Math.max(0, compareIndex - 1);" in script
-    assert "compareIndex = Math.min(Math.max(0, comparePairs(currentStatus).length - 1), compareIndex + 1);" in script
+    assert "compareIndex = Math.min(Math.max(0, compareNavigationPairs(currentStatus).length - 1), compareIndex + 1);" in script
     assert "function syncCompareVideos(videos)" in script
     assert "video.addEventListener('play'" in script
     assert "video.addEventListener('pause'" in script
     assert "video.addEventListener('seeked'" in script
     assert "video.addEventListener('ratechange'" in script
     assert "function sharedTestCard(result, status, className, muted, failed)" in script
-    compare_block = script.split("function renderCompare(status)", 1)[1].split("function renderResults(status)", 1)[0]
+    compare_block = script.split("function renderCompare(status, navigate)", 1)[1].split("function renderResults(status)", 1)[0]
     result_block = script.split("function renderResults(status)", 1)[1].split("function syncActiveRunControls(status)", 1)[0]
     assert "sharedTestCard(result, status, 'test-generations-compare-item', true)" in compare_block
     assert "sharedTestCard(result, status, 'test-generations-result-card', false)" in result_block
@@ -386,7 +387,7 @@ def test_selected_test_session_rehydrates_across_navigation_and_queue_handoff():
     assert "currentSessionFolder === launchFolder" in open_pane
     assert "currentSessionModel === requestedModelId" in open_pane
     assert "request('test_open_session', { session: currentSession })" in open_pane
-    assert "request('test_open_session', { session: sessionToOpen })" in open_pane
+    assert "request('test_open_session', { session: activitySession })" in open_pane
     assert "if (generation !== openGeneration || !isOpen()) return;" in open_pane
     assert "function selectSessionStatus(status)" in script
 
@@ -396,7 +397,7 @@ def test_test_polling_keeps_active_worker_status_separate_from_selected_preview(
     assert "syncActiveRunControls(status);" in poll
     assert "if (currentSession === activeSession)" in poll
     assert "else if (selectedPreviewLive)" in poll
-    assert "renderStatus(selectedStatus);" in poll
+    assert "if (currentPreview()) refreshSelectedStatus(selectedStatus);" in poll
     assert "selectSessionStatus(" not in poll
     assert "testStatusHasPendingWork(currentStatus)" in poll
     assert "refreshActivityButtonIfDue(15000);" in poll
@@ -555,7 +556,7 @@ def test_result_card_transport_remains_always_visible_without_toggle():
 
 def test_compare_polling_preserves_video_elements_and_refreshes_navigation_only():
     script = (ROOT / "tool/js/test_generations.js").read_text(encoding="utf-8")
-    block = script.split("function renderCompare(status)", 1)[1].split("function renderResults(status)", 1)[0]
+    block = script.split("function renderCompare(status, navigate)", 1)[1].split("function renderResults(status)", 1)[0]
     assert "var compareKey = sessionName + '|'" in block
     assert "host.dataset.compareKey = compareKey;" in block
     assert "host.querySelector('.test-generations-compare-stage')" in block
@@ -563,12 +564,12 @@ def test_compare_polling_preserves_video_elements_and_refreshes_navigation_only(
     assert "existingNext.disabled = compareIndex >= pairs.length - 1;" in block
     assert "existingPosition.textContent = (compareIndex + 1) + ' / ' + pairs.length;" in block
     assert block.index("if (String(host.dataset.compareKey || '') === compareKey") < block.index("host.innerHTML = '';")
-    assert "if (resultsView === 'compare') renderCompare(status || {});" in script
+    assert "if (resultsView === 'compare') {\n      renderCompare(status || {});" in script
 
 def test_compare_videos_start_muted():
     script = (ROOT / "tool" / "js" / "test_generations.js").read_text(encoding="utf-8")
 
-    compare_block = script.split("function renderCompare(status)", 1)[1].split("function renderResults(status)", 1)[0]
+    compare_block = script.split("function renderCompare(status, navigate)", 1)[1].split("function renderResults(status)", 1)[0]
     shared = (ROOT / 'tool/js/test_preview_card.js').read_text(encoding='utf-8')
     assert "sharedTestCard(result, status, 'test-generations-compare-item', true)" in compare_block
     assert "muted: !!muted" in script
@@ -804,7 +805,7 @@ def test_historical_test_session_errors_do_not_claim_current_failure():
     assert "showSessionError && status && status.error" in render
     open_pane = script.split("function openPane()", 1)[1].split("function startRun()", 1)[0]
     assert "showSessionError = false;" in open_pane
-    assert "initialStatus.status === 'running' || initialStatus.status === 'stopping'" in open_pane
+    assert "if (testStatusHasPendingWork(status)) showSessionError = true;" in script
     open_session = script.split("function openSession(sessionName)", 1)[1].split("function deleteSession(sessionName)", 1)[0]
     assert "showSessionError = true;" in open_session
 
@@ -1233,7 +1234,7 @@ def test_test_session_deletion_reconciles_authoritative_rows_without_implicit_se
     assert "selectSessionStatus(payload.latest)" not in deletion
     assert "renderStatus({ status: 'idle' });" in deletion
     assert "refreshSessions()" not in deletion
-    assert "Permanently delete Test session" in script
+    assert "window.confirm(" not in deletion
     assert "sessionsMutationVersion += 1;" in deletion
 
 
@@ -1254,7 +1255,7 @@ def test_test_session_details_and_empty_compare_are_not_rebuilt_on_refresh():
     script = (ROOT / "tool" / "js" / "test_generations.js").read_text(encoding="utf-8")
     details = script.split("function renderSessionMeta(status)", 1)[1].split("function selectSessionStatus", 1)[0]
     assert "if (markup !== lastSessionDetailsMarkup)" in details
-    compare = script.split("function renderCompare(status)", 1)[1].split("function renderResults", 1)[0]
+    compare = script.split("function renderCompare(status, navigate)", 1)[1].split("function renderResults", 1)[0]
     assert "if (host.dataset.compareKey !== 'empty')" in compare
 
 
@@ -1513,9 +1514,9 @@ def test_preview_sort_is_session_local_and_preserves_keyed_cards():
     sorter = script.split("function sortTestPreviewCards(status)", 1)[1].split("function refreshTestPreviewOrder()", 1)[0]
     assert "if (card.nextSibling !== next) host.insertBefore(card, next);" in sorter
     assert "host.innerHTML" not in sorter
-    compare = script.split("function renderCompare(status)", 1)[1].split("function renderResults(status)", 1)[0]
-    assert "var pairs = comparePairs(status);" in compare
-    pair_builder = script.split("function comparePairs(status)", 1)[1].split("function renderCompare(status)", 1)[0]
+    compare = script.split("function renderCompare(status, navigate)", 1)[1].split("function renderResults(status)", 1)[0]
+    assert "var pairs = compareNavigationPairs(status);" in compare
+    pair_builder = script.split("function comparePairs(status)", 1)[1].split("function renderCompare(status, navigate)", 1)[0]
     assert "sortedTestPreviewRows(" in pair_builder
     assert "sortTestPreviewCards(status);" in script.split("function renderResults(status)", 1)[1].split("function syncActiveRunControls", 1)[0]
 

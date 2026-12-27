@@ -74,3 +74,15 @@ test('late progress from a previous visit cannot overwrite the current view',asy
   await new Promise(setImmediate);
   assert.equal(nodes['eval-count'],undefined);
 });
+
+test('unchanged evaluation progress does not rewrite a visible control',()=>{
+  const {scope,nodes}=setup();
+  const progress={evaluation:{total:8,completed:4,actionable:4}};
+  scope.renderEvaluation(progress);
+  let writes=0, status=nodes['eval-status'].textContent;
+  Object.defineProperty(nodes['eval-status'],'textContent',{get:()=>status,set:value=>{writes++;status=value;}});
+  scope.renderEvaluation({evaluation:{total:8,completed:4,actionable:4}});
+  assert.equal(writes,0);
+  scope.renderEvaluation({evaluation:{total:8,completed:5,actionable:3}});
+  assert.equal(writes,1);
+});

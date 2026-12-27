@@ -67,7 +67,7 @@ def test_reference_gallery_has_separate_choose_remove_actions_and_set_scoped_sta
     css = (ROOT / "tool/css/epoch_finder.css").read_text(encoding="utf-8")
     assert 'function key(group, term) { return JSON.stringify([group, term]); }' in script
     assert "window.testReferencesChoice = function (group, term)" in script
-    assert "data-remove-gallery-reference=" in script
+    assert "remove.dataset.removeGalleryReference = String(i);" in script
     assert "changeSelection('reference_selection_remove', chosen)" in script
     assert "changeSelection('reference_selection_save', {group:choice.group,term:choice.term,media:candidate.media}" in script
     assert "Saved for this Set (outside selected run)" in script

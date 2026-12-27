@@ -126,7 +126,8 @@ function persistCaptionAssistCandidate(candidate, defer) {
     annotationsAtGeneration: String(candidate.annotationsAtGeneration || ''),
     sourceCaption: String(candidate.sourceCaption === undefined ? item.caption || '' : candidate.sourceCaption),
     model: String(candidate.model || ''),
-    sightFingerprint: String(candidate.sightFingerprint || '')
+    sightFingerprint: String(candidate.sightFingerprint || ''),
+    guidanceAtGeneration: String(candidate.guidanceAtGeneration || '')
   };
   if (JSON.stringify(captionAssistSavedCandidatesByMedia[key]) === JSON.stringify(saved)) return;
   captionAssistSavedCandidatesByMedia[key] = saved;
@@ -157,6 +158,7 @@ function restoreCaptionAssistCandidate(mediaItem) {
     sourceCaption: saved.sourceCaption,
     model: saved.model,
     sightFingerprint: saved.sightFingerprint || '',
+    guidanceAtGeneration: saved.guidanceAtGeneration || '',
     restoredFromSaved: true,
     missingGroups: getCaptionAssistMissingGroups(mediaItem.key),
     omittedAssignments: getCaptionAssistOmittedAssignments(mediaItem.key, saved.text, request.assignments, request.tags),
@@ -165,6 +167,7 @@ function restoreCaptionAssistCandidate(mediaItem) {
   syncCaptionAssistCandidateUi();
   var changed = saved.annotationsAtGeneration !== JSON.stringify([request.assignments, request.tags]) ||
     saved.sourceCaption !== String(mediaItem.caption || '') ||
+    (saved.guidanceAtGeneration || '') !== captionAssistGuidanceSignature(request) ||
     (saved.model && saved.model !== String(request.model || '')) ||
     (saved.sightFingerprint && saved.sightFingerprint !== captionAssistSightFingerprint(request.openSight));
   setStatus(changed ? 'Saved caption candidate restored; inputs changed. Refresh Caption if needed.' : 'Saved caption candidate restored.');
@@ -960,6 +963,7 @@ function syncCaptionAssistCandidateUi(options) {
   var draftEdit = !!(options && options.draftEdit) && !isFocusedQaReviewMode();
   var panel = document.getElementById('editor-caption-candidate');
   var titleEl = document.getElementById('editor-caption-candidate-title');
+  var guidanceStatusEl = document.getElementById('editor-caption-guidance-status');
   var progressEl = document.getElementById('editor-caption-focus-progress');
   var loadingEl = document.getElementById('editor-caption-focus-loading');
   var loadingTextEl = document.getElementById('editor-caption-focus-loading-text');
@@ -979,7 +983,7 @@ function syncCaptionAssistCandidateUi(options) {
   var useBtn = document.getElementById('editor-caption-candidate-use');
   var regenerateBtn = document.getElementById('editor-caption-candidate-regenerate');
   var dismissBtn = document.getElementById('editor-caption-candidate-dismiss');
-  if (!panel || !titleEl || !progressEl || !loadingEl || !loadingTextEl || !qaReasonsEl || !qaRecheckEl || !qaRecheckBtn || !omissionsEl || !comparisonEl || !missingEl || !phrasesEl || !phrasesBtn || !textEl || !prevBtn || !nextBtn || !qaDismissBtn || !cancelBtn || !useBtn || !regenerateBtn || !dismissBtn) {
+  if (!panel || !titleEl || !guidanceStatusEl || !progressEl || !loadingEl || !loadingTextEl || !qaReasonsEl || !qaRecheckEl || !qaRecheckBtn || !omissionsEl || !comparisonEl || !missingEl || !phrasesEl || !phrasesBtn || !textEl || !prevBtn || !nextBtn || !qaDismissBtn || !cancelBtn || !useBtn || !regenerateBtn || !dismissBtn) {
     throw new Error('Caption Assist candidate markup is incomplete.');
   }
 
@@ -1219,10 +1223,16 @@ function syncCaptionAssistCandidateUi(options) {
     candidate.sourceCaption !== String(state.currentItem.caption || ''));
   var restoredModelChanged = !!(visible && candidate.model && currentRequest.model &&
     candidate.model !== currentRequest.model);
-  regenerateBtn.classList.toggle('is-primary', tagsChanged || restoredInputsChanged || restoredModelChanged || !!omittedAssignments.length);
+  var guidanceChanged = !!(visible && (candidate.guidanceAtGeneration || '') !== captionAssistGuidanceSignature(currentRequest));
+  var guidanceStatus = captionAssistGuidanceStatus(state.setCaptionGuidance, guidanceChanged, reviewMode, pending);
+  guidanceStatusEl.classList.toggle('hidden', !panelVisible || !guidanceStatus);
+  guidanceStatusEl.classList.toggle('is-stale', guidanceChanged && !reviewMode);
+  if (guidanceStatusEl.textContent !== guidanceStatus) guidanceStatusEl.textContent = guidanceStatus;
+  guidanceStatusEl.title = guidanceStatus ? String(state.setCaptionGuidance || '') : '';
+  regenerateBtn.classList.toggle('is-primary', guidanceChanged || tagsChanged || restoredInputsChanged || restoredModelChanged || !!omittedAssignments.length);
   regenerateBtn.title = pending
     ? 'Refreshing caption…'
-    : 'Refresh Caption · Director (LLM) rewrite using the edited caption, current tags, and cached Sight; no Vision scan.';
+    : (guidanceChanged ? 'Captioning guidance changed. Refresh Caption to use it. ' : '') + 'Refresh Caption · Director (LLM) rewrite using the edited caption, current tags, and cached Sight; no Vision scan.';
   regenerateBtn.setAttribute('aria-label', pending ? 'Refreshing caption' : 'Refresh Caption');
   regenerateBtn.setAttribute('aria-busy', pending ? 'true' : 'false');
 
@@ -1701,6 +1711,18 @@ function captionAssistSightFingerprint(sight) {
   return (hash >>> 0).toString(16);
 }
 
+function captionAssistGuidanceStatus(guidance, changed, reviewMode, pending) {
+  if (reviewMode) return '';
+  if (changed) return pending ? 'Guidance changed · review when this request finishes.' :
+    'Guidance changed · Refresh Caption to use current instructions.';
+  return String(guidance || '').trim() ? 'Caption Assist guidance active' : '';
+}
+
+function captionAssistGuidanceSignature(request) {
+  return request && request.captionGuidance
+    ? JSON.stringify([request.captionGuidance, request.trainingFocus || '']) : '';
+}
+
 function captionAssistRequestFingerprint(mediaItem, request) {
   return JSON.stringify({
     mediaKey: String(mediaItem && mediaItem.key || ''),
@@ -1736,6 +1758,11 @@ function buildCaptionAssistRequest(mediaItem, preparation) {
     draft: preparation ? preparation.draft : getCaptionAssistDraftForMediaItem(mediaItem),
     openSight: mediaItem.metadata && mediaItem.metadata.vision_sight || null
   };
+  var guidance = String(state.setCaptionGuidance || '').trim();
+  if (guidance) {
+    request.captionGuidance = guidance;
+    request.trainingFocus = String(state.setTrainingFocus || '').trim();
+  }
   // Only first-time, untagged items with Sight: an unedited auto-Primer is
   // structure guidance, NOT an authored draft to preserve. Mature paths stay unchanged.
   var autoPrimer = String(buildAutoPrimer(mediaItem.fileName, mediaKey) || '').trim();
@@ -1763,6 +1790,7 @@ function captureCaptionPreparationInput(item, savedOnly) {
   // when its evidence still matches; never regenerate or replace it.
   if (saved && (saved.sourceCaption !== sourceCaption ||
       saved.annotationsAtGeneration !== JSON.stringify([request.assignments, request.tags]) ||
+      (saved.guidanceAtGeneration || '') !== captionAssistGuidanceSignature(request) ||
       (saved.model && saved.model !== request.model) ||
       (saved.sightFingerprint && saved.sightFingerprint !== captionAssistSightFingerprint(item.metadata && item.metadata.vision_sight)))) return null;
   return {media:item.fileName, sourceCaption:sourceCaption, autoPrimer:autoPrimer,
@@ -1803,6 +1831,7 @@ function captionPreparationCandidate(item, prepared, request, prefetched) {
     sourceCaption:String(item.caption || ''),
     sightFingerprint:captionAssistSightFingerprint(prepared.sight),
     annotationsAtGeneration:JSON.stringify([request.assignments,request.tags]),
+    guidanceAtGeneration:captionAssistGuidanceSignature(request),
     missingGroups:getCaptionAssistMissingGroups(item.key),
     omittedAssignments:getCaptionAssistOmittedAssignments(item.key,prepared.text,request.assignments,request.tags),
     omittedCorrections:getCaptionAssistOmittedCorrections(item.key,prepared.text,request.assignments,request.tags)
@@ -1991,7 +2020,8 @@ function requestCaptionAssistCandidate(mediaItem, request, options) {
       ),
       requestFingerprint: captionAssistRequestFingerprint(mediaItem, request),
       sightFingerprint: captionAssistSightFingerprint(request.openSight),
-      annotationsAtGeneration: JSON.stringify([request.assignments, request.tags])
+      annotationsAtGeneration: JSON.stringify([request.assignments, request.tags]),
+      guidanceAtGeneration: captionAssistGuidanceSignature(request)
     };
   });
 }

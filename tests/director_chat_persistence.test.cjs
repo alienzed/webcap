@@ -44,7 +44,7 @@ test('Saving serializes message snapshots and increments revisions before infere
   const written = [];
   let revision = 0;
   const context = vm.createContext({
-    state, Promise, JSON,
+    state, Promise, JSON, clipboardVisionDrafts: new Map(),
     persistentMode: mode => mode === 'chat' || mode === 'storyboard',
     showSessionStatus: () => {},
     upsertSessionSummary: () => {},
@@ -65,7 +65,8 @@ test('Saving serializes message snapshots and increments revisions before infere
       } };
     }
   });
-  vm.runInContext(block('  function conversationTitle(messages) {','  function upsertSessionSummary(chat) {'),context);
+  vm.runInContext(block('  function conversationTitle(messages) {','  function upsertSessionSummary(chat) {') +
+    block('  function moveUnsavedClipboardVision(mode, chat) {', '  function renderClipboardVision() {'),context);
   const persist = vm.runInContext('(' + block('  function persistSession(mode) {', '  function scheduleSessionSave() {').trim() + ')', context);
   const first = persist('chat');
   state.messages.push({ role: 'assistant', content: 'Done.' });

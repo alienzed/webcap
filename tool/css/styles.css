@@ -8202,3 +8202,10 @@ html[data-theme="dark"] iframe {
     margin: 3px 0 0 19px;
   }
 }
+
+
+.editor-caption-guidance-status {
+  padding:8px 18px; font-size:16px; color:var(--text);
+  border-bottom:1px solid var(--border-soft); overflow-wrap:anywhere;
+}
+.editor-caption-guidance-status.is-stale {font-weight:600; border-left:3px solid #d99a38;}

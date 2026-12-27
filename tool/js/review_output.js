@@ -117,8 +117,7 @@ function refreshReviewWorkspaceBaseline(forceMetadata) {
   if (!state || normalizeWorkspaceSurface(workspaceState.surface) !== 'reviewOutput') return;
   var availability = getReviewAvailability();
   var items = availability.enabled ? getVisibleReviewItems() : [];
-  if (ui.captionSheetTextEl) ui.captionSheetTextEl.value = items.length ? buildCombinedCaptionsText(items) : '';
-  if (ui.captionSheetSummaryEl) ui.captionSheetSummaryEl.textContent = items.length + ' visible caption' + (items.length === 1 ? '' : 's');
+  renderCaptionSheet(items);
   var key = String(state.folder || '') + '|' + items.map(function (item) { return item.fileName; }).join('\n');
   if (key !== reviewWorkspaceState.reportScopeKey) {
     reviewWorkspaceState.reportScopeKey = key;
@@ -223,6 +222,7 @@ function exitFocusSetToBrowsing() {
 }
 
 function wireReviewActions() {
+  document.getElementById('caption-sheet-copy').onclick = copyCaptionSheet;
   Array.prototype.forEach.call(document.querySelectorAll('[data-review-detail-tab]'), function (button) {
     button.onclick = function () {
       setReviewDetailTab(button.getAttribute('data-review-detail-tab'));
@@ -277,9 +277,36 @@ function updateReviewButtonAvailability() {
   refreshReviewOutputSummary();
 }
 
+function renderCaptionSheet(items) {
+  var text = items.length ? buildCombinedCaptionsText(items) : '';
+  var field = ui.captionSheetTextEl;
+  var copy = document.getElementById('caption-sheet-copy');
+  var status = document.getElementById('caption-sheet-copy-status');
+  if (!field || !copy || !status) throw new Error('Combined Captions copy controls are missing.');
+  if (field.value !== text) {
+    field.value = text;
+    status.textContent = '';
+  }
+  copy.disabled = !text;
+  if (ui.captionSheetSummaryEl) ui.captionSheetSummaryEl.textContent = items.length + ' visible caption' + (items.length === 1 ? '' : 's');
+}
+
+function copyCaptionSheet() {
+  var text = ui.captionSheetTextEl.value;
+  var status = document.getElementById('caption-sheet-copy-status');
+  if (!text) return;
+  copyTextToClipboard(text, function () {
+    if (ui.captionSheetTextEl.value === text) status.textContent = 'Copied';
+  }, function (err) {
+    if (ui.captionSheetTextEl.value === text) status.textContent = 'Could not copy captions. Try again.';
+    reportConsoleError('Combined Captions', err);
+  });
+}
+
 function showCaptionSheet() {
   var availability = getReviewAvailability();
   if (!availability.enabled) {
+    renderCaptionSheet([]);
     setStatus(availability.message + '.');
     return;
   }
@@ -287,13 +314,10 @@ function showCaptionSheet() {
     savePathCaption();
   }
   var items = getVisibleReviewItems();
+  renderCaptionSheet(items);
   if (!items.length) {
     setStatus('No visible media items to review.');
     return;
-  }
-  if (ui.captionSheetTextEl) ui.captionSheetTextEl.value = buildCombinedCaptionsText(items);
-  if (ui.captionSheetSummaryEl) {
-    ui.captionSheetSummaryEl.textContent = items.length + ' visible caption' + (items.length === 1 ? '' : 's');
   }
   setStatus('Caption sheet ready: ' + items.length + ' files');
 }

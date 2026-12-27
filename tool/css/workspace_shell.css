@@ -4786,3 +4786,18 @@ html[data-theme="dark"] .app-frame > #console-panel .console-panel-header {
 
 /* The global model picker is outside the native modal's interactive scope. */
 .task-conversation-modal .director-chat-model-tools { display: grid !important; }
+
+
+/* Shared Chat/Studio clipboard questions; no image history is created. */
+.director-chat-vision-paste { padding: 6px 0; display:flex; flex-direction:column; gap:5px; }
+.director-chat-vision-images { display:flex; overflow-x:auto; gap:8px; }
+.director-chat-vision-images > div { display:flex; flex-shrink:0; align-items:flex-start; gap:3px; }
+.director-chat-vision-images img { width:100px; height:72px; object-fit:contain; background:var(--panel-soft); border:1px solid var(--border); border-radius:5px; }
+.director-chat-vision-images button { font-size:16px; min-width:26px; min-height:26px; }
+#director-chat-vision-paste-status { font-size:16px; color:var(--text); overflow-wrap:anywhere; }
+.director-chat-drawer #director-chat-composer-hint.clipboard-vision-hint {
+  display:block; font-size:16px; white-space:normal; overflow:visible; text-overflow:clip;
+}
+.director-chat-drawer.studio-director:not(.studio-revision-mode) #director-chat-composer-hint.clipboard-vision-hint {
+  display:block;
+}

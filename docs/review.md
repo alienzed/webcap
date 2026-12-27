@@ -87,3 +87,33 @@ This behavior is still frontend-only and does not depend on backend state.
 ## Training Boundary
 
 Training has its own workspace. Review Set remains focused on caption and dataset inspection; it does not host training controls or output.
+
+## Captioning Guidance and visual questions
+
+To investigate a poorly learned detail, use **Copy Captions** on the existing Combined Captions sheet and paste into
+ordinary Chat and discuss the training objective, omissions, and terminology.
+The optional **Captioning Guidance** field in Set Definition stores only the
+instructions the user explicitly saves, independently of queued Set snapshots.
+Unsaved changes are retained per Set while navigating during the browser session.
+The field confirms when guidance is saved and active.
+Caption Assist and prepared Focus Caption requests use that field with the Set's
+Training Focus. Empty guidance retains the previous prompt. Guidance is not
+visual evidence and does not change required phrases or selected annotations.
+Focus Caption visibly indicates active guidance. An existing candidate remains
+editable; changed guidance marks it for explicit refresh rather than replacing it or modifying the saved training caption.
+
+When a Vision model is available, paste PNG/JPEG/WebP screenshots into Chat or
+Studio's conversation composer, enter a question, and choose **Ask VL**. This
+uses the existing Vision model and multimodal LLM queue. The question and answer
+become editable text in the conversation draft; sending it to the chat model is
+a separate action, indicated next to the composer. Screenshot previews are conversation-scoped, temporary
+browser state, not saved chat attachments. Failed requests retain their drafts.
+Studio Read, Write, and Revise remain their existing explicit operations.
+
+This design separates task context from evidence, and prioritizes accurate
+training-relevant descriptions rather than mechanically lengthening captions:
+see [R02](ai-research/R02-context-engineering.md),
+[R05](ai-research/R05-visual-grounding.md), and
+[R11](ai-research/R11-caption-supervision.md). These are design considerations,
+not evidence that this feature improves a particular LoRA. Live model quality
+and multi-image behavior must be assessed on the configured Vision runtime.

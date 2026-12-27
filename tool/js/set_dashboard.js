@@ -2,6 +2,9 @@
   'use strict';
 
   var templateDirty = false;
+  var guidanceDrafts = new Map();
+  var guidanceSaving = new Set();
+  var guidanceErrors = new Map();
   var qaOpen = false;
   var open = false;
   var openedFolder = '';
@@ -406,6 +409,33 @@
     });
   }
 
+  function guidanceIsDirty(folder) {
+    return guidanceDrafts.has(folder) &&
+      guidanceDrafts.get(folder).trim() !== String(state.setCaptionGuidance || '');
+  }
+
+  function renderGuidance() {
+    var folder = openedFolder;
+    var field = el('set-dashboard-caption-guidance');
+    var saved = String(state.setCaptionGuidance || '');
+    var value = guidanceDrafts.has(folder) ? guidanceDrafts.get(folder) : saved;
+    if (field.value !== value) field.value = value;
+    var saving = guidanceSaving.has(folder);
+    var dirty = guidanceIsDirty(folder);
+    var error = guidanceErrors.get(folder);
+    var status = el('set-dashboard-guidance-status');
+    var message = saving ? 'Saving guidance…' : error ? 'Save failed: ' + error :
+      dirty ? 'Unsaved changes' : saved ? 'Saved · active for Caption Assist' : 'Not set';
+    if (status.textContent !== message) status.textContent = message;
+    status.setAttribute('data-error', error && !saving ? 'true' : 'false');
+    el('set-dashboard-guidance-save').disabled = saving || !dirty;
+    var summary = el('set-dashboard-definition').open ? '' :
+      [window.getQaTrainingFocus(), saving ? 'Saving guidance…' :
+        dirty ? 'Unsaved guidance' : saved ? 'Guidance active' : ''].filter(Boolean).join(' · ');
+    var summaryEl = el('set-dashboard-definition-summary');
+    if (summaryEl.textContent !== summary) summaryEl.textContent = summary;
+  }
+
   function renderStage() {
     if (!open) return;
     if (String(state.folder || '') !== openedFolder) { closeDashboard(); return; }
@@ -414,8 +444,8 @@
     el('set-dashboard-curate').disabled = !s.visibleTotal;
     el('set-dashboard-train').disabled = !s.visibleTotal;
     renderDefinition(s);
-    el('set-dashboard-definition-summary').textContent = el('set-dashboard-definition').open ? '' : window.getQaTrainingFocus();
     var variables = state.setVariables || [];
+    renderGuidance();
     if (!templateDirty) el('set-dashboard-template-draft').value = String(statsGetPrimerOptionsFromDom().template || '');
     if (el('set-dashboard-definition').open) {
       if (!window.isSetIntelligenceOpen()) window.openSetIntelligence();
@@ -531,6 +561,55 @@
       'set-dashboard-review-prune': 'prune', 'set-dashboard-review-duplicates': 'duplicates'
     };
     Object.keys(destinations).forEach(function (id) { el(id).onclick = function (event) { if (id === 'set-dashboard-curate' && event) { event.preventDefault(); event.stopPropagation(); } run(destinations[id]); }; });
+    el('set-dashboard-caption-guidance').addEventListener('input', function () {
+      if (String(state.folder || '') !== openedFolder) return;
+      var value = el('set-dashboard-caption-guidance').value;
+      // Retain the user's latest text, even an explicit clear or a change
+      // made while another value is being saved.
+      if (!guidanceSaving.has(openedFolder) && value === String(state.setCaptionGuidance || ''))
+        guidanceDrafts.delete(openedFolder);
+      else guidanceDrafts.set(openedFolder, value);
+      guidanceErrors.delete(openedFolder);
+      renderGuidance();
+    });
+    el('set-dashboard-guidance-save').onclick = async function () {
+      var folder = openedFolder;
+      if (guidanceSaving.has(folder) || !guidanceIsDirty(folder) || String(state.folder || '') !== folder) return;
+      var value = guidanceDrafts.get(folder).trim();
+      if (!state.folderStateWritable) {
+        var blocker = 'Reload the Set after fixing its state-file error.';
+        guidanceErrors.set(folder, blocker);
+        renderGuidance();
+        setStatus(blocker);
+        return;
+      }
+      guidanceSaving.add(folder);
+      guidanceErrors.delete(folder);
+      renderGuidance();
+      try {
+        var saved = await captionAssistRequestJson('/fs/folder_state/caption_guidance', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({folder:folder,guidance:value})
+        });
+        if (typeof saved.guidance !== 'string') throw new Error('Captioning guidance save did not return a receipt.');
+        // A receipt must never discard edits typed during the save, even
+        // when the user has switched to another Set before it arrives.
+        if (guidanceDrafts.has(folder) && guidanceDrafts.get(folder).trim() === saved.guidance)
+          guidanceDrafts.delete(folder);
+        if (String(state.folder || '') === folder) {
+          state.setCaptionGuidance = saved.guidance;
+          cancelFocusedCaptionPrefetch().catch(function (err) { reportConsoleError('Caption preparation', err); });
+          setStatus('Captioning guidance saved.');
+        }
+      } catch (err) {
+        guidanceErrors.set(folder, String(err.message || err));
+        reportConsoleError('Captioning Guidance', err);
+        if (String(state.folder || '') === folder) setStatus(String(err.message || err));
+      } finally {
+        guidanceSaving.delete(folder);
+        if (open) renderStage();
+      }
+    };
     el('set-dashboard-template-draft').addEventListener('input', function () { templateDirty = true; renderTemplatePlaceholders(); });
     el('set-dashboard-template-design').onclick = function () {
       try {

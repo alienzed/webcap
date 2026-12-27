@@ -38,7 +38,7 @@ function harness({caption = '', draft = '', assignments = [], tags = [], correct
     captionAssistSightFingerprint: () => ''
   };
   vm.createContext(sandbox);
-  vm.runInContext(primer.slice(start, end) + '\nthis.submit = requestCaptionAssistCandidate;', sandbox);
+  vm.runInContext(primer.slice(primer.indexOf('function captionAssistGuidanceSignature('), primer.indexOf('function captionAssistRequestFingerprint(')) + primer.slice(start, end) + '\nthis.submit = requestCaptionAssistCandidate;', sandbox);
   return {item, request, calls, getCheckedDrafts: () => checkedDrafts.slice(), submit: () => sandbox.submit(item, request)};
 }
 

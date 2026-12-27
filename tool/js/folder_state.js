@@ -174,7 +174,8 @@ function sanitizeFolderState(data) {
         annotationsAtGeneration: String(value.annotationsAtGeneration || ''),
         sourceCaption: String(value.sourceCaption || ''),
         model: String(value.model || ''),
-        sightFingerprint: String(value.sightFingerprint || '')
+        sightFingerprint: String(value.sightFingerprint || ''),
+        guidanceAtGeneration: String(value.guidanceAtGeneration || '')
       };
     });
   }
@@ -330,6 +331,7 @@ function sanitizeFolderState(data) {
     version: FOLDER_STATE_VERSION,
     set_training_focus: typeof src.set_training_focus === 'string' ? src.set_training_focus.trim().slice(0, 240) : null,
     set_variables: normalizeSetVariables(src.set_variables),
+    set_caption_guidance: typeof src.set_caption_guidance === 'string' ? src.set_caption_guidance.trim() : '',
     stats: {
       requiredPhrase: String(stats.requiredPhrase || ''),
       reviewRules: reviewRulesValue
@@ -644,6 +646,7 @@ function snapshotFolderStateFromDom() {
   return sanitizeFolderState({
     stats: stats,
     set_training_focus: state.setTrainingFocus,
+    set_caption_guidance: state.setCaptionGuidance,
     set_variables: state.setVariables,
     primer: primer,
     reviewedKeys: reviewedKeys,
@@ -692,6 +695,7 @@ function applyFolderStateToDom(folderState) {
   // so they are restored to both the global state and the UI. This function must apply ALL fields.
   var clean = sanitizeFolderState(folderState);
   state.setTrainingFocus = clean.set_training_focus;
+  state.setCaptionGuidance = clean.set_caption_guidance;
   state.setVariables = clean.set_variables;
   requirementGroupAliasOverrides = Object.assign({}, clean.primer.keyAliases);
   captionAssistSavedCandidatesByMedia = Object.assign({}, clean.caption_assist_candidates);

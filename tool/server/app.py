@@ -14,7 +14,7 @@ import time
 
 from . import config as app_config
 from .caption_ops import _resolve_folder, caption_assist_request_messages, build_caption_template_assist_messages, list_media_files, load_caption_text, save_caption_text, replace_set_caption_text, serve_media_file
-from .caption_vision import build_caption_vision_messages, build_vision_caption_extras_messages, build_vision_image_caption_messages, build_vision_question_messages, resolve_caption_vision_media, vision_media_data_url
+from .caption_vision import validate_pasted_vision_images, build_caption_vision_messages, build_vision_caption_extras_messages, build_vision_image_caption_messages, build_vision_question_messages, resolve_caption_vision_media, vision_media_data_url
 from .vision_schema_assist import (
     build_vision_vocabulary_sight_messages,
     mine_vision_sight,
@@ -64,7 +64,7 @@ from .epoch_reference import reference_vocabulary as epoch_reference_vocabulary
 from .training_review import discover_saved_initializers, prepare_training_review, update_training_review
 from .h3_probe import h3_probe_log, h3_probe_status, prepare_h3_probe, start_h3_probe, stop_h3_probe
 from .permissions import normalize_path_permissions, run_with_directory_repair
-from .folder_state_store import FolderStateReadError, FolderStateUnsafeWriteError, read_folder_state, reject_wholesale_state_map_clear, write_folder_state_with_owned_drafts, set_media_annotation_state, set_media_rating, write_folder_state_atomic
+from .folder_state_store import FolderStateReadError, FolderStateUnsafeWriteError, read_folder_state, reject_wholesale_state_map_clear, write_folder_state_with_owned_drafts, set_media_annotation_state, set_media_rating, set_caption_guidance, write_folder_state_atomic
 from .storage_manager import clear_set_generated_sight as storage_clear_set_generated_sight, cancel_scan as storage_cancel_scan, measure as storage_measure, open_path as storage_open_path, overview as storage_overview, purge as storage_purge, trash_generate as storage_trash_generate, scan_status as storage_scan_status, start_scan as storage_start_scan
 from .studio_director import chat_guidance as studio_director_chat_guidance, guidance as studio_director_guidance, read_story_scope as studio_read_story_scope, chat_response_schema as studio_chat_response_schema
 from .llm_guidance import environment_context as webcap_environment_context, text_for as llm_guidance_text, catalog as llm_guidance_catalog
@@ -211,6 +211,19 @@ def folder_state_media_annotations():
         return jsonify({"ok": True, **saved})
     except Exception as exc:
         app.logger.exception("MEDIA ANNOTATION STATE SAVE FAILED for %r / %r: %s", rel_path, media_key, exc)
+        return jsonify({"error": str(exc)}), 400
+
+
+@app.route("/fs/folder_state/caption_guidance", methods=["POST"])
+def folder_state_caption_guidance():
+    data = request.get_json(silent=True) or {}
+    rel_path = data.get("folder", "").strip()
+    try:
+        state_path = _resolve_folder(rel_path) / ".webcap_state.json"
+        saved = set_caption_guidance(state_path, data.get("guidance"))
+        return jsonify({"ok": True, "guidance": saved})
+    except Exception as exc:
+        app.logger.exception("CAPTION GUIDANCE SAVE FAILED for %r: %s", rel_path, exc)
         return jsonify({"error": str(exc)}), 400
 
 
@@ -1018,10 +1031,15 @@ def vision_question_route():
         vision_ids = {str(item.get("id") or "") for item in list_vision_models()}
         if not model or model not in vision_ids:
             raise ValueError("Select an available Vision model.")
-        relative_media = resolve_caption_vision_media(
-            data.get("folder", ""),
-            data.get("media", ""),
-        )
+        if "images" in data:
+            if data.get("folder") or data.get("media"):
+                raise ValueError("Ask VL accepts pasted screenshots or a Set media item, not both.")
+            relative_media = validate_pasted_vision_images(data["images"])
+        else:
+            relative_media = resolve_caption_vision_media(
+                data.get("folder", ""),
+                data.get("media", ""),
+            )
         messages = build_vision_question_messages(data.get("question"), relative_media)
         job = enqueue_llm(
             "caption",
@@ -1033,6 +1051,8 @@ def vision_question_route():
             context={"vlUserQuestion": True},
             label="Ask VL",
         )
+        if "images" in data:
+            job = {key: value for key, value in job.items() if key != "request"}
         return jsonify({"ok": True, "job": job}), 202
     except Exception as exc:
         app.logger.exception("ASK VL FAILED: %s", exc)

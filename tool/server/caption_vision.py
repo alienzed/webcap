@@ -1,5 +1,6 @@
 import base64
 import json
+from io import BytesIO
 from pathlib import Path
 
 from . import config as app_config
@@ -156,6 +157,31 @@ def build_vision_image_caption_messages(media_relative_path):
     ]
 
 
+def validate_pasted_vision_images(images):
+    """Clipboard screenshots are embedded raster images, not filesystem paths."""
+    from PIL import Image
+
+    if not isinstance(images, list) or not images:
+        raise ValueError("Paste at least one screenshot.")
+    formats = {"data:image/png;base64": "PNG", "data:image/jpeg;base64": "JPEG",
+               "data:image/webp;base64": "WEBP"}
+    for url in images:
+        if not isinstance(url, str):
+            raise ValueError("Pasted screenshot must be an image data URL.")
+        header, separator, encoded = url.partition(",")
+        if not separator or header not in formats:
+            raise ValueError("Paste a PNG, JPEG or WebP screenshot.")
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+            with Image.open(BytesIO(raw)) as image:
+                if image.format != formats[header]:
+                    raise ValueError("Pasted screenshot format does not match its content.")
+                image.verify()
+        except (OSError, ValueError) as exc:
+            raise ValueError("Pasted screenshot is not a valid image.") from exc
+    return images
+
+
 def build_vision_question_messages(question, media_relative_path):
     question = str(question or "").strip()
     if not question:
@@ -165,7 +191,9 @@ def build_vision_question_messages(question, media_relative_path):
             "role": "user",
             "content": [
                 {"type": "text", "text": question},
-                {"type": "image_url", "image_url": {"url": _vision_media_url(media_relative_path)}},
+                *[{"type": "image_url", "image_url": {"url": _vision_media_url(reference)}}
+                  for reference in (media_relative_path if isinstance(media_relative_path, list)
+                                    else [media_relative_path])],
             ],
         },
     ]

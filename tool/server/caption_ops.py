@@ -282,6 +282,8 @@ def build_caption_assist_messages(
     context_sight=None,
     sight_led=False,
     reference_captions=None,
+    caption_guidance="",
+    training_focus="",
 ):
     grouped = []
     seen_grouped = set()
@@ -363,6 +365,17 @@ def build_caption_assist_messages(
         "openSight": open_sight if isinstance(open_sight, dict) else None,
         "contextSight": context_sight if isinstance(context_sight, dict) else None,
     }
+    guidance = str(caption_guidance or "").strip()
+    guidance_instruction = ""
+    if guidance:
+        payload["captionGuidance"] = guidance
+        payload["trainingFocus"] = str(training_focus or "").strip()
+        guidance_instruction = (
+            "Follow captionGuidance for training-relevant emphasis, terminology, and caption-writing choices, "
+            "using trainingFocus as the intended learning objective. Apply it to this item's evidence; "
+            "do not treat guidance or training focus as visual facts, invent absent details, override selected "
+            "annotations, omit the required phrase, or disregard targeted repairs. "
+        )
     references = _caption_reference_examples(reference_captions)
     if references:
         payload["approvedStyleExamples"] = references
@@ -399,6 +412,7 @@ def build_caption_assist_messages(
         + repair_instruction
         + mismatch_guidance
         + sight_guidance
+        + guidance_instruction
         + "Do not use annotation group order as caption order.\n\n"
         + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     )
@@ -622,5 +636,7 @@ def caption_assist_request_messages(data):
         context_sight=data.get("contextSight"),
         sight_led=data.get("sightLed") is True,
         reference_captions=data.get("referenceCaptions"),
+        caption_guidance=data.get("captionGuidance", ""),
+        training_focus=data.get("trainingFocus", ""),
     )
 

@@ -300,7 +300,7 @@ def test_active_session_row_uses_live_polled_progress():
     assert "meta.textContent = sessionStatusText(status);" in block
     assert "progress.setAttribute('aria-valuenow', String(processed));" in block
     assert "if (fill) fill.style.width = percent.toFixed(1) + '%';" in block
-    render = script.split("function renderStatus(status)", 1)[1].split("function pollStatus()", 1)[0]
+    render = script.split("function renderStatus(status, polling)", 1)[1].split("function pollStatus()", 1)[0]
     assert "syncVisibleSessionProgress(status || {});" in render
 
 def test_test_generations_persists_only_against_its_current_set():
@@ -364,7 +364,7 @@ def test_test_bench_activity_rail_and_live_session_contract():
 def test_selected_test_session_is_preview_only_and_does_not_restore_working_controls():
     script = (ROOT / "tool" / "js" / "test_generations.js").read_text(encoding="utf-8")
 
-    selection = script.split("function selectSessionStatus(status)", 1)[1].split("function renderStatus(status)", 1)[0]
+    selection = script.split("function selectSessionStatus(status)", 1)[1].split("function renderStatus(status, polling)", 1)[0]
     assert "renderStatus(status);" in selection
     assert "test-generations-prompt" not in selection
     assert "test-generations-aspect" not in selection
@@ -386,7 +386,7 @@ def test_selected_test_session_rehydrates_across_navigation_and_queue_handoff():
     assert "currentSessionFolder === launchFolder" in open_pane
     assert "currentSessionModel === requestedModelId" in open_pane
     assert "request('test_open_session', { session: currentSession })" in open_pane
-    assert "request('test_open_session', { session: sessionToOpen })" in open_pane
+    assert "request('test_open_session', { session: activitySession })" in open_pane
     assert "if (generation !== openGeneration || !isOpen()) return;" in open_pane
     assert "function selectSessionStatus(status)" in script
 
@@ -396,11 +396,11 @@ def test_test_polling_keeps_active_worker_status_separate_from_selected_preview(
     assert "syncActiveRunControls(status);" in poll
     assert "if (currentSession === activeSession)" in poll
     assert "else if (selectedPreviewLive)" in poll
-    assert "renderStatus(selectedStatus);" in poll
+    assert "if (currentPreview()) renderStatus(selectedStatus, true);" in poll
     assert "selectSessionStatus(" not in poll
     assert "testStatusHasPendingWork(currentStatus)" in poll
     assert "refreshActivityButtonIfDue(15000);" in poll
-    assert "refreshSessionsIfDue(10000).catch(showError);" in poll
+    assert "refreshSessionsIfDue(10000).catch(function (err)" in poll
     assert "pollTimer = setTimeout(pollStatus, 4000);" in poll
 
 def test_test_preview_polling_survives_inter_job_queued_state():
@@ -422,7 +422,7 @@ def test_active_test_card_is_separate_from_selected_session_results():
     assert 'id="test-generations-status"' in html
     assert "function syncVisibleSessionProgress(status)" in script
     assert "function syncActiveRunControls(status)" in script
-    render = script.split("function renderStatus(status)", 1)[1].split("function pollStatus()", 1)[0]
+    render = script.split("function renderStatus(status, polling)", 1)[1].split("function pollStatus()", 1)[0]
     assert "statusEl.textContent = live ? '' : statusText(status);" in render
     assert "renderResults(status || {});" in render
 
@@ -633,7 +633,7 @@ def test_test_generations_can_skip_the_base_rendition_for_one_batch():
 
 def test_rendered_test_status_resynchronizes_run_controls():
     script = (ROOT / "tool" / "js" / "test_generations.js").read_text(encoding="utf-8")
-    render_block = script.split("function renderStatus(status)", 1)[1].split("function pollStatus()", 1)[0]
+    render_block = script.split("function renderStatus(status, polling)", 1)[1].split("function pollStatus()", 1)[0]
 
     assert "syncActiveRunControls(status || {});" in render_block
 
@@ -800,11 +800,11 @@ def test_historical_test_session_errors_do_not_claim_current_failure():
     script = (ROOT / "tool" / "js" / "test_generations.js").read_text(encoding="utf-8")
 
     assert "var showSessionError = false;" in script
-    render = script.split("function renderStatus(status)", 1)[1].split("function pollStatus()", 1)[0]
+    render = script.split("function renderStatus(status, polling)", 1)[1].split("function pollStatus()", 1)[0]
     assert "showSessionError && status && status.error" in render
     open_pane = script.split("function openPane()", 1)[1].split("function startRun()", 1)[0]
     assert "showSessionError = false;" in open_pane
-    assert "initialStatus.status === 'running' || initialStatus.status === 'stopping'" in open_pane
+    assert "if (testStatusHasPendingWork(status)) showSessionError = true;" in script
     open_session = script.split("function openSession(sessionName)", 1)[1].split("function deleteSession(sessionName)", 1)[0]
     assert "showSessionError = true;" in open_session
 
@@ -1064,7 +1064,7 @@ def test_test_session_rows_keep_navigation_stop_and_delete_without_redundant_con
 
 def test_test_generations_background_updates_never_choose_a_session():
     script = (ROOT / "tool/js/test_generations.js").read_text(encoding="utf-8")
-    render = script.split("function renderStatus(status)", 1)[1].split("function pollStatus()", 1)[0]
+    render = script.split("function renderStatus(status, polling)", 1)[1].split("function pollStatus()", 1)[0]
     assert "currentSession =" not in render
     poll = script.split("function pollStatus()", 1)[1].split("function showError", 1)[0]
     assert "selectSessionStatus(" not in poll
@@ -1208,7 +1208,7 @@ def test_new_test_run_selects_returned_session_for_results_header():
 def test_results_header_renders_persisted_wildcard_values():
     script = (ROOT / "tool" / "js" / "test_generations.js").read_text(encoding="utf-8")
 
-    meta_block = script.split("function renderSessionMeta(status)", 1)[1].split("function renderStatus(status)", 1)[0]
+    meta_block = script.split("function renderSessionMeta(status)", 1)[1].split("function renderStatus(status, polling)", 1)[0]
     assert "exhaustive ? status.fixedWildcardValues : status.wildcardValues" in meta_block
     assert "exhaustive ? status.fixedWildcardSummary : status.wildcardSummary" in meta_block
     assert "Array.isArray(values)" in meta_block
@@ -1233,7 +1233,7 @@ def test_test_session_deletion_reconciles_authoritative_rows_without_implicit_se
     assert "selectSessionStatus(payload.latest)" not in deletion
     assert "renderStatus({ status: 'idle' });" in deletion
     assert "refreshSessions()" not in deletion
-    assert "Permanently delete Test session" in script
+    assert "window.confirm(" not in deletion
     assert "sessionsMutationVersion += 1;" in deletion
 
 

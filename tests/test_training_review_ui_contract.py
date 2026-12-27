@@ -441,10 +441,10 @@ def test_run_setup_uses_compact_parameter_rail_and_resume_canvas():
     styles = (root / "tool" / "css" / "workbench.css").read_text(encoding="utf-8")
 
     assert 'training-run-parameter-rail' in html
-    assert 'training-run-h3-image-shift-input' not in html
-    assert 'training-run-h3-image-shift-option' not in html
-    assert "bindDraft(imageShiftInput, 'h3ImageShift')" not in script
-    assert "h3ImageShift" not in script
+    assert 'training-run-h3-image-shift-input' in html
+    assert 'training-run-h3-image-shift-option' in html
+    assert "bindDraft(imageShiftInput, 'h3ImageShift')" in script
+    assert "imageShiftOption.classList.toggle('hidden', stage !== 'h3')" in script
     assert 'training-run-main' in html
     assert 'training-run-primary-row' in html
     assert '<span>Custom checkpoint directory</span>' in html
@@ -513,8 +513,11 @@ vm.runInNewContext(source.slice(start, stop), ctx);
 const settings = {optimizerLr: '8e-5', adapterRank: '32', epochs: '90', adapterDropout: '0', h3ImageShift: '0.67'};
 const assert = require('node:assert/strict');
 assert.equal(ctx.validateTrainingRunSettings(settings), '');
-for (const legacy of ['', '0', '-1', 'NaN', 'Infinity', 'wrong']) {
-  assert.equal(ctx.validateTrainingRunSettings({...settings, h3ImageShift: legacy}), '');
+for (const shift of ['0.001', '0.5', '0.667', '1', '1.25']) {
+  assert.equal(ctx.validateTrainingRunSettings({...settings, h3ImageShift: shift}), '');
+}
+for (const invalid of ['', '0', '-1', 'NaN', 'Infinity', 'wrong', undefined]) {
+  assert.match(ctx.validateTrainingRunSettings({...settings, h3ImageShift: invalid}), /positive number/);
 }
 ctx.trainingWorkspaceState.runStages = 'wan21';
 assert.equal(ctx.validateTrainingRunSettings({...settings, h3ImageShift: ''}), '');
@@ -585,15 +588,82 @@ def test_training_queue_has_direct_reorder_and_epoch_controls():
     assert 'training-runner-queue-item[data-training-queue-drop]' in styles
 
 
-def test_run_setup_uses_template_shift_without_removing_backend_override_support():
+def test_run_setup_submits_h3_shift_without_changing_template_defaults():
     root = Path(__file__).resolve().parents[1]
     ui = (root / "tool" / "js" / "training_runner_ui.js").read_text(encoding="utf-8")
     review = (root / "tool" / "js" / "training_review.js").read_text(encoding="utf-8")
     config = (root / "tool" / "server" / "training_config_files.py").read_text(encoding="utf-8")
     template = (root / "tool" / "templates" / "config.h3.toml").read_text(encoding="utf-8")
-    assert "delete settings.h3ImageShift;" in ui
+    assert "if (stages !== 'h3') delete settings.h3ImageShift;" in ui
     assert "settings.h3ImageShift" not in ui[ui.index("function formatTrainingJobSettings"):ui.index("function trainingOutputIdentity")]
-    assert "h3ImageShift" not in review
+    assert "settings.h3ImageShift == null ? 1 : settings.h3ImageShift" in review
     assert 'if "h3ImageShift" in data:' in config
     assert "image_shift = 1" in template
     assert "shift = 8" in template
+
+
+def test_h3_image_shift_draft_presets_reset_and_submission():
+    root = Path(__file__).resolve().parents[1]
+    script = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const review = fs.readFileSync(process.argv[1], 'utf8');
+const runner = fs.readFileSync(process.argv[2], 'utf8');
+const elements = new Map();
+function element(id) {
+  if (!elements.has(id)) elements.set(id, {
+    value: '', classList: {toggle(name, hidden) { this[name] = hidden; }}
+  });
+  return elements.get(id);
+}
+const state = {runStages: 'h3', reviewStartingPoint: 'fresh'};
+const ctx = {
+  trainingWorkspaceState: state,
+  document: {getElementById: element},
+  getSelectedTrainingModelProfile: () => null,
+  getTrainingProfileRunForStage: () => null
+};
+vm.runInNewContext(review.slice(review.indexOf('function formatTrainingRunLearningRate('),
+  review.indexOf('function formatReviewAspect(')), ctx);
+vm.runInNewContext(runner.slice(runner.indexOf('function getManagedTrainingOptions('),
+  runner.indexOf('function setManagedTrainingStages(')), ctx);
+const defaults = {optimizerLr: 0.00008, adapterRank: 32, epochs: 90, adapterDropout: 0};
+const payload = {review: {stages: {h3: {settings: {...defaults, h3ImageShift: 1.25}}, krea2: {settings: defaults}}}};
+const shift = element('training-run-h3-image-shift-input');
+const option = element('training-run-h3-image-shift-option');
+const preset = element('training-run-preset-select');
+ctx.renderTrainingRunParameters(payload);
+assert.equal(shift.value, '1.25');
+assert.equal(option.classList.hidden, false);
+shift.value = '0.667';
+shift.oninput();
+assert.equal(state.runConfigError, '');
+assert.equal(ctx.getManagedTrainingOptions().trainingSettings.h3ImageShift, '0.667');
+for (const mode of ['character', 'clothing']) {
+  preset.value = mode;
+  preset.onchange();
+  assert.equal(shift.value, '0.667');
+}
+ctx.renderTrainingRunParameters(payload);
+assert.equal(shift.value, '0.667');
+state.reviewStartingPoint = 'resume';
+ctx.renderTrainingRunParameters(payload);
+assert.equal(ctx.getManagedTrainingOptions().trainingSettings.h3ImageShift, '0.667');
+element('training-run-parameters-reset').onclick();
+assert.equal(shift.value, '1.25');
+assert.equal(ctx.getManagedTrainingOptions().trainingSettings.h3ImageShift, '1.25');
+state.runStages = 'krea2';
+assert.equal(Object.hasOwn(ctx.getManagedTrainingOptions().trainingSettings, 'h3ImageShift'), false);
+ctx.renderTrainingRunParameters(payload);
+assert.equal(option.classList.hidden, true);
+assert.equal(state.runConfigError, '');
+state.runStages = 'h3';
+ctx.renderTrainingRunParameters(payload);
+assert.equal(shift.value, '1.25');
+"""
+    result = subprocess.run(
+        ["node", "-e", script, str(root / "tool/js/training_review.js"), str(root / "tool/js/training_runner_ui.js")],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr

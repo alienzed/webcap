@@ -44,4 +44,4 @@ Start with the existing H3 and Krea2 workflows and existing common inference run
 A successful migration reduces WebCap-owned rendering code and makes workflow iteration possible without redeveloping the app. This document records direction, not a new mandatory implementation schema or a claim that migration is complete.
 
 The first file-based defaults MVP and its current binding/validation limits are
-documented in [Editable executable workflow defaults](workflow_defaults_mvp.md).
+documented in [Portable workflow modes and editable bindings](workflow_defaults_mvp.md).

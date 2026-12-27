@@ -5,16 +5,16 @@ The mode identifies a workflow; the workflow owns the actual recipe.
 
 import math
 
+from . import workflow_templates
+from .workflow_templates import node_id, inputs as bound_inputs
+
 
 TURBO_LORA_PREFIXES = ("minimax_h3_fl2v_turbo_", "minimax_h3_pdmd_", "pika_h3_flex_")
 
 
-def normalize_mode(value):
-    mode = str(value or "classic").strip().lower()
-    mode = {"current": "turbo", "single": "turbo", "no_turbo": "quality"}.get(mode, mode)
-    if mode not in ("turbo", "lightx2v", "classic", "quality", "pika", "pika_flex"):
-        raise ValueError("Unsupported H3 sampling mode: " + mode)
-    return mode
+def normalize_mode(value, *, workflow=None):
+    mode = str(value or "").strip().lower() or None
+    return workflow_templates.normalize_mode("minimax_h3", mode, workflow)
 
 
 def lora_basename(name):
@@ -27,7 +27,7 @@ def is_acceleration_lora(name):
 
 
 def sampling_steps(workflow):
-    node = workflow["124"]
+    node = workflow[node_id(workflow, "scheduler")]
     if node.get("class_type") == "ManualSigmas":
         return len(str(node["inputs"]["sigmas"]).split(",")) - 1
     return int(node["inputs"]["steps"])
@@ -72,7 +72,12 @@ def _model_chain(workflow, link):
         if node_id not in workflow or node_id in visited:
             break
         visited.add(node_id)
-        link = workflow.get(node_id, {}).get("inputs", {}).get("model")
+        node = workflow[node_id]
+        inputs = node["inputs"]
+        if node["class_type"] == "ImpactSwitch" and inputs.get("sel_mode") is False:
+            link = inputs.get("input" + str(inputs.get("select")))
+        else:
+            link = inputs.get("model")
     return visited
 
 
@@ -83,29 +88,29 @@ def submitted_sampling(workflow, mode, *, fixed_slots, allow_legacy_test_clip=Fa
     WebCap checks that its inserted prompt/LoRAs/noise reach the existing
     sampling boundary. It must not enforce a particular recipe for a mode.
     """
-    mode = normalize_mode(mode)
+    mode = normalize_mode(mode, workflow=workflow)
     try:
-        scheduler = workflow["124"]["inputs"]
-        sampler = workflow["123"]["inputs"]["sampler_name"]
+        scheduler = bound_inputs(workflow, "scheduler")
+        sampler = bound_inputs(workflow, "sampler")["sampler_name"]
         steps = sampling_steps(workflow)
-        manual = workflow["124"].get("class_type") == "ManualSigmas"
+        manual = workflow[node_id(workflow, "scheduler")].get("class_type") == "ManualSigmas"
         sigmas = [float(value) for value in scheduler["sigmas"].split(",")] if manual else None
         if steps <= 0 or (manual and not all(math.isfinite(value) for value in sigmas)):
             raise ValueError("H3 workflow has invalid sampling steps or sigmas.")
         scheduler_name = "manual" if manual else scheduler["scheduler"]
-        conditioning = workflow["131"]["inputs"]
-        if conditioning["prompt"] != ["146", 0]:
+        conditioning = bound_inputs(workflow, "conditioning")
+        if conditioning["prompt"] != [node_id(workflow, "prompt"), 0]:
             raise ValueError("H3 conditioning bypasses the wildcard processor output.")
-        clip_through_lora = conditioning["clip"] == ["138", 1]
-        if not clip_through_lora and not (allow_legacy_test_clip and conditioning["clip"] == ["128", 0]):
+        clip_through_lora = conditioning["clip"] == [node_id(workflow, "contentLoras"), 1]
+        if not clip_through_lora and not (allow_legacy_test_clip and conditioning["clip"] == [node_id(workflow, "textEncoder"), 0]):
             raise ValueError("H3 conditioning bypasses the effective LoRA CLIP chain.")
-        sample = workflow["125"]["inputs"]
-        if any(sample[key] != [node_id, 0] for key, node_id in
-               (("noise", "129"), ("sampler", "123"), ("sigmas", "124"), ("guider", "126"))):
+        sample = bound_inputs(workflow, "sample")
+        if any(sample[key] != [node_id(workflow, role), 0] for key, role in
+               (("noise", "seed"), ("sampler", "sampler"), ("sigmas", "scheduler"), ("guider", "guider"))):
             raise ValueError("H3 sampler bypasses a required noise, sampler, schedule or guider binding.")
-        model = workflow["126"]["inputs"]["model"]
+        model = bound_inputs(workflow, "guider")["model"]
         model_chain = _model_chain(workflow, model)
-        if "138" not in model_chain:
+        if node_id(workflow, "contentLoras") not in model_chain:
             raise ValueError("H3 guider bypasses the content LoRA loader.")
         if not manual and scheduler["model"] != model:
             raise ValueError("H3 scheduler is not connected to the effective model.")

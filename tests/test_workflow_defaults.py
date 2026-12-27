@@ -43,18 +43,20 @@ def test_local_copy_is_authoritative_and_invalid_copy_fails(get_model, profile, 
     asset_id = "127" if profile == "minimax_h3" else "316"
     modified[asset_id]["inputs"]["unet_name"] = "another-model.safetensors"
     path = write_override(local_workflows, model, modified, mode)
-    assert model.load_template(mode) == modified
+    local_mode = shipped.definition["id"] + "-local"
+    assert model.load_template(local_mode) == modified
+    assert model.load_template(mode) == shipped
     assert model.load_template(mode, packaged=True) == shipped
     path.write_text("not JSON", encoding="utf-8")
     with pytest.raises(ValueError, match=path.name):
-        model.load_template(mode)
+        model.load_template(local_mode)
     path.write_text(json.dumps({"nodes": []}), encoding="utf-8")
     with pytest.raises(ValueError, match="API-format"):
-        model.load_template(mode)
+        model.load_template(local_mode)
     del modified["146" if profile == "minimax_h3" else "332"]
     path.write_text(json.dumps(modified), encoding="utf-8")
     with pytest.raises(ValueError, match="missing WebCap binding"):
-        model.load_template(mode)
+        model.load_template(local_mode)
     path.unlink()
     assert model.load_template(mode) == shipped
 
@@ -88,7 +90,7 @@ def test_unreadable_override_does_not_fall_back(local_workflows, monkeypatch):
 
     monkeypatch.setattr(type(override), "read_text", deny_override)
     with pytest.raises(ValueError, match="Access denied"):
-        model.load_template("classic")
+        model.load_template("classic-local")
 
 
 def edit_h3_defaults(template):
@@ -120,7 +122,7 @@ def test_rendering_uses_frozen_local_graph_and_captures_effective_graph(surface,
     path = write_override(local_workflows, model, edited, "classic")
     loras = [{"name": "subject.safetensors", "strength": 0.5}, {"name": "style.safetensors", "strength": 0.8}]
     prompt = "A {red|blue} ball."
-    settings = {"samplingMode": "classic", "seed": 13, "duration": 6, "aspectRatio": "4:3 (Standard)", "megapixels": 0.2}
+    settings = {"samplingMode": "classic-local", "seed": 13, "duration": 6, "aspectRatio": "4:3 (Standard)", "megapixels": 0.2}
     if surface == "generate":
         request = generate_generation.prepare_request({"modelId": model.PROFILE_ID, "prompt": prompt, "settings": settings, "loras": loras})
     else:
@@ -169,9 +171,9 @@ def test_test_session_uses_frozen_recipe_preserving_its_binding_contract(tmp_pat
     monkeypatch.setattr(epoch_test_bench, "_staged_loras_for_set", lambda *_: [candidate])
     monkeypatch.setattr(epoch_test_bench, "_resolve_staged_test_lora", lambda *_: candidate.name)
     monkeypatch.setattr(epoch_test_bench, "resolve_test_wildcards", lambda *_: ("A red ball.", []))
-    settings = {"samplingMode": "classic", "seed": 13}
+    settings = {"samplingMode": "classic" if legacy else "classic-local", "seed": 13}
     request, _, _ = epoch_test_bench._new_inference_request(tmp_path, "A {red|blue} ball.", settings=settings)
-    assert request["workflowBindingsVersion"] == 2
+    assert request["workflowBindingsVersion"] == 3
     if legacy:
         # Simulate a real queued snapshot created before the consolidation.
         old_file = Path(__file__).parent / "fixtures" / "comfyui" / "minimax_h3_test_classic_api.json"
@@ -184,6 +186,8 @@ def test_test_session_uses_frozen_recipe_preserving_its_binding_contract(tmp_pat
         request.update(epoch_test_bench._workflow_evidence(model, old_graph, "classic"))
         request["workflowFile"] = old_file.name
         request["workflowBindingsVersion"] = 1
+        for key in ("workflowBindings", "workflowLabel", "workflowBindingsSha256"):
+            request.pop(key, None)
     path.write_text("invalid future edit", encoding="utf-8")
     session = tmp_path / "session"
     session.mkdir()
@@ -287,7 +291,7 @@ def test_pika_flex_test_session_freezes_and_executes_shared_recipe(tmp_path, loc
     monkeypatch.setattr(epoch_test_bench, "resolve_test_wildcards", lambda *_: ("A red ball.", []))
     request, _, _ = epoch_test_bench._new_inference_request(
         tmp_path, "A {red|blue} ball.", settings={"samplingMode": mode, "seed": 13})
-    assert request["workflowBindingsVersion"] == 2
+    assert request["workflowBindingsVersion"] == 3
     assert request["workflowFile"] == model.template_path(mode).name
     assert request["workflow"] == get_inference_model("minimax_h3").load_template(mode)
     # The frozen request stays authoritative even after the local file changes.

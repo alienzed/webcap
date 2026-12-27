@@ -13,56 +13,100 @@ filenames, strengths and sampling policy live in the API graphs. Krea2 already
 shares one graph across its generation and Test surfaces, with separate
 bindings for its built-in candidate node.
 
-**MVP:** the executable ComfyUI graph itself is the editable default. Keep the
-same task fields and existing mode IDs, including legacy aliases. Do not
-add a second recipe format, universal graph interpreter or custom ComfyUI node.
-Use the existing object-info asset lookup and normal ComfyUI submission for
-validation. The settings form edits selected native inputs, and the JSON view edits the complete API graph directly.
+**MVP:** a mode is an ordinary ComfyUI API graph plus a small editable
+binding document. The graph owns all rendering defaults; the binding document
+names the mode, its model family, the node IDs WebCap needs for task inputs,
+and optional controls for existing native graph inputs. It is not a second
+recipe format, generic graph interpreter, or custom ComfyUI node.
 
-### Using the defaults
+### Using modes
 
-Open **App Settings → Workflows** and select a registered workflow. The form
-reads the effective graph, showing its diffusion model, text encoder, VAEs,
-existing fixed LoRA names/strengths, and applicable sampler, schedule, steps,
-denoise or explicit sigmas. **Browse…** opens a searchable list from the
-node’s ComfyUI object-info metadata (including V1 and V3 combo inputs);
-manual entry remains available offline. **JSON** exposes the complete API-format
-workflow as editable text. Switching between Fields and JSON applies pending
-edits to the same draft without saving, and malformed JSON stays editable until
-corrected. The JSON editor checks API format and existing WebCap bindings;
-ComfyUI still validates the executable graph when submitted.
-Content/candidate LoRA inputs are excluded from the Fields view and populated at generation time. The fixed LoRA enable
-toggle is available only for slots that already support it.
+Open **App Settings → Workflows**. Fields exposes native model assets,
+fixed LoRAs, sampling and explicitly declared controls. Browse uses existing
+ComfyUI object-info choices (manual input remains available offline).
+**Workflow JSON** exposes the complete executable graph; **Bindings JSON**
+exposes its task mapping. Switching views validates and applies pending
+edits to the same unsaved draft.
 
-**Save workflow** creates or updates the complete local API JSON only if
-something changed. **Reset to factory** deletes that workflow's local copy
-(including any manual edits); it also works if the copy has malformed JSON.
-Reload reads the current file, and neither view can overwrite a newer manual edit with a stale revision. These actions are separate from the main app-config save and
-apply to newly queued requests without rebooting. Field edits validate
-literal types/numeric values; ComfyUI still validates asset availability and
-model/node compatibility on submission.
+- Factory modes are immutable. Edit and **Save as new mode** (or **Duplicate**)
+  to create a named custom mode. Custom modes appear with a pencil marker in
+  the generation mode dropdowns. Save edits to a custom mode in place or
+  Duplicate to retain both variants. Delete removes only that mode's files.
+- Manual file changes are discovered on the next capabilities/prepare request;
+  changes made in Settings refresh the existing Generate, Studio and Test
+  mode selectors without rewriting prompts or other task fields.
+- Revisions include both graph and bindings. A stale editor cannot overwrite
+  externally changed files. New pairs are published together; editing a pair
+  uses the shared reader lock and rolls back a failed replacement.
+- Graph and binding validation catches missing task nodes and malformed
+  controls. ComfyUI still validates actual custom node availability, assets,
+  wiring and runtime compatibility.
 
-The same files can be edited manually:
+### Add a mode without changing application code
 
-1. Find the shipped graph in `tool/templates/comfyui/`.
-2. Copy the complete API-format JSON, with its existing filename, into
-   `<WebCap app-data>/state/inference-workflows/` (create the directory if
-   necessary). The app-data root is described in
-   [filesystem state](filesystem_state_contract.md), including the optional
-   `filesystem.app_data_root` override.
-3. Edit the model, encoder, VAE, workflow-owned LoRA names/strengths, sampler,
-   scheduler/sigmas and other existing node values in that copy. Keep the
-   task bindings below intact. Select that workflow in WebCap as usual.
-4. The next newly queued request reads the local graph. No restart or code
-   change is needed. To restore factory defaults, remove the local copy.
-   Invalid API JSON or absent binding inputs fail; WebCap does not silently
-   use the factory graph instead.
+Under `<WebCap app-data>/state/inference-workflows/`, create a directory
+named with a unique lowercase ID, containing exactly the two required files:
 
-The local file is a complete API graph, not a set of overrides merged into the
-built-in file. It survives app updates; after updates, verify the binding
-contract and required custom nodes. Keep a native ComfyUI canvas workflow
-separately if editing/exporting from ComfyUI. WebCap does not yet import the
-canvas format or convert back to it.
+```
+inference-workflows/
+  classic-attention/
+    workflow.json
+    bindings.json
+```
+
+1. Export the **API-format** graph from ComfyUI as `workflow.json`. Keep
+   the original editable canvas separately; WebCap does not convert canvas
+   graphs or preserve layout through API JSON.
+2. Copy the corresponding factory `*.bindings.json` from
+   `tool/templates/comfyui/` to `bindings.json`. Set a unique `id` matching
+   the folder, a display `label`, and the existing `modelId`. Remove
+   `default`, `retired`, and `order`. Map each role in `nodes` to the
+   actual API node ID in the graph. Node IDs may be entirely different;
+   keep the supported task-node types, inputs and downstream connections.
+3. Reopen the generation workspace or refresh its capabilities. Invalid
+   custom modes are identified in Settings and not offered for new requests.
+   An explicitly requested invalid mode errors rather than falling back.
+
+Existing flat local copies of factory graphs are retained as separate
+`<mode>-local` modes. They no longer silently replace shipped modes;
+explicitly choose your local entry to keep using its recipe. Historical
+Test-only overrides are left untouched and are not automatically activated.
+Queued jobs already frozen retain their prior execution data.
+
+### Optional attention example
+
+Copy `tool/templates/comfyui/examples/classic-attention/` into the
+inference-workflows directory above. Its only recipe changes from factory
+Classic are the added Spark and SoL patch nodes and execution-time
+ImpactSwitch between the diffusion model and fixed acceleration LoRA.
+Sage (choice 2) is the initial graph value. The supplied binding document
+declares the field:
+
+```json
+{
+  "controls": [
+    {
+      "node": "164",
+      "input": "select",
+      "label": "Attention",
+      "options": [
+        {"value": 1, "label": "Unpatched"},
+        {"value": 2, "label": "Sage"},
+        {"value": 3, "label": "Spark (SM120)"},
+        {"value": 4, "label": "SoL (SM120)"}
+      ]
+    }
+  ]
+}
+```
+
+This edits the literal switch input in the graph. No attention node or
+algorithm is injected by WebCap. The switch is the graph's authority; the
+option labels identify its connected inputs. This example needs the actual
+Impact Pack and both dedicated SM120 node implementations installed. Test
+the exported graph on the render GPU first; the WebCap automated tests
+check graph and selection semantics, not GPU execution or image quality.
+Do not enable the optional example as a factory default.
 
 | Mode ID | Generate, Studio and Test Generations |
 | --- | --- |
@@ -72,11 +116,10 @@ canvas format or convert back to it.
 | quality | minimax_h3_inference_no_turbo_api.json |
 | pika (Pika HD) | minimax_h3_inference_pika_api.json |
 | pika_flex (Pika Flex) | minimax_h3_inference_pika_flex_api.json |
-| Krea2 | krea2_test_api.json |
+| krea2 | krea2_test_api.json |
 
 H3 now shares one recipe and task binding path per mode. The canonical files
-are the unchanged Generate/Studio recipes, so their local overrides remain
-authoritative for all three surfaces. Test expands its wildcard prompt once
+are the unchanged Generate/Studio recipes, so their named custom derivatives are available to all three surfaces. Test expands its wildcard prompt once
 for the comparison and supplies zero or one content LoRA to the same power
 loader used by Generate and Studio. The fixed acceleration LoRA is never
 replaced by the candidate. The default Test candidate strength remains 0.9;
@@ -87,9 +130,8 @@ requested. Already queued Test requests keep their original frozen graph,
 LoRA ordering, and strength semantics.
 
 Former Test-only override files are **not deleted or merged automatically**.
-If one exists, the shared workflow editor shows its path. Review any intended
-Test-only recipe differences and apply them explicitly to the shared graph;
-resetting the shared recipe does not delete the former Test file.
+Review any intended Test-only recipe differences and apply them explicitly to
+a new custom graph; deleting that custom mode does not delete the former Test file.
 
 Pika HD keeps Classic's pruned FL2VA INT8 ConvRot, 32B INT8 ConvRot text encoder,
 FP16 video VAE, FP32 audio VAE, Sage auto and Euler at eight steps with full
@@ -102,7 +144,7 @@ video VAE, FP32 audio VAE, no attention or sigma-shift patch, and the original
 model-only BF16 Flex FL2VA adapter at 1.0 **after** the content LoRA loader.
 LCM uses six steps with manual sigmas `1.0, 0.972973, 0.923077, 0.8, 0.571429,
 0.333333, 0.0`. Existing `pika` selections still choose Pika HD; the new mode
-uses `pika_flex` and has its own independent override.
+uses `pika_flex` and has its own independent recipe.
 
 New selections do not offer PDMD; existing saved jobs and scenes retain their
 recipe until a new mode is chosen.
@@ -110,8 +152,9 @@ recipe until a new mode is chosen.
 ### Existing insertion points
 
 The following explicit API-node contract applies to these existing workflows.
-A new family or deliberately reorganized node layout still needs a small
-adapter/binding change; this MVP does not claim arbitrary imports work.
+These are stock IDs for reference only. Custom graphs can replace all IDs
+through their binding file. A new model family, alternate task-node types,
+or a different task operation still requires adapter support.
 
 | Task input | H3 API node | Krea2 API node |
 | --- | --- | --- |
@@ -145,10 +188,9 @@ families from the content selector.
 - The existing provider `/prompt` call validates the submitted graph with actual
   node implementations. There is no separate WebCap renderer or new validator
   that tries to determine GPU/model compatibility.
-- Freeze new Generate and Studio templates when preparing the job, as Test
-  already does. Older queued jobs without a snapshot use the packaged recipe.
-  Store the effective executable graph and existing fingerprint in new result
-  metadata. Take regeneration uses its recorded template, not the edited local
+- Freeze the graph, binding document, label and binding fingerprint together
+  when preparing Generate, Studio and Test jobs. Older queued jobs without a snapshot use the packaged recipe.
+  Store the effective executable graph and binding metadata in new results. Take regeneration uses its recorded template, not the edited local
   workflow. Older Takes without a snapshot can only use the packaged recipe.
   The graph records actual provider paths; references may need to be uploaded
   again to replay it, and physical model files still need to be available.
@@ -165,18 +207,9 @@ can help authors reuse native nodes, but native local, execution and locator
 IDs differ. A stable binding mechanism must be verified on actual API exports
 before adopting them; never infer a binding from display labels alone.
 
-Safe implementation sequence:
-
-1. Share workflow loading and fixed-asset resolution; preserve the stock files,
-   task forms, queue, and candidate ordering.
-2. Replace hardcoded H3 rendering-policy validation with submitted-graph facts
-   and checks of the actual insertion boundaries. Freeze and record the graph.
-3. Validate stock submitted graphs against the previous implementation, and
-   exercise customized graphs and visible failures through the three surfaces.
-   Test real render equivalence and variant LoRA ordering on the training GPU.
-4. Only after the GPU check, consolidate Test/production recipes where the
-   ordering is intentionally agreed. The settings editor exposes selected
-   native loader/sampling inputs with on-demand object-info pickers and a raw
-   JSON editor; both save the actual API graph, not a parallel settings database. A native
-   canvas import/export and portable binding discovery are follow-up proofs,
-   not part of this MVP.
+The portable-mode MVP retains the existing model-family adapters,
+fixed-asset resolution, output retrieval and queue. It does not introduce a
+new plugin runtime, a ComfyUI node, per-render attention policy, or automatic
+mapping of arbitrary node types. New H3 and Krea2 variants with the same task
+contract are data-only additions. Real GPU validation is still required for
+any new graph or optimization.

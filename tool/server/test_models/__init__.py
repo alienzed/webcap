@@ -2,7 +2,7 @@ from pathlib import Path
 
 from ..training_profiles import profiles as training_profiles
 from . import h3, krea2
-from ..workflow_templates import load_workflow, require_bindings
+from ..workflow_templates import load_model_workflow, mode_entry, mode_options
 
 _ADAPTERS = {
     "h3": h3,
@@ -24,13 +24,13 @@ class TestModel:
         self.settings = tuple(policy.get("settings") or ())
 
     def template_path(self, sampling_mode=None):
-        files = getattr(self.adapter, "WORKFLOW_FILES", None)
-        return _TEMPLATE_ROOT / files[self.adapter.normalize_sampling_mode(sampling_mode)] if files else self.TEMPLATE_PATH
+        return mode_entry(self.PROFILE_ID, sampling_mode)["path"]
 
     def load_template(self, sampling_mode=None, *, packaged=False):
-        workflow = load_workflow(self.template_path(sampling_mode), packaged=packaged)
-        require_bindings(workflow, self.adapter.WORKFLOW_BINDINGS)
-        return workflow
+        return load_model_workflow(self.PROFILE_ID, sampling_mode, packaged=packaged)
+
+    def mode_options(self):
+        return mode_options(self.PROFILE_ID)
 
     def setting_options(self, workflow, available_names):
         resolver = getattr(self.adapter, "setting_options", None)

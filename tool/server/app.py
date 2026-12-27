@@ -671,11 +671,11 @@ def app_workflow_defaults(workflow_id):
             return jsonify(workflow_defaults.details(workflow_id))
         data = request.get_json(silent=True) or {}
         if isinstance(data, dict) and data.get("action") == "save":
-            return jsonify(workflow_defaults.save(workflow_id, data.get("revision"), data.get("changes"), data.get("json")))
+            return jsonify(workflow_defaults.save(workflow_id, data.get("revision"), data.get("changes"), data.get("json"), data.get("bindings"), data.get("name"), duplicate=data.get("duplicate") is True))
         if isinstance(data, dict) and data.get("action") == "preview":
-            return jsonify(workflow_defaults.preview(workflow_id, data.get("changes"), data.get("json")))
-        if isinstance(data, dict) and data.get("action") == "reset":
-            return jsonify(workflow_defaults.reset(workflow_id))
+            return jsonify(workflow_defaults.preview(workflow_id, data.get("changes"), data.get("json"), data.get("bindings")))
+        if isinstance(data, dict) and data.get("action") == "delete":
+            return jsonify(workflow_defaults.delete(workflow_id))
         raise ValueError("Unknown workflow editing action.")
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400

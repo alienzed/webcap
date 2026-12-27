@@ -531,8 +531,11 @@ def _normalize_scene(scene_id, value, existing=None):
         if megapixels <= 0:
             raise ValueError("Scene megapixels must be greater than zero.")
 
-    from .h3_sampling import normalize_mode
-    sampling_mode = normalize_mode(value.get("samplingMode", current.get("samplingMode", "classic")))
+    from .workflow_templates import stored_h3_mode
+    raw_mode = value.get("samplingMode", current.get("samplingMode", "classic"))
+    # Preserve saved identity even if a mode is deleted. Queueing resolves
+    # the catalogue and reports missing recipes rather than choosing another.
+    sampling_mode = stored_h3_mode(raw_mode)
 
     normalized = {
         "id": scene_id,
@@ -2472,6 +2475,9 @@ def add_take_upload(
             "workflowSha256",
             "effectiveWorkflow",
             "workflowTemplate",
+            "workflowBindings",
+            "workflowBindingsSha256",
+            "workflowLabel",
             "seed",
             "seedMode",
             "aspectRatio",
@@ -2892,6 +2898,9 @@ def finalize_generated_take(story_id, scene_id, take_id, provenance):
         "workflowSha256",
         "effectiveWorkflow",
         "workflowTemplate",
+        "workflowBindings",
+        "workflowBindingsSha256",
+        "workflowLabel",
         "seed",
         "seedMode",
         "aspectRatio",

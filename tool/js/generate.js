@@ -376,7 +376,11 @@ function sweepLoras(model, folder) {
     if (generateState.editorMode === 'working' && selected !== getGenerateModelPreference()) setGenerateModelPreference(selected);
     renderModelForm();
     if (generateState.formInitialized && previousModelId === selected) {
-      draft.forEach(function (field) { field.node.value = field.value; });
+      draft.forEach(function (field) {
+        if (field.node.id === 'generate-sampling-mode' && field.value) {
+          field.node.innerHTML = workflowModeOptions(currentModel().modes, field.value, escapeHtml);
+        } else field.node.value = field.value;
+      });
     }
   }
 
@@ -391,6 +395,20 @@ function sweepLoras(model, folder) {
     if (mode === 'no_turbo') return 'quality';
     return mode;
   }
+
+  window.updateGenerateWorkflowModes = function (catalogue) {
+    generateState.models.forEach(function (model) {
+      model.modes = catalogue.filter(function (mode) { return mode.modelId === model.id; });
+      var settings = model.settings || [];
+      if (model.modes.length > 1 && !settings.includes('samplingMode')) settings.push('samplingMode');
+      if (model.id !== 'minimax_h3' && model.modes.length <= 1) model.settings = settings.filter(function (name) { return name !== 'samplingMode'; });
+    });
+    var model = currentModel();
+    if (!model) return;
+    var select = el('generate-sampling-mode');
+    select.innerHTML = workflowModeOptions(model.modes, select.value || (model.modes[0] || {}).id, escapeHtml);
+    el('generate-field-samplingMode').classList.toggle('hidden', !fieldVisible('samplingMode'));
+  };
 
   function renderModelForm() {
     var model = currentModel();
@@ -422,7 +440,8 @@ function sweepLoras(model, folder) {
 
     if (el('generate-megapixels')) el('generate-megapixels').value = String((model.defaultSettings || {}).megapixels || '');
     if (el('generate-duration')) el('generate-duration').value = String((model.defaultSettings || {}).duration || '');
-    el('generate-sampling-mode').value = String((model.defaultSettings || {}).samplingMode || 'classic');
+    var mode = String((model.defaultSettings || {}).samplingMode || ((model.modes || [])[0] || {}).id || 'classic');
+    el('generate-sampling-mode').innerHTML = workflowModeOptions(model.modes, mode, escapeHtml);
     if (el('generate-seed')) el('generate-seed').value = '-1';
 
     var prompt = el('generate-prompt');
@@ -903,7 +922,8 @@ function sweepLoras(model, folder) {
           missing.push(entry[0]);
           return;
         }
-        control.value = entry[0] === 'samplingMode' ? normalizeGenerateSamplingMode(value) : String(value);
+        if (entry[0] === 'samplingMode') control.innerHTML = workflowModeOptions(currentModel().modes, normalizeGenerateSamplingMode(value), escapeHtml);
+        else control.value = String(value);
       });
       if (missing.length && typeof window.reportConsoleWarning === 'function') {
         window.reportConsoleWarning('Generate', 'Saved Take has no values for: ' + missing.join(', ') + '. Model defaults remain in those fields.');
@@ -1631,6 +1651,7 @@ function sweepLoras(model, folder) {
   }
 
   function takeSamplingMode(result) {
+    if (result.workflowLabel) return result.workflowLabel;
     var submitted = result.submittedSampling || {};
     var mode = submitted.mode || (result.settings || {}).samplingMode;
     var steps = submitted.steps ?? result.samplingSteps;

@@ -1,0 +1,28 @@
+{
+  "id": "turbo",
+  "label": "PDMD (retired)",
+  "modelId": "minimax_h3",
+  "nodes": {
+    "prompt": "146",
+    "resolution": "115",
+    "duration": "133",
+    "seed": "129",
+    "contentLoras": "138",
+    "conditioning": "131",
+    "output": "141",
+    "diffusion": "127",
+    "textEncoder": "128",
+    "videoVae": "119",
+    "audioVae": "120",
+    "sampler": "123",
+    "scheduler": "124",
+    "sample": "125",
+    "guider": "126"
+  },
+  "retired": true,
+  "order": 5,
+  "referenceIds": {
+    "first_frame": "190",
+    "last_frame": "191"
+  }
+}

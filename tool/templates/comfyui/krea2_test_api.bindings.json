@@ -1,0 +1,18 @@
+{
+  "id": "krea2",
+  "label": "Krea2",
+  "modelId": "krea2_raw",
+  "nodes": {
+    "prompt": "332",
+    "seed": "276",
+    "dimensions": "328",
+    "contentLoras": "315",
+    "candidate": "334",
+    "output": "213",
+    "diffusion": "316",
+    "textEncoder": "317",
+    "vae": "210"
+  },
+  "default": true,
+  "order": 6
+}

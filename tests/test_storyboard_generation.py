@@ -284,6 +284,7 @@ def test_generation_capabilities_reuse_shared_h3_model(monkeypatch):
         "error": "",
         "loras": ["characters/alice.safetensors"],
         "baseLoras": ["mh3/turbo.safetensors"],
+        "modes": storyboard_generation.mode_options("minimax_h3"),
     }
 
 

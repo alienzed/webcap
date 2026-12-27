@@ -44,6 +44,7 @@
     storyActionQueue: [],
     storyActionTimer: 0,
     generationCapabilities: {
+      modes: [],
       loras: [],
       baseLoras: [],
       available: false,
@@ -392,6 +393,14 @@
     });
   }
 
+  window.updateStoryboardWorkflowModes = function (catalogue) {
+    var modes = catalogue.filter(function (mode) { return mode.modelId === 'minimax_h3'; });
+    storyState.generationCapabilities.modes = modes;
+    document.querySelectorAll('select[data-scene-field="samplingMode"]').forEach(function (select) {
+      select.innerHTML = workflowModeOptions(modes, select.value, escapeHtml);
+    });
+  };
+
   function refreshGenerationCapabilities(options) {
     options = options || {};
     return fetch('/fs/storyboard/generation/capabilities').then(function (response) {
@@ -400,6 +409,7 @@
           throw new Error((body && body.error) || 'Storyboard generation capabilities failed.');
         }
         storyState.generationCapabilities.available = body.available !== false;
+        storyState.generationCapabilities.modes = body.modes || [];
         storyState.generationCapabilities.loras = body.loras || [];
         storyState.generationCapabilities.baseLoras = body.baseLoras || [];
         storyState.generationCapabilities.error = String(body.error || '');
@@ -4188,7 +4198,7 @@
         ? 'The selected workflow defines its model, LoRAs and sampling.'
         : (storyState.generationCapabilities.error || 'ComfyUI LoRAs unavailable.');
       var loraStatusText = storyState.generationCapabilities.available
-        ? (sceneMode === 'quality' ? 'Quality' : (sceneMode === 'classic' ? 'Classic' : sceneMode === 'lightx2v' ? 'LightX2V' : sceneMode === 'pika' ? 'Pika HD' : sceneMode === 'pika_flex' ? 'Pika Flex' : 'PDMD (retired)'))
+        ? workflowModeLabel(storyState.generationCapabilities.modes, sceneMode)
         : (storyState.generationCapabilities.error || 'ComfyUI LoRAs unavailable.');
       var referencesHtml = sceneReferences.map(function (reference) {
         if (!reference || !reference.role) return '';
@@ -4274,12 +4284,7 @@
                 '</select></label>' +
                 '<label class="storyboard-field" title="Leave blank to inherit the Story megapixel target."><span>Megapixels</span><input type="number" min="0.1" step="0.1" data-scene-field="megapixels" value="' + escapeHtml(sceneMegapixels) + '" placeholder="Inherit · ' + escapeHtml(inheritedMegapixels) + '"></label>' +
                 '<label class="storyboard-field" title="H3 sampling workflow used for this Scene."><span>Sampling mode</span><select data-scene-field="samplingMode">' +
-                  '<option value="classic"' + (sceneMode === 'classic' ? ' selected' : '') + '>Classic</option>' +
-                  '<option value="pika"' + (sceneMode === 'pika' ? ' selected' : '') + '>Pika HD</option>' +
-                  '<option value="pika_flex"' + (sceneMode === 'pika_flex' ? ' selected' : '') + '>Pika Flex</option>' +
-                  (sceneMode === 'turbo' ? '<option value="turbo" selected disabled>PDMD (retired)</option>' : '') +
-                  '<option value="lightx2v"' + (sceneMode === 'lightx2v' ? ' selected' : '') + '>LightX2V</option>' +
-                  '<option value="quality"' + (sceneMode === 'quality' ? ' selected' : '') + '>Quality</option>' +
+                  workflowModeOptions(storyState.generationCapabilities.modes, sceneMode, escapeHtml) +
                 '</select></label>' +
                 '<label class="storyboard-field" title="Use -1 for a random seed, or enter a non-negative integer for a fixed seed."><span>Seed</span><input type="number" min="-1" step="1" data-scene-field="seed" value="' + escapeHtml(seedDisplay) + '"></label>' +
               '</div>' +

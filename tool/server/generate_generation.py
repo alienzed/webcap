@@ -10,7 +10,7 @@ from . import inference_runtime
 from .generate_store import persist_result, resolve_reference_path
 from .inference_models import get_inference_model, public_models
 from .h3_sampling import fixed_lora_slots, is_acceleration_lora, submitted_sampling
-from .workflow_templates import frozen_workflow
+from .workflow_templates import frozen_workflow, workflow_snapshot, mode_options
 
 _logger = logging.getLogger(__name__)
 
@@ -38,11 +38,13 @@ def _public_model(model):
     base_loras = [_portable_name(value) for value in base_loras]
     selectable.sort(key=lambda value: value.casefold())
     options = model.setting_options(template, inference_runtime.available_names)
+    modes = mode_options(model.PROFILE_ID)
     return {
         "id": model.PROFILE_ID,
         "label": str(model.profile["label"]),
         "mediaKind": model.MEDIA_KIND,
-        "settings": list(model.settings),
+        "settings": list(model.settings) + (["samplingMode"] if "samplingMode" not in model.settings and len(modes) > 1 else []),
+        "modes": modes,
         "references": list(model.references),
         "default": bool(model.spec.get("default")),
         "defaultPrompt": "",
@@ -73,11 +75,13 @@ def _offline_public_model(model):
             if key in model.settings and isinstance(value, str) and value
         }
 
+    modes = mode_options(model.PROFILE_ID)
     return {
         "id": model.PROFILE_ID,
         "label": str(model.profile["label"]),
         "mediaKind": model.MEDIA_KIND,
-        "settings": list(model.settings),
+        "settings": list(model.settings) + (["samplingMode"] if "samplingMode" not in model.settings and len(modes) > 1 else []),
+        "modes": modes,
         "references": list(model.references),
         "default": bool(model.spec.get("default")),
         "defaultPrompt": "",
@@ -186,13 +190,14 @@ def prepare_request(data):
         "references": references,
         "workflowFile": model.template_path(settings.get("samplingMode")).name,
         "workflow": template,
+        **workflow_snapshot(template),
     }
 
 
 def execute(job_id, request):
     model = get_inference_model(request.get("modelId"))
     request = copy.deepcopy(request)
-    if model.PROFILE_ID == "minimax_h3":
+    if model.PROFILE_ID == "minimax_h3" and not request.get("workflowBindings"):
         from .h3_sampling import normalize_mode
         request["settings"]["samplingMode"] = normalize_mode(request["settings"].get("samplingMode"))
         request["workflowFile"] = model.template_path(request["settings"]["samplingMode"]).name
@@ -229,7 +234,7 @@ def execute(job_id, request):
             request["submittedSampling"] = submitted_sampling(
                 workflow, request["settings"]["samplingMode"], fixed_slots=fixed_lora_slots(template)
             )
-        request["samplingSteps"] = (request.get("submittedSampling") or {}).get("steps", workflow.get("124", {}).get("inputs", {}).get("steps"))
+        request["samplingSteps"] = (request.get("submittedSampling") or {}).get("steps")
         request["workflow"] = template
         request["effectiveWorkflow"] = workflow
         request["workflowSha256"] = hashlib.sha256(json.dumps(workflow, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()

@@ -29,7 +29,7 @@ function harness(initial = {}, names = []) {
     prepared:{}, preparedContext:'set-a|minimax_h3', preparedFingerprint:'',
     pendingActivityCampaign:'', pendingActivitySession:'', queuedTestJobs:[], pollTimer:null,
     currentSession:'', currentSessionFolder:'', currentSessionModel:'', currentStatus:{},
-    showSessionError:false, compareIndex:0, compareSelection:null,
+    showSessionError:false, compareIndex:0,
     request(operation, criteria) {
       return new Promise((resolve,reject) => requests.push({operation, criteria, resolve, reject}));
     },
@@ -38,12 +38,12 @@ function harness(initial = {}, names = []) {
     syncActiveRunControls(){}, refreshActivityButton(){}, refreshActivityButtonIfDue(){},
     refreshSessions:()=>Promise.resolve({sessions:[],jobs:[]}),
     refreshSessionsIfDue:()=>Promise.resolve(), reviewDialogOpen:()=>false,
-    syncCandidatesButton(){}, renderStagedFiles(){}, syncPendingElapsed(){},
+    syncCandidatesButton(){}, renderStagedFiles(){}, syncPendingElapsed(){}, syncTestVlCards(){},
     syncVisibleSessionProgress(){}, renderStatus(status){context.currentStatus=status; rendered.push(status);},
     showError(err){errors.push(err);}, clearTimeout(){}, setTimeout(fn){timers.push(fn);return timers.length;},
     ...initial
   };
-  load(context, ['openSession','selectSessionStatus','refreshSelectedStatus','pollStatus',
+  load(context, ['openSession','selectSessionStatus','pollStatus',
     'testStatusHasPendingWork','openPane',...names]);
   return {context, requests, rendered, timers, errors};
 }
@@ -133,10 +133,8 @@ test('older poll cannot overwrite a newer poll or rearm a closed workspace', asy
   assert.equal(timers.length,1);
 });
 
-test('unchanged selected snapshot does not render and another Set cannot receive an old selection', async () => {
+test('another Set cannot receive an old selection', async () => {
   const {context:c,requests:r,rendered} = harness({currentSession:'same',currentStatus:complete('same')});
-  c.refreshSelectedStatus(complete('same'));
-  assert.equal(rendered.length,0);
   const click=c.openSession('old-set');
   c.launchFolder='set-b';
   r[0].resolve(complete('old-set')); await click;
@@ -156,44 +154,50 @@ test('stale history/queue lists cannot remove the current context’s rows', asy
   assert.equal(snapshots.length,1);
 });
 
-test('live telemetry changes only the status; new evidence invokes the keyed preview renderer', () => {
-  const previous={...running('live'),results:[{mediaFile:'one.mp4'}],candidateStartedAt:5,progress:10};
-  const nodes={}, calls={results:0,vl:0,pending:0,progress:0};
+test('deleting a selected session invalidates an outstanding request to reopen it', async () => {
+  const {context:c,requests:r}=harness({
+    currentSession:'old',currentSessionFolder:'set-a',currentSessionModel:'minimax_h3',
+    currentStatus:complete('old'),prepared:null,renderSessions(){},forgetTrackedTestSessions(){}
+  }, ['deleteSession']);
+  const reopen=c.openSession('old'), remove=c.deleteSession('old');
+  r[1].resolve({deleted:'old',sessions:[]}); await remove;
+  r[0].resolve(complete('old')); await reopen;
+  assert.equal(c.currentSession,'');
+  assert.equal(c.currentStatus.status,'idle');
+});
+
+test('deleting the old session does not invalidate a pending click on a different session', async () => {
+  const {context:c,requests:r}=harness({
+    currentSession:'old',currentSessionFolder:'set-a',currentSessionModel:'minimax_h3',
+    currentStatus:complete('old'),prepared:null,renderSessions(){},forgetTrackedTestSessions(){}
+  }, ['deleteSession']);
+  const click=c.openSession('new'), remove=c.deleteSession('old');
+  r[1].resolve({deleted:'old',sessions:[complete('new')]}); await remove;
+  r[0].resolve(complete('new')); await click;
+  assert.equal(c.currentSession,'new');
+  assert.equal(c.currentStatus.session,'new');
+});
+
+test('identical polls update live progress without rebuilding previews; new evidence renders', () => {
+  const previous={...running('live'),results:[{mediaFile:'one.mp4'}],candidateStartedAt:5,progress:{value:10}};
+  const nodes={}, calls={results:0,vl:0,progress:0};
   const c={currentStatus:previous,showSessionError:false,lastPublishedPreviewKey:'',
     testVlScope:s=>'set-a|'+String(s?.session||''),restoreTestVl(){},
     el:id=>nodes[id]||(nodes[id]={classList:{add(){},toggle(){}},textContent:''}),
     syncActiveRunControls(){},syncSessionSelection(){},statusText:()=>'',renderSessionMeta(){},
     syncVisibleSessionProgress(){calls.progress++;},renderResults(){calls.results++;},
-    syncTestVlCards(){calls.vl++;},syncPendingElapsed(){calls.pending++;},
-    window:{dispatchEvent(){}},CustomEvent:function(){}
+    syncTestVlCards(){calls.vl++;},window:{dispatchEvent(){}},CustomEvent:function(){}
   };
-  load(c,['testResultsSnapshot','renderStatus','refreshSelectedStatus']);
-  c.refreshSelectedStatus({...previous}); assert.equal(calls.progress,0);
-  c.refreshSelectedStatus({...previous,progress:25});
-  assert.deepEqual(calls,{results:0,vl:0,pending:0,progress:1});
-  c.refreshSelectedStatus({...previous,progress:25,candidateStartedAt:8});
-  assert.equal(calls.pending,1);
-  c.refreshSelectedStatus({...previous,results:[...previous.results,{mediaFile:'two.mp4'}]});
-  assert.equal(calls.results,1);assert.equal(calls.vl,1);
-});
-
-test('Compare holds the viewed pair when ranking or additions change adjacent pairs', () => {
-  const a={mediaFile:'a'},b={mediaFile:'b'},x={mediaFile:'x'};
-  const controls={previous:{},next:{},position:{}};
-  const host={dataset:{compareKey:'s|a|b'},
-    querySelector(sel){return sel.includes('stage')?{}:sel.includes('previous')?controls.previous:sel.includes('next')?controls.next:controls.position;},
-    set innerHTML(_){assert.fail('unchanged comparison must not replace playing previews');}};
-  const c={compareIndex:0,compareSelection:{session:'s',files:['a','b'],index:0},
-    resultMediaFile:r=>r.mediaFile,sortedTestPreviewRows:items=>items.map(result=>({result})),
-    testVlCandidateScores:()=>({}),el:()=>host};
-  load(c,['comparePairs','compareNavigationPairs','renderCompare']);
-  c.renderCompare({session:'s',results:[a,x,b]});
-  assert.deepEqual(Array.from(c.compareSelection.files),['a','b']);
-  assert.equal(controls.position.textContent,'1 / 3');
-  c.renderCompare({session:'s',results:[x,a,b]});
-  assert.equal(c.compareIndex,1);
-  assert.deepEqual(Array.from(c.compareSelection.files),['a','b']);
-  assert.equal(controls.position.textContent,'2 / 2');
+  load(c,['previewEvidence','renderStatus']);
+  c.renderStatus({...previous},true);
+  c.renderStatus({...previous,progress:{value:25},comfyStatus:'executing'},true);
+  assert.deepEqual(calls,{results:0,vl:0,progress:2});
+  c.renderStatus({...previous,results:[...previous.results,{mediaFile:'two.mp4'}]},true);
+  assert.deepEqual(calls,{results:1,vl:1,progress:3});
+  c.renderStatus({...c.currentStatus,testVision:{byMedia:{'one.mp4':{text:'assessment'}}}},true);
+  assert.equal(calls.vl,2);
+  c.renderStatus({...c.currentStatus,status:'complete'},true);
+  assert.equal(calls.results,3);
 });
 
 test('Select All updates the existing checkboxes and both preview overlays without building rows', () => {
@@ -210,23 +214,4 @@ test('Select All updates the existing checkboxes and both preview overlays witho
   master();assert.ok(checkboxes.every(box=>box.checked));
   master();assert.ok(checkboxes.every(box=>!box.checked));
   assert.equal(grid,2);assert.equal(matrix,2);
-});
-
-test('candidate-list refresh retains the surviving row, weight field and base control', () => {
-  const weight={value:'0.37'}, selected={checked:false};
-  const metrics={querySelector:()=>null};
-  const row={dataset:{stagedFile:'a',candidateRowKey:'null'},querySelector:selector=>selector.includes('candidate-select')?selected:metrics};
-  let removed=false;
-  const obsolete={dataset:{stagedFile:'b'},remove(){removed=true;}};
-  const base={};
-  const host={querySelectorAll:()=>[row,obsolete],querySelector:sel=>sel.includes('base-row')?base:null};
-  const c={selectedCandidates:new Set(['a','b']),candidateStrengths:{a:0.37,b:0.5},defaultCandidateStrength:1,Set,
-    el:()=>host,document:{createElement(){assert.fail('unchanged candidate or Base was rebuilt');}},
-    stagedFileParts:name=>({fileName:name,label:name}),syncStagedSummary(){},syncCandidateMasterSelect(){},
-    syncSweepControls(){},syncStagedCandidateScores(){},syncTestVlCandidateRows(){},syncGridCandidateSelection(){}};
-  load(c,['syncCheckpointRating','renderStagedFiles']);
-  c.renderStagedFiles({files:['a'],count:1});
-  assert.equal(removed,true);assert.equal(selected.checked,true);
-  assert.equal(weight.value,'0.37');assert.equal(c.candidateStrengths.a,0.37);
-  assert.equal(c.candidateStrengths.b,undefined);
 });

@@ -208,7 +208,7 @@
   }
   window.runAnalyticsPrepare=function(next){
     if(next===folder)return;folder=next;evalGeneration++;generation++;resultEpochGeneration++;runs=[];selection=new Set();report=null;sessionFilter='';
-    labRequest++;labSnapshot=null;labInventory=null;labDiscovered=false;labShowAll=false;evalPresentation='';lab('status').textContent='Open Insights to read saved evidence.';el('report-surface').classList.add('hidden');
+    labRequest++;labSnapshot=null;labInventory=null;labDiscovered=false;lab('status').textContent='Open Insights to read saved evidence.';el('report-surface').classList.add('hidden');
     el('run-choices').innerHTML='';el('result-epochs').textContent='Open Analytics to discover results.';el('result-epochs-note').textContent='';el('coverage').textContent='Choose a run to begin.';
     el('chart').innerHTML='';el('table').innerHTML='';el('findings').innerHTML='';el('warnings').innerHTML='';
     el('campaign').innerHTML='<option value="">No campaign</option>';el('session').innerHTML='<option value="">All sessions</option>';
@@ -441,6 +441,7 @@
       return '<option value="'+esc(pair[0])+'">'+esc(pair[1])+'</option>';
     }).join('');
     if(names.has(old))lab('run').value=old;
+    labShowAll=false;
     labResults();
   }
   function labLeaders(ranked){
@@ -580,12 +581,9 @@
     });
     lab('chart').innerHTML='<svg viewBox="0 0 680 195" role="img" aria-label="Saved manual ratings by epoch and run"><path d="M36 15V175H645" stroke="currentColor" stroke-opacity=".25" fill="none"/>'+paths.join('')+'</svg><p class="run-lab-footnote">'+(selected?'Measured epochs for the selected run.':'All rated epochs · select a run to follow its trajectory.')+'</p>';
   }
-  var evalTimer=null,evalBusy=false,evalInFlight=false,evalVisible=false,evalGeneration=0,evalPresentation='';
+  var evalTimer=null,evalBusy=false,evalInFlight=false,evalVisible=false,evalGeneration=0;
   function renderEvaluation(data){
     var e=data&&data.evaluation||{},total=Number(e.total||0),done=Number(e.completed||0),queued=Number(e.queued||0),running=Number(e.running||0),actionable=Number(e.actionable||0);
-    var presentation=JSON.stringify([e,evalBusy]);
-    if(evalPresentation===presentation)return;
-    evalPresentation=presentation;
     lab('eval-meter').max=total||1;lab('eval-meter').value=done;
     lab('eval-percent').textContent=total?Math.round(done*100/total)+'%':'—';
     lab('eval-count').textContent=done+' / '+total+' renders evaluated';
@@ -615,7 +613,7 @@
       if(serial===evalGeneration)renderEvaluation(data);
     }).catch(function(exc){
       if(serial!==evalGeneration)return;
-      clearInterval(evalTimer);evalTimer=null;evalPresentation='';
+      clearInterval(evalTimer);evalTimer=null;
       lab('eval-status').textContent='Evaluation progress failed: '+String(exc.message||exc);
       lab('eval-start').disabled=true;lab('eval-stop').disabled=true;
       error(exc);
@@ -623,7 +621,7 @@
   }
   function evalAction(operation){
     if(evalBusy)return;
-    var serial=++evalGeneration,owner=folder;evalBusy=true;evalPresentation='';lab('eval-start').disabled=true;lab('eval-stop').disabled=true;
+    var serial=++evalGeneration,owner=folder;evalBusy=true;lab('eval-start').disabled=true;lab('eval-stop').disabled=true;
     lab('eval-status').textContent=operation==='test_evaluate_missing'?'Submitting missing evaluations…':'Stopping Test evaluations…';
     var work=operation==='test_evaluate_missing'?loadCaptionVisionCapabilities().then(function(){
       var model=getCaptionVisionModelId();if(!model)throw Error('Select a Vision model first.');return evalRequest(operation,{model:model},owner);
@@ -904,22 +902,22 @@
   }
   function labLoad(){
     evalRefresh();
-    var serial=++labRequest,scope=folder;if(!labSnapshot)lab('status').textContent='Reading recorded Test and Campaign evidence…';
+    var serial=++labRequest,scope=folder;lab('status').textContent='Reading recorded Test and Campaign evidence…';
     fetch('/fs/epoch_finder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({folder:scope,operation:'run_analytics_overview'})})
       .then(function(r){return r.json().then(function(d){if(!r.ok||!d.ok)throw Error(d.error||'Could not load evidence');return d;});})
       .then(function(d){
         if(serial!==labRequest||scope!==folder)return;
-        if(JSON.stringify(labSnapshot)!==JSON.stringify(d)){labSnapshot=d;labRender();}
+        labSnapshot=d;labInventory=null;labRender();
         return labReviewApi('run_insights_inventory').then(function(details){
           if(serial!==labRequest||scope!==folder)return;
-          if(JSON.stringify(labInventory)!==JSON.stringify(details)){labInventory=details;labHistory();}
+          labInventory=details;labHistory();
         }).catch(function(e){
           if(serial!==labRequest||scope!==folder)return;
-          labInventory=null;lab('history').textContent='Training history unavailable: '+String(e.message||e);
+          lab('history').textContent='Training history unavailable: '+String(e.message||e);
           error(e);
         });
       })
-      .catch(function(e){if(serial!==labRequest)return;labSnapshot=null;lab('status').textContent='Overview failed: '+String(e.message||e);error(e);});
+      .catch(function(e){if(serial!==labRequest)return;lab('status').textContent='Overview failed: '+String(e.message||e);error(e);});
   }
   lab('refresh').onclick=labLoad;
   Array.prototype.forEach.call(document.querySelectorAll('#run-analytics-screen .epoch-finder-sidebar details'),function(details){details.addEventListener('toggle',function(){if(details.open)labEnsureDetailIndex();});});

@@ -74,38 +74,6 @@
       }
     }).catch(function (error) { if (saveFolder === folder) report(error); }).finally(function () { pending = false; });
   }
-  function updateReferenceMarkup(name, markup) {
-    var node = el(name);
-    if (node._referenceMarkup === markup) return;
-    node._referenceMarkup = markup;
-    if (name === 'run') { node.innerHTML = markup; return; }
-    var template = document.createElement('template');
-    template.innerHTML = markup;
-    var desired = Array.from(template.content.children);
-    if (!desired.length) { node.textContent = template.content.textContent; return; }
-    function identity(row) {
-      return row.dataset.referenceGroup != null ? 'group:' + row.dataset.referenceGroup :
-        row.dataset.referenceTerm != null ? 'term:' + row.dataset.referenceTerm :
-        row.hasAttribute('data-reference-other') ? 'other' :
-        'selection:' + row.querySelector('[data-remove-reference]').dataset.removeReference;
-    }
-    var existing = new Map(Array.from(node.children).map(function (row) { return [identity(row), row]; }));
-    Array.from(node.childNodes).forEach(function (child) {
-      if (child.nodeType !== 1) child.remove();
-    });
-    desired.forEach(function (next, index) {
-      var key = identity(next), row = existing.get(key);
-      if (row && row.outerHTML === next.outerHTML) next = row;
-      else if (row) {
-        var focused = row.contains(document.activeElement);
-        row.replaceWith(next);
-        if (focused) (next.matches('button') ? next : next.querySelector('button')).focus({preventScroll:true});
-      }
-      if (node.children[index] !== next) node.insertBefore(next, node.children[index] || null);
-      existing.delete(key);
-    });
-    existing.forEach(function (row) { row.remove(); });
-  }
   function drawGroups() {
     var groups = prioritizedGroups();
     var concepts = groups.filter(function (group) { return !GENERIC_GROUPS.has(group.group.trim().toLowerCase()); });
@@ -122,43 +90,42 @@
           '<span class="test-references-group-track"><span style="width:' + Math.round(chosen / total * 100) + '%"></span></span></button>';
       }).join('');
     }
-    var markup = concepts.length ? buttons(concepts) : '';
+    el('groups').innerHTML = concepts.length ? buttons(concepts) : '';
     if (other.length) {
       if (concepts.length) {
-        markup += '<button type="button" class="test-references-other-toggle" data-reference-other aria-expanded="' +
+        el('groups').innerHTML += '<button type="button" class="test-references-other-toggle" data-reference-other aria-expanded="' +
           expandedOther + '">Other groups (' + other.length + ') ' + (expandedOther ? '▴' : '▾') + '</button>';
         if (expandedOther || (currentGroup && GENERIC_GROUPS.has(currentGroup.trim().toLowerCase()))) {
-          markup += buttons(other);
+          el('groups').innerHTML += buttons(other);
         }
-      } else markup += buttons(other);
+      } else el('groups').innerHTML += buttons(other);
     }
-    updateReferenceMarkup('groups', markup);
   }
   function drawTags() {
     var choices = groupTerms(currentGroup);
     var position = choices.findIndex(function (entry) { return entry.term === currentTerm; });
     var chosen = choices.filter(function (entry) { return !!selected[key(currentGroup, entry.term)]; }).length;
     el('tag-progress').textContent = choices.length ? chosen + ' / ' + choices.length + ' chosen' : '';
-    updateReferenceMarkup('tags', choices.map(function (entry) {
+    el('tags').innerHTML = choices.map(function (entry) {
       var active = entry.term === currentTerm, saved = !!selected[key(currentGroup, entry.term)];
       return '<button type="button" class="test-references-tag' + (active ? ' active' : '') +
         (saved ? ' chosen' : '') + '" data-reference-term="' + esc(entry.term) +
         '" aria-pressed="' + active + '"><span class="test-references-tag-name">' +
         (saved ? '✓ ' : '') + esc(entry.term) + '</span>' +
         '<small>' + Number(entry.count || 0) + ' images</small></button>';
-    }).join(''));
+    }).join('');
     el('previous').disabled = position <= 0;
     el('next').disabled = position < 0 || position >= choices.length - 1;
   }
   function drawSelections() {
     var keys = Object.keys(selected);
     el('selected-count').textContent = keys.length + ' picked';
-    updateReferenceMarkup('selections', keys.length ? keys.map(function (value) {
+    el('selections').innerHTML = keys.length ? keys.map(function (value) {
       var item = selected[value];
       return '<div class="test-references-selection"><img loading="lazy" src="' + mediaUrl(item.media) + '" alt="">' +
         '<span><strong>' + esc(item.group + ' · ' + item.term) + '</strong><small>' + esc(item.media) + '</small></span>' +
         '<button type="button" data-remove-reference="' + esc(value) + '" aria-label="Clear ' + esc(item.term) + '">×</button></div>';
-    }).join('') : 'Choose an example to use for its tag.');
+    }).join('') : 'Choose an example to use for its tag.';
   }
   function drawGallery() {
     var chosen = selected[key(currentGroup, currentTerm)];
@@ -176,61 +143,30 @@
       ? (chosen ? 'Reference saved for this tag. Choose another image to replace it, or continue.' :
          'Pick the strongest example for this tag; preview any image first.')
       : (runId && currentGroup && currentTerm ? 'No images carry this exact tag in this training run.' : 'Choose a group and tag to browse exact matches.');
-    var host = el('gallery');
-    var tiles = new Map(Array.from(host.children).map(function (tile) {
-      return [tile.dataset.referenceMedia, tile];
-    }));
-    candidates.forEach(function (candidate, i) {
-      var identity = mediaUrl(candidate.media);
-      var tile = tiles.get(identity);
-      var active = !!(chosen && chosen.media === candidate.media);
-      if (!tile) {
-        tile = document.createElement('div');
-        tile.className = 'epoch-finder-reference-tile';
-        tile.dataset.referenceMedia = identity;
-        tile.innerHTML = '<img loading="lazy" src="' + esc(identity) + '" alt="' + esc(candidate.media) + '">' +
-          '<span class="test-references-filename" title="' + esc(candidate.media) + '">' + esc(candidate.media) + '</span>' +
-          '<span class="test-references-set-label hidden">Saved for this Set (outside selected run)</span>' +
-          '<div class="epoch-finder-reference-tile-actions">' +
-          '<button type="button" data-select-reference=""></button>' +
-          '<button type="button" data-preview-reference="">Preview</button></div>';
-      }
-      tile.classList.toggle('selected', active);
-      tile.querySelector('.test-references-set-label').classList.toggle('hidden', !candidate.savedFromSet);
-      var pick = tile.querySelector('[data-select-reference]');
-      pick.dataset.selectReference = String(i);
-      pick.setAttribute('aria-pressed', String(active));
-      pick.disabled = active;
-      var label = active ? '✓ Chosen' : 'Choose this';
-      if (pick.textContent !== label) pick.textContent = label;
-      tile.querySelector('[data-preview-reference]').dataset.previewReference = String(i);
-      var remove = tile.querySelector('[data-remove-gallery-reference]');
-      if (active) {
-        if (!remove) {
-          remove = document.createElement('button');
-          remove.type = 'button';
-          remove.className = 'test-references-remove-btn';
-          remove.textContent = 'Remove reference';
-          tile.appendChild(remove);
-        }
-        remove.dataset.removeGalleryReference = String(i);
-      } else if (remove) remove.remove();
-      if (host.children[i] !== tile) host.insertBefore(tile, host.children[i] || null);
-      tiles.delete(identity);
-    });
-    tiles.forEach(function (tile) { tile.remove(); });
+    el('gallery').innerHTML = candidates.map(function (candidate, i) {
+      var active = chosen && chosen.media === candidate.media;
+      return '<div class="epoch-finder-reference-tile' + (active ? ' selected' : '') + '">' +
+        '<img loading="lazy" src="' + mediaUrl(candidate.media) + '" alt="' + esc(candidate.media) + '">' +
+        '<span class="test-references-filename" title="' + esc(candidate.media) + '">' + esc(candidate.media) + '</span>' +
+        (candidate.savedFromSet ? '<span class="test-references-set-label">Saved for this Set (outside selected run)</span>' : '') +
+        '<div class="epoch-finder-reference-tile-actions">' +
+        '<button type="button" data-select-reference="' + i + '" aria-pressed="' + !!active + '"' +
+        (active ? ' disabled' : '') + '>' +
+        (active ? '✓ Chosen' : 'Choose this') + '</button>' +
+        '<button type="button" data-preview-reference="' + i + '">Preview</button></div>' +
+        (active ? '<button type="button" class="test-references-remove-btn" data-remove-gallery-reference="' + i +
+          '">Remove reference</button>' : '') + '</div>';
+    }).join('');
     drawSelections();
     drawGroups();
     drawTags();
   }
-  function loadCandidates(preserve) {
+  function loadCandidates() {
     var choice = currentChoice(), token = ++version, currentFolder = folder, currentRun = runId;
-    if (!preserve) {
-      candidates = [];
-      drawGallery();
-    }
+    candidates = [];
+    drawGallery();
     if (!runId || !choice.group || !choice.term) return;
-    if (!preserve) el('status').textContent = 'Finding exact-tag training images…';
+    el('status').textContent = 'Finding exact-tag training images…';
     api('reference_candidates', {jobId:runId,group:choice.group,term:choice.term}).then(function (response) {
       if (token !== version || folder !== currentFolder || runId !== currentRun) return;
       candidates = response.references || [];
@@ -271,15 +207,10 @@
     else el('status').textContent = step > 0 ? 'End of this group. Choose another group.' : 'Already at the first tag.';
   }
   function loadVocabulary() {
-    var previousRun = runId;
     runId = el('run').value;
     var token = ++version, currentFolder = folder, currentRun = runId;
-    var previousGroup = runId === previousRun ? currentGroup : '';
-    var previousTerm = runId === previousRun ? currentTerm : '';
-    if (!previousGroup) {
-      vocabulary = []; candidates = []; currentGroup = ''; currentTerm = ''; expandedOther = false;
-      drawGallery();
-    }
+    vocabulary = []; candidates = []; currentGroup = ''; currentTerm = ''; expandedOther = false;
+    drawGallery();
     if (!runId) return;
     el('status').textContent = 'Loading trained Set annotations…';
     api('reference_vocabulary', {jobId:runId}).then(function (response) {
@@ -289,13 +220,7 @@
       var preferred = groups.find(function (entry) {
         return groupTerms(entry.group).some(function (term) { return !selected[key(entry.group, term.term)]; });
       }) || groups[0];
-      if (previousGroup && groups.some(function (group) { return group.group === previousGroup; })) {
-        if (groupTerms(previousGroup).some(function (term) { return term.term === previousTerm; })) {
-          currentGroup = previousGroup;
-          currentTerm = previousTerm;
-          loadCandidates(true);
-        } else showGroup(previousGroup);
-      } else if (preferred) showGroup(preferred.group);
+      if (preferred) showGroup(preferred.group);
       else {
         drawGallery();
         el('status').textContent = 'No trained images have scoped Set annotations.';
@@ -310,10 +235,10 @@
     api('reference_runs').then(function (response) {
       if (token !== version || folder !== currentFolder) return;
       runs = response.runs || [];
-      updateReferenceMarkup('run', runs.map(function (run) {
+      el('run').innerHTML = runs.map(function (run) {
         var title = [run.setName, run.runName || ('Run ' + (run.runSequence || run.jobId)), run.modelId].filter(Boolean).join(' · ');
         return '<option value="' + esc(run.jobId) + '">' + esc(title) + '</option>';
-      }).join(''));
+      }).join('');
       var found = runs.some(function (run) { return String(run.jobId) === previous; });
       el('run').value = found ? previous : (runs[0] ? runs[0].jobId : '');
       el('run-status').textContent = found ? 'Using your selected run.' :
@@ -326,7 +251,7 @@
     if (folder === nextFolder) return;
     folder = nextFolder; runId = ''; selected = {}; positions = {}; loaded = false; version++; loadCounter++;
     runs = []; vocabulary = []; candidates = []; currentGroup = ''; currentTerm = ''; expandedOther = false;
-    updateReferenceMarkup('run', '<option value="">Loading runs…</option>');
+    el('run').innerHTML = '<option value="">Loading runs…</option>';
     el('run-status').textContent = '';
     drawGallery(); resetError();
     if (folder) loadSelections();

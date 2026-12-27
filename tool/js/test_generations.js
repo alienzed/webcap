@@ -26,7 +26,6 @@
   var previewSort = 'original';
   var previewColumns = 2;
   var compareIndex = 0;
-  var compareSelection = null;
   var reviewSession = '';
   var reviewKey = '';
   var reviewRatingPending = false;
@@ -409,11 +408,6 @@
     var candidate = String(result.candidateFile || result.sourceLoRA || '').trim();
     var manual = prepared && prepared.candidateScores && prepared.candidateScores[candidate];
     var epochScore = candidateScores[candidate];
-    var presentation = JSON.stringify([manual, epochScore, item && Object.assign({}, item, {
-      ignoredGroups: Array.from(item.ignoredGroups || [])
-    }), Array.from(testVl.disabledGroups)]);
-    if (card.dataset.evaluationPresentation === presentation) return;
-    card.dataset.evaluationPresentation = presentation;
     var manualLabel = card.querySelector('[data-test-manual-epoch-score]');
     var epochLabel = card.querySelector('[data-test-vl-epoch-score]');
     var button = row.querySelector('[data-test-vl-result]');
@@ -2370,9 +2364,7 @@
   }
 
   function refreshStagedFilesAfterCandidates() {
-    var generation = openGeneration;
     return request('test_prepare', { modelId: currentTestModelId() }).then(function (payload) {
-      if (generation !== openGeneration || !isOpen()) return;
       prepared = payload;
       renderStagedFiles(payload);
       syncCandidatesButton(payload);
@@ -2490,10 +2482,8 @@
       var count = Number(score && score.count || 0);
       var detail = row.querySelector('[data-candidate-detail]');
       if (!detail) throw new Error('Test candidate detail is missing.');
-      var text = count ? '★ ' + Number(score.average || 0).toFixed(1) : '';
-      var title = (count ? count + ' rating' + (count === 1 ? '' : 's') + ' · ' : '') + 'Right-click for score options';
-      if (detail.textContent !== text) detail.textContent = text;
-      if (detail.title !== title) detail.title = title;
+      detail.textContent = count ? '★ ' + Number(score.average || 0).toFixed(1) : '';
+      detail.title = count ? count + ' rating' + (count === 1 ? '' : 's') : '';
       detail.classList.toggle('hidden', !count);
     });
     sortStagedCandidateRows();
@@ -2534,24 +2524,6 @@
     document.querySelectorAll('.test-generations-score-menu[open]').forEach(function (menu) {
       if (!menu.contains(event.target)) menu.open = false;
     });
-  }
-
-  function syncCheckpointRating(metrics, checkpointRating) {
-    var combined = metrics.querySelector('[data-checkpoint-rating]');
-    if (!checkpointRating || checkpointRating.candidates.length <= 1) {
-      if (combined) combined.remove();
-      return;
-    }
-    if (!combined) {
-      combined = document.createElement('span');
-      combined.dataset.checkpointRating = '1';
-      metrics.appendChild(combined);
-    }
-    var text = 'Checkpoint ★ ' + Number(checkpointRating.average).toFixed(1) +
-      ' (' + checkpointRating.ratingCount + ')';
-    if (combined.textContent !== text) combined.textContent = text;
-    combined.title = 'Human ratings across ' + checkpointRating.candidates.length +
-      ' staged copies of the same source run and epoch; not an automated score.';
   }
 
   function renderStagedFiles(payload) {
@@ -2608,78 +2580,64 @@
     var host = el('test-generations-files');
     syncStagedSummary(payload);
     if (!host) return;
-    var existingRows = new Map(Array.from(host.querySelectorAll('[data-staged-file]')).map(function (row) {
-      return [row.dataset.stagedFile, row];
-    }));
-    existingRows.forEach(function (row, file) {
-      if (files.indexOf(file) === -1) {
-        row.remove();
-        existingRows.delete(file);
-      }
+    host.innerHTML = '';
+
+    var baseRow = document.createElement('div');
+    baseRow.className = 'test-generations-staged-row test-generations-base-row';
+    baseRow.title = 'Include a Base rendition for comparison in the next Test run';
+
+    var baseInclude = document.createElement('input');
+    var savedSettings = savedTestModelState().settings;
+    var includeBase = !(state
+      && String(state.folder || '') === String(launchFolder || '')
+      && savedSettings.includeBase === false);
+    baseInclude.type = 'checkbox';
+    baseInclude.id = 'test-generations-base-include';
+    baseInclude.className = 'test-generations-candidate-checkbox';
+    baseInclude.checked = includeBase;
+    baseInclude.title = 'Include the Base rendition in the next Test run';
+    baseInclude.setAttribute('aria-label', 'Include Base rendition in next Test run');
+    baseInclude.addEventListener('change', function () {
+      syncSweepControls();
+      saveTestBenchState();
+      syncMatrixCandidateSelection();
     });
-    var empty = host.querySelector('.test-generations-library-empty');
-    if (files.length && empty) empty.remove();
 
-    if (!host.querySelector('.test-generations-base-row')) {
-      var baseRow = document.createElement('div');
-      baseRow.className = 'test-generations-staged-row test-generations-base-row';
-      baseRow.title = 'Include a Base rendition for comparison in the next Test run';
+    var baseCopy = document.createElement('div');
+    baseCopy.className = 'test-generations-staged-copy';
+    var baseName = document.createElement('strong');
+    baseName.textContent = 'Base';
+    var baseDetail = document.createElement('span');
+    baseDetail.textContent = 'Reference comparison';
+    baseCopy.appendChild(baseName);
+    baseCopy.appendChild(baseDetail);
 
-      var baseInclude = document.createElement('input');
-      var savedSettings = savedTestModelState().settings;
-      var includeBase = !(state
-        && String(state.folder || '') === String(launchFolder || '')
-        && savedSettings.includeBase === false);
-      baseInclude.type = 'checkbox';
-      baseInclude.id = 'test-generations-base-include';
-      baseInclude.className = 'test-generations-candidate-checkbox';
-      baseInclude.checked = includeBase;
-      baseInclude.title = 'Include the Base rendition in the next Test run';
-      baseInclude.setAttribute('aria-label', 'Include Base rendition in next Test run');
-      baseInclude.addEventListener('change', function () {
-        syncSweepControls();
-        saveTestBenchState();
-        syncMatrixCandidateSelection();
-      });
+    var defaultWeightLabel = document.createElement('label');
+    defaultWeightLabel.className = 'test-generations-default-strength-label';
+    defaultWeightLabel.textContent = 'Default weight';
+    var defaultWeight = document.createElement('input');
+    defaultWeight.id = 'test-generations-default-strength';
+    defaultWeight.type = 'number';
+    defaultWeight.className = 'test-generations-candidate-strength';
+    defaultWeight.dataset.defaultCandidateStrength = '1';
+    defaultWeight.min = '-2';
+    defaultWeight.max = '2';
+    defaultWeight.step = '0.05';
+    defaultWeight.title = 'Used for LoRAs without a weight override';
+    defaultWeight.setAttribute('aria-label', 'Default LoRA weight');
+    defaultWeight.value = String(defaultCandidateStrength);
+    defaultWeightLabel.appendChild(defaultWeight);
 
-      var baseCopy = document.createElement('div');
-      baseCopy.className = 'test-generations-staged-copy';
-      var baseName = document.createElement('strong');
-      baseName.textContent = 'Base';
-      var baseDetail = document.createElement('span');
-      baseDetail.textContent = 'Reference comparison';
-      baseCopy.appendChild(baseName);
-      baseCopy.appendChild(baseDetail);
-
-      var defaultWeightLabel = document.createElement('label');
-      defaultWeightLabel.className = 'test-generations-default-strength-label';
-      defaultWeightLabel.textContent = 'Default weight';
-      var defaultWeight = document.createElement('input');
-      defaultWeight.id = 'test-generations-default-strength';
-      defaultWeight.type = 'number';
-      defaultWeight.className = 'test-generations-candidate-strength';
-      defaultWeight.dataset.defaultCandidateStrength = '1';
-      defaultWeight.min = '-2';
-      defaultWeight.max = '2';
-      defaultWeight.step = '0.05';
-      defaultWeight.title = 'Used for LoRAs without a weight override';
-      defaultWeight.setAttribute('aria-label', 'Default LoRA weight');
-      defaultWeight.value = String(defaultCandidateStrength);
-      defaultWeightLabel.appendChild(defaultWeight);
-
-      baseRow.appendChild(baseInclude);
-      baseRow.appendChild(baseCopy);
-      baseRow.appendChild(defaultWeightLabel);
-      host.prepend(baseRow);
-    }
+    baseRow.appendChild(baseInclude);
+    baseRow.appendChild(baseCopy);
+    baseRow.appendChild(defaultWeightLabel);
+    host.appendChild(baseRow);
 
     if (!files.length) {
-      if (!empty) {
-        var emptyCandidates = document.createElement('div');
-        emptyCandidates.className = 'test-generations-library-empty';
-        emptyCandidates.textContent = 'No staged candidates for this Set.';
-        host.appendChild(emptyCandidates);
-      }
+      var emptyCandidates = document.createElement('div');
+      emptyCandidates.className = 'test-generations-library-empty';
+      emptyCandidates.textContent = 'No staged candidates for this Set.';
+      host.appendChild(emptyCandidates);
       syncCandidateMasterSelect(files);
       syncSweepControls();
       syncGridCandidateSelection();
@@ -2688,20 +2646,7 @@
     files.forEach(function (fileName) {
       var parts = stagedFileParts(fileName);
       var metadata = candidateMetadata[String(fileName || '')] || null;
-      var checkpointRating = checkpointRatings.find(function (item) {
-        return metadata && item.folder === metadata.folder &&
-          item.sourceJobId === metadata.sourceJobId &&
-          item.stage === metadata.stage && item.epoch === metadata.epoch;
-      });
-      var rowKey = JSON.stringify(metadata);
-      var existing = existingRows.get(fileName);
-      if (existing && existing.dataset.candidateRowKey === rowKey) {
-        existing.querySelector('[data-candidate-select]').checked = selectedCandidates.has(fileName);
-        syncCheckpointRating(existing.querySelector('.test-generations-staged-metrics'), checkpointRating);
-        return;
-      }
       var row = document.createElement('div');
-      row.dataset.candidateRowKey = rowKey;
       row.className = 'test-generations-staged-row' + (metadata && metadata.selected ? ' is-selected' : '');
       row.dataset.stagedFile = String(fileName || '');
       row.title = parts.fileName;
@@ -2848,7 +2793,19 @@
         scoreMenuToggle.focus();
       });
       // The pooled checkpoint rating is read-only; individual candidate ratings remain authoritative.
-      syncCheckpointRating(metrics, checkpointRating);
+      var checkpointRating = checkpointRatings.find(function (item) {
+        return metadata && item.folder === metadata.folder &&
+          item.sourceJobId === metadata.sourceJobId &&
+          item.stage === metadata.stage && item.epoch === metadata.epoch;
+      });
+      if (checkpointRating && checkpointRating.candidates.length > 1) {
+        var combined = document.createElement('span');
+        combined.textContent = 'Checkpoint ★ ' + Number(checkpointRating.average).toFixed(1) +
+          ' (' + checkpointRating.ratingCount + ')';
+        combined.title = 'Human ratings across ' + checkpointRating.candidates.length +
+          ' staged copies of the same source run and epoch; not an automated score.';
+        metrics.appendChild(combined);
+      }
       copy.appendChild(heading);
       copy.appendChild(metrics);
 
@@ -2901,12 +2858,10 @@
       row.appendChild(copy);
       row.appendChild(strength);
       row.appendChild(actions);
-      if (existing) existing.replaceWith(row);
-      else host.appendChild(row);
+      host.appendChild(row);
     });
     syncCandidateMasterSelect(files);
     syncSweepControls();
-    syncStagedCandidateScores(scores);
     syncTestVlCandidateRows();
     syncGridCandidateSelection();
   }
@@ -2946,8 +2901,7 @@
     Array.prototype.some.call(rows, function (row) {
       if (String(row.dataset.sessionName || '') !== sessionName) return false;
       var meta = row.querySelector('.test-generations-session-copy > span');
-      var text = sessionStatusText(status);
-      if (meta && meta.textContent !== text) meta.textContent = text;
+      if (meta) meta.textContent = sessionStatusText(status);
       var progress = row.querySelector('.test-generations-session-progress');
       if (progress) {
         var completed = Number(status.completed || 0);
@@ -2955,11 +2909,10 @@
         var total = Number(status.total || 0);
         var processed = Math.max(0, completed + failed);
         var percent = total > 0 ? Math.max(0, Math.min(100, processed / total * 100)) : 0;
-        if (progress.getAttribute('aria-valuemax') !== String(total || 0)) progress.setAttribute('aria-valuemax', String(total || 0));
-        if (progress.getAttribute('aria-valuenow') !== String(processed)) progress.setAttribute('aria-valuenow', String(processed));
+        progress.setAttribute('aria-valuemax', String(total || 0));
+        progress.setAttribute('aria-valuenow', String(processed));
         var fill = progress.querySelector('span');
-        var width = percent.toFixed(1) + '%';
-        if (fill && Number.parseFloat(fill.style.width) !== Number.parseFloat(width)) fill.style.width = width;
+        if (fill) fill.style.width = percent.toFixed(1) + '%';
       }
       return true;
     });
@@ -2970,9 +2923,6 @@
     var queued = Array.isArray(queuedJobs) ? queuedJobs : [];
     var countEl = el('test-generations-sessions-count');
     var host = el('test-generations-sessions-list');
-    var snapshot = JSON.stringify([items, queued]);
-    if (host && host.dataset.sessionSnapshot === snapshot) return;
-    if (host) host.dataset.sessionSnapshot = snapshot;
     if (countEl) countEl.textContent = String(items.length + queued.length);
     var clearBtn = el('test-generations-clear-queue-btn');
     if (clearBtn) clearBtn.classList.toggle('hidden', !queued.length);
@@ -3095,12 +3045,6 @@
     function syncSessionRow(session, target, index) {
       var name = String(session.session || '');
       var row = ensureRow('session:' + name);
-      var snapshot = JSON.stringify(session);
-      if (row.dataset.sessionSnapshot === snapshot) {
-        placeRow(target, row, index);
-        return row;
-      }
-      row.dataset.sessionSnapshot = snapshot;
       row.dataset.sessionName = name;
       row.title = name;
 
@@ -3158,12 +3102,6 @@
     function syncQueuedRow(job, target, index) {
       var jobId = String(job.id || '');
       var row = ensureRow('queue:' + jobId);
-      var snapshot = JSON.stringify(job);
-      if (row.dataset.sessionSnapshot === snapshot) {
-        placeRow(target, row, index);
-        return row;
-      }
-      row.dataset.sessionSnapshot = snapshot;
       row.dataset.queueJobId = jobId;
       row.removeAttribute('data-session-name');
       row.querySelector('[data-session-row-title]').textContent =
@@ -4842,36 +4780,16 @@
     return pairs;
   }
 
-  function compareNavigationPairs(status) {
-    var pairs = comparePairs(status);
-    var session = String(status && status.session || '');
-    if (compareSelection && compareSelection.session === session) {
-      var names = compareSelection.files;
-      var previous = pairs.findIndex(function (pair) {
-        return resultMediaFile(pair[0]) === names[0] && resultMediaFile(pair[1]) === names[1];
-      });
-      if (previous === -1) {
-        var results = status && status.results || [];
-        var retained = names.map(function (name) {
-          return results.find(function (result) { return resultMediaFile(result) === name; });
-        });
-        if (retained.every(Boolean)) pairs.splice(Math.min(compareSelection.index, pairs.length), 0, retained);
-      }
-    }
-    return pairs;
-  }
-
-  function renderCompare(status, navigate) {
+  function renderCompare(status) {
     var host = el('test-generations-compare');
     if (!host) return;
-    var pairs = compareNavigationPairs(status);
+    var pairs = comparePairs(status);
     var results = status && Array.isArray(status.results) ? status.results : [];
     var resultFolder = String(status && status.resultFolder || '');
     var sessionName = String(status && status.session || '');
     var candidateScores = testVlCandidateScores(results);
 
     if (!pairs.length) {
-      compareSelection = null;
       if (host.dataset.compareKey !== 'empty') {
         host.dataset.compareKey = 'empty';
         host.innerHTML = '<div class="test-generations-empty">At least two completed results are needed to compare.</div>';
@@ -4879,25 +4797,8 @@
       return;
     }
 
-    if (!navigate && compareSelection && compareSelection.session === sessionName) {
-      var retainedIndex = pairs.findIndex(function (pair) {
-        return resultMediaFile(pair[0]) === compareSelection.files[0] &&
-          resultMediaFile(pair[1]) === compareSelection.files[1];
-      });
-      if (retainedIndex >= 0) compareIndex = retainedIndex;
-    }
     compareIndex = Math.max(0, Math.min(compareIndex, pairs.length - 1));
     var pair = pairs[compareIndex];
-    compareSelection = {session: sessionName, files: pair.map(resultMediaFile), index: compareIndex};
-    if (navigate) {
-      // Leaving a temporarily retained pair restores the normal pair sequence.
-      pairs = compareNavigationPairs(status);
-      compareIndex = pairs.findIndex(function (candidate) {
-        return resultMediaFile(candidate[0]) === compareSelection.files[0] &&
-          resultMediaFile(candidate[1]) === compareSelection.files[1];
-      });
-      compareSelection.index = compareIndex;
-    }
     var compareKey = sessionName + '|' + pair.map(function (result, index) {
       return String(resultMediaFile(result) || result.sourceLoRA || ('result-' + (compareIndex + index)));
     }).join('|');
@@ -4959,11 +4860,6 @@
     if (reviewDialogOpen()) renderReview(reviewScope ? reviewStatus() : (status || {}));
     if (resultsView === 'matrix') {
       renderMatrix(status || {});
-      syncTestVlControls();
-      return;
-    }
-    if (resultsView === 'compare') {
-      renderCompare(status || {});
       syncTestVlControls();
       return;
     }
@@ -5096,6 +4992,8 @@
       host.innerHTML = '<div class="test-generations-empty">Generated previews will appear here.</div>';
     }
 
+    if (resultsView === 'compare') renderCompare(status || {});
+    if (resultsView === 'matrix') renderMatrix(status || {});
   }
 
   function syncActiveRunControls(status) {
@@ -5599,12 +5497,7 @@
     pendingSessionSelection = '';
     status = status || {};
     if (testStatusHasPendingWork(status)) showSessionError = true;
-    var nextSession = String(status.session || '');
-    if (nextSession !== currentSession) {
-      compareIndex = 0;
-      compareSelection = null;
-    }
-    currentSession = nextSession;
+    currentSession = String(status.session || '');
     currentSessionFolder = currentSession ? String(launchFolder || '') : '';
     currentSessionModel = currentSession
       ? String(status.modelId || status.model || currentTestModelId() || '')
@@ -5613,18 +5506,15 @@
     renderStatus(status);
   }
 
-  function testResultsSnapshot(status) {
-    status = status || {};
-    return JSON.stringify([status.session, status.resultFolder, status.results, status.failures,
-      status.candidates, status.variationCases, status.sweepWeights, status.settings, status.modelId,
-      status.workflowLabel, status.resolvedPrompt, status.prompt, status.wildcardSummary,
-      status.wildcardEvaluationGroups, status.testVision, status.total, status.status, status.current]);
+  function previewEvidence(status) {
+    // Provider telemetry changes the live row, not the completed preview cards.
+    var {progress, comfyStatus, comfyJobId, ...evidence} = status || {};
+    return JSON.stringify(evidence);
   }
 
-  function renderStatus(status) {
+  function renderStatus(status, polling) {
     var previousScope = testVlScope(currentStatus);
-    var resultsChanged = testResultsSnapshot(currentStatus) !== testResultsSnapshot(status);
-    var elapsedChanged = Number(currentStatus.candidateStartedAt || 0) !== Number(status && status.candidateStartedAt || 0);
+    var resultsChanged = !polling || previewEvidence(currentStatus) !== previewEvidence(status);
     currentStatus = status || {};
     if (previousScope !== testVlScope(currentStatus)) {
       el('test-generations-vl-detail').classList.add('hidden');
@@ -5649,7 +5539,7 @@
     if (resultsChanged || previousScope !== testVlScope(currentStatus)) {
       renderResults(status || {});
       syncTestVlCards();
-    } else if (elapsedChanged) syncPendingElapsed(currentStatus);
+    }
     var evidenceKey = JSON.stringify([
       String(status && status.session || ''),
       (status && Array.isArray(status.results) ? status.results : []).map(function (item) {
@@ -5661,10 +5551,6 @@
       lastPublishedPreviewKey = evidenceKey;
       window.dispatchEvent(new CustomEvent('webcap:test-preview-updated'));
     }
-  }
-
-  function refreshSelectedStatus(status) {
-    if (JSON.stringify(status || {}) !== JSON.stringify(currentStatus || {})) renderStatus(status);
   }
 
   function testStatusHasPendingWork(status) {
@@ -5706,10 +5592,10 @@
       if (currentPreview()) {
         if (currentSession === activeSession) {
           if (testStatusHasPendingWork(status)) showSessionError = true;
-          refreshSelectedStatus(status);
+          renderStatus(status, true);
         } else if (selectedPreviewLive) {
           previewRefresh = request('test_open_session', { session: selectedSession }).then(function (selectedStatus) {
-            if (currentPreview()) refreshSelectedStatus(selectedStatus);
+            if (currentPreview()) renderStatus(selectedStatus, true);
           }).catch(function (err) {
             if (currentPreview()) showError(err);
           });
@@ -5722,7 +5608,7 @@
         if (!currentPoll()) return;
         if (testStatusHasPendingWork(status) || testStatusHasPendingWork(currentStatus)) {
           // Running sessions need library updates even after the pending queue empties.
-          refreshSessionsIfDue(10000).catch(showError);
+          refreshSessionsIfDue(10000).catch(function (err) { if (currentPoll()) showError(err); });
           pollTimer = setTimeout(pollStatus, 4000);
           return null;
         }
@@ -5900,19 +5786,23 @@
       // The hidden workspace DOM is still alive. Keep previews, controls,
       // selections and scroll intact while synchronizing server changes.
       refreshActivityButton();
-      var libraryReady = refreshSessions();
+      var libraryReady = refreshSessions().catch(function (err) {
+        if (generation === openGeneration && isOpen()) showError(err);
+        return { sessions: [] };
+      });
       request('test_prepare', { modelId: requestedModelId }).then(function (payload) {
         if (generation !== openGeneration || !isOpen()) return;
         var fingerprint = JSON.stringify([payload.files, payload.candidateScores,
-          payload.candidateMetadata, payload.checkpointHumanRatings, payload.candidateVisionScores,
+          payload.candidateMetadata, payload.checkpointHumanRatings,
           payload.count, payload.defaultStrength]);
         prepared = payload;
         syncCandidatesButton(payload);
         if (fingerprint !== preparedFingerprint) {
           preparedFingerprint = fingerprint;
           renderStagedFiles(payload);
+          syncTestVlCards();
         }
-      }).catch(showError);
+      }).catch(function (err) { if (generation === openGeneration && isOpen()) showError(err); });
       var warmStatus = selectionPending ? Promise.resolve()
         : activitySession
           ? request('test_open_session', { session: activitySession }).then(function (status) {
@@ -5920,7 +5810,7 @@
             })
           : currentSession
             ? request('test_open_session', { session: currentSession }).then(function (status) {
-                if (mayRestoreSession()) refreshSelectedStatus(status);
+                if (mayRestoreSession()) renderStatus(status, true);
               })
             : Promise.resolve(); // An empty selection on return stays empty.
       warmStatus = warmStatus.catch(function (err) { if (mayRestoreSession()) showError(err); });
@@ -5959,7 +5849,6 @@
     currentStatus = {};
     showSessionError = false;
     compareIndex = 0;
-    compareSelection = null;
     wildcardDirector.analysis = null;
     wildcardDirector.previewSelections = [];
     wildcardIntent = null;
@@ -5991,7 +5880,11 @@
       if (historicalSession && mayRestoreSession()) {
         request('test_open_session', {session: historicalSession}).then(function (status) {
           if (mayRestoreSession()) selectSessionStatus(status);
-        }).catch(function (err) { if (mayRestoreSession()) showError(err); });
+        }).catch(function (err) {
+          if (!mayRestoreSession()) return;
+          selectSessionStatus({status: 'idle'});
+          showError(err);
+        });
       }
       return;
     }
@@ -6006,7 +5899,7 @@
       if (generation !== openGeneration || !isOpen()) return;
       prepared = payload;
       preparedFingerprint = JSON.stringify([payload.files, payload.candidateScores,
-        payload.candidateMetadata, payload.checkpointHumanRatings, payload.candidateVisionScores,
+        payload.candidateMetadata, payload.checkpointHumanRatings,
         payload.count, payload.defaultStrength]);
       syncCandidatesButton(payload);
       if (Array.isArray(payload.warnings)) {
@@ -6024,7 +5917,9 @@
         ? request('test_open_session', { session: requestedSession }).then(function (selectedStatus) {
             if (mayRestoreSession()) selectSessionStatus(selectedStatus);
           }).catch(function (err) {
-            if (mayRestoreSession()) showError(err);
+            if (!mayRestoreSession()) return;
+            selectSessionStatus({status: 'idle'});
+            showError(err);
           })
         : Promise.resolve(
             initialStatus && initialStatus.session
@@ -6109,11 +6004,11 @@
       el('test-generations-error').classList.add('hidden');
       return requestForFolder(folder, 'test_enqueue', criteria);
     }).then(function (payload) {
-      if (folder === launchFolder && modelId === currentTestModelId() && isOpen()) {
+      if (folder === launchFolder && modelId === currentTestModelId()) {
         el('test-generations-seed').value = String(randomSeed());
         var first = payload && payload.sessions && payload.sessions[0] || payload.latest;
         if (first && first.session && currentSession === previousSession && !testVl.running &&
-            !pendingSessionSelection && selectionVersion === sessionSelectionVersion) {
+            isOpen() && !pendingSessionSelection && selectionVersion === sessionSelectionVersion) {
           showSessionError = true;
           selectSessionStatus(first);
         }
@@ -6944,12 +6839,12 @@
       }
       if (event.target.closest('[data-compare-previous]')) {
         compareIndex = Math.max(0, compareIndex - 1);
-        renderCompare(currentStatus, true);
+        renderCompare(currentStatus);
         return;
       }
       if (event.target.closest('[data-compare-next]')) {
-        compareIndex = Math.min(Math.max(0, compareNavigationPairs(currentStatus).length - 1), compareIndex + 1);
-        renderCompare(currentStatus, true);
+        compareIndex = Math.min(Math.max(0, comparePairs(currentStatus).length - 1), compareIndex + 1);
+        renderCompare(currentStatus);
       }
     };
     // Matrix reuses the same preview cards as Grid/Compare. Their rating,

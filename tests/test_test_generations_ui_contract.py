@@ -283,7 +283,7 @@ def test_running_session_progress_uses_processed_over_total_and_updates_live():
     assert "progress.className = 'test-generations-session-progress';" in render_block
     assert "progress.setAttribute('role', 'progressbar');" in render_block
     assert "var processed = Math.max(0, completed + failed);" in sync_block
-    assert "fill.style.width = width;" in sync_block
+    assert "fill.style.width = percent.toFixed(1) + '%';" in sync_block
 
 
 def test_active_session_row_surfaces_live_elapsed_time():
@@ -297,17 +297,16 @@ def test_active_session_row_uses_live_polled_progress():
     script = (ROOT / "tool/js/test_generations.js").read_text(encoding="utf-8")
     assert "function sessionStatusText(session)" in script
     block = script.split("function syncVisibleSessionProgress(status)", 1)[1].split("function renderSessions", 1)[0]
-    assert "if (meta && meta.textContent !== text) meta.textContent = text;" in block
+    assert "meta.textContent = sessionStatusText(status);" in block
     assert "progress.setAttribute('aria-valuenow', String(processed));" in block
-    assert "fill.style.width = width;" in block
-    render = script.split("function renderStatus(status)", 1)[1].split("function pollStatus()", 1)[0]
+    assert "if (fill) fill.style.width = percent.toFixed(1) + '%';" in block
+    render = script.split("function renderStatus(status, polling)", 1)[1].split("function pollStatus()", 1)[0]
     assert "syncVisibleSessionProgress(status || {});" in render
 
 def test_test_generations_persists_only_against_its_current_set():
     script = (ROOT / "tool" / "js" / "test_generations.js").read_text(encoding="utf-8")
 
-    assert "var nextSession = String(status.session || '')" in script
-    assert "currentSession = nextSession;" in script
+    assert "currentSession = String(status.session || '')" in script
     assert "function owningSetFolder(folder)" in script
     assert "launchFolder = owningSetFolder((state && state.folder) || '')" in script
     assert "folder: owningSetFolder(launchFolder || (state && state.folder) || '')" in script
@@ -324,18 +323,18 @@ def test_test_generations_compare_mode_reuses_current_session_results():
     assert "test-generations-view-grid-btn" in script
     assert "test-generations-view-compare-btn" in script
     assert "function setResultsView(mode)" in script
-    assert "function renderCompare(status, navigate)" in script
+    assert "function renderCompare(status)" in script
     assert "function comparePairs(status)" in script
     assert "var pair = pairs[compareIndex];" in script
     assert "compareIndex = Math.max(0, compareIndex - 1);" in script
-    assert "compareIndex = Math.min(Math.max(0, compareNavigationPairs(currentStatus).length - 1), compareIndex + 1);" in script
+    assert "compareIndex = Math.min(Math.max(0, comparePairs(currentStatus).length - 1), compareIndex + 1);" in script
     assert "function syncCompareVideos(videos)" in script
     assert "video.addEventListener('play'" in script
     assert "video.addEventListener('pause'" in script
     assert "video.addEventListener('seeked'" in script
     assert "video.addEventListener('ratechange'" in script
     assert "function sharedTestCard(result, status, className, muted, failed)" in script
-    compare_block = script.split("function renderCompare(status, navigate)", 1)[1].split("function renderResults(status)", 1)[0]
+    compare_block = script.split("function renderCompare(status)", 1)[1].split("function renderResults(status)", 1)[0]
     result_block = script.split("function renderResults(status)", 1)[1].split("function syncActiveRunControls(status)", 1)[0]
     assert "sharedTestCard(result, status, 'test-generations-compare-item', true)" in compare_block
     assert "sharedTestCard(result, status, 'test-generations-result-card', false)" in result_block
@@ -365,7 +364,7 @@ def test_test_bench_activity_rail_and_live_session_contract():
 def test_selected_test_session_is_preview_only_and_does_not_restore_working_controls():
     script = (ROOT / "tool" / "js" / "test_generations.js").read_text(encoding="utf-8")
 
-    selection = script.split("function selectSessionStatus(status)", 1)[1].split("function renderStatus(status)", 1)[0]
+    selection = script.split("function selectSessionStatus(status)", 1)[1].split("function renderStatus(status, polling)", 1)[0]
     assert "renderStatus(status);" in selection
     assert "test-generations-prompt" not in selection
     assert "test-generations-aspect" not in selection
@@ -397,11 +396,11 @@ def test_test_polling_keeps_active_worker_status_separate_from_selected_preview(
     assert "syncActiveRunControls(status);" in poll
     assert "if (currentSession === activeSession)" in poll
     assert "else if (selectedPreviewLive)" in poll
-    assert "if (currentPreview()) refreshSelectedStatus(selectedStatus);" in poll
+    assert "if (currentPreview()) renderStatus(selectedStatus, true);" in poll
     assert "selectSessionStatus(" not in poll
     assert "testStatusHasPendingWork(currentStatus)" in poll
     assert "refreshActivityButtonIfDue(15000);" in poll
-    assert "refreshSessionsIfDue(10000).catch(showError);" in poll
+    assert "refreshSessionsIfDue(10000).catch(function (err)" in poll
     assert "pollTimer = setTimeout(pollStatus, 4000);" in poll
 
 def test_test_preview_polling_survives_inter_job_queued_state():
@@ -423,7 +422,7 @@ def test_active_test_card_is_separate_from_selected_session_results():
     assert 'id="test-generations-status"' in html
     assert "function syncVisibleSessionProgress(status)" in script
     assert "function syncActiveRunControls(status)" in script
-    render = script.split("function renderStatus(status)", 1)[1].split("function pollStatus()", 1)[0]
+    render = script.split("function renderStatus(status, polling)", 1)[1].split("function pollStatus()", 1)[0]
     assert "statusEl.textContent = live ? '' : statusText(status);" in render
     assert "renderResults(status || {});" in render
 
@@ -556,7 +555,7 @@ def test_result_card_transport_remains_always_visible_without_toggle():
 
 def test_compare_polling_preserves_video_elements_and_refreshes_navigation_only():
     script = (ROOT / "tool/js/test_generations.js").read_text(encoding="utf-8")
-    block = script.split("function renderCompare(status, navigate)", 1)[1].split("function renderResults(status)", 1)[0]
+    block = script.split("function renderCompare(status)", 1)[1].split("function renderResults(status)", 1)[0]
     assert "var compareKey = sessionName + '|'" in block
     assert "host.dataset.compareKey = compareKey;" in block
     assert "host.querySelector('.test-generations-compare-stage')" in block
@@ -564,12 +563,12 @@ def test_compare_polling_preserves_video_elements_and_refreshes_navigation_only(
     assert "existingNext.disabled = compareIndex >= pairs.length - 1;" in block
     assert "existingPosition.textContent = (compareIndex + 1) + ' / ' + pairs.length;" in block
     assert block.index("if (String(host.dataset.compareKey || '') === compareKey") < block.index("host.innerHTML = '';")
-    assert "if (resultsView === 'compare') {\n      renderCompare(status || {});" in script
+    assert "if (resultsView === 'compare') renderCompare(status || {});" in script
 
 def test_compare_videos_start_muted():
     script = (ROOT / "tool" / "js" / "test_generations.js").read_text(encoding="utf-8")
 
-    compare_block = script.split("function renderCompare(status, navigate)", 1)[1].split("function renderResults(status)", 1)[0]
+    compare_block = script.split("function renderCompare(status)", 1)[1].split("function renderResults(status)", 1)[0]
     shared = (ROOT / 'tool/js/test_preview_card.js').read_text(encoding='utf-8')
     assert "sharedTestCard(result, status, 'test-generations-compare-item', true)" in compare_block
     assert "muted: !!muted" in script
@@ -634,7 +633,7 @@ def test_test_generations_can_skip_the_base_rendition_for_one_batch():
 
 def test_rendered_test_status_resynchronizes_run_controls():
     script = (ROOT / "tool" / "js" / "test_generations.js").read_text(encoding="utf-8")
-    render_block = script.split("function renderStatus(status)", 1)[1].split("function pollStatus()", 1)[0]
+    render_block = script.split("function renderStatus(status, polling)", 1)[1].split("function pollStatus()", 1)[0]
 
     assert "syncActiveRunControls(status || {});" in render_block
 
@@ -801,7 +800,7 @@ def test_historical_test_session_errors_do_not_claim_current_failure():
     script = (ROOT / "tool" / "js" / "test_generations.js").read_text(encoding="utf-8")
 
     assert "var showSessionError = false;" in script
-    render = script.split("function renderStatus(status)", 1)[1].split("function pollStatus()", 1)[0]
+    render = script.split("function renderStatus(status, polling)", 1)[1].split("function pollStatus()", 1)[0]
     assert "showSessionError && status && status.error" in render
     open_pane = script.split("function openPane()", 1)[1].split("function startRun()", 1)[0]
     assert "showSessionError = false;" in open_pane
@@ -1065,7 +1064,7 @@ def test_test_session_rows_keep_navigation_stop_and_delete_without_redundant_con
 
 def test_test_generations_background_updates_never_choose_a_session():
     script = (ROOT / "tool/js/test_generations.js").read_text(encoding="utf-8")
-    render = script.split("function renderStatus(status)", 1)[1].split("function pollStatus()", 1)[0]
+    render = script.split("function renderStatus(status, polling)", 1)[1].split("function pollStatus()", 1)[0]
     assert "currentSession =" not in render
     poll = script.split("function pollStatus()", 1)[1].split("function showError", 1)[0]
     assert "selectSessionStatus(" not in poll
@@ -1209,7 +1208,7 @@ def test_new_test_run_selects_returned_session_for_results_header():
 def test_results_header_renders_persisted_wildcard_values():
     script = (ROOT / "tool" / "js" / "test_generations.js").read_text(encoding="utf-8")
 
-    meta_block = script.split("function renderSessionMeta(status)", 1)[1].split("function renderStatus(status)", 1)[0]
+    meta_block = script.split("function renderSessionMeta(status)", 1)[1].split("function renderStatus(status, polling)", 1)[0]
     assert "exhaustive ? status.fixedWildcardValues : status.wildcardValues" in meta_block
     assert "exhaustive ? status.fixedWildcardSummary : status.wildcardSummary" in meta_block
     assert "Array.isArray(values)" in meta_block
@@ -1255,7 +1254,7 @@ def test_test_session_details_and_empty_compare_are_not_rebuilt_on_refresh():
     script = (ROOT / "tool" / "js" / "test_generations.js").read_text(encoding="utf-8")
     details = script.split("function renderSessionMeta(status)", 1)[1].split("function selectSessionStatus", 1)[0]
     assert "if (markup !== lastSessionDetailsMarkup)" in details
-    compare = script.split("function renderCompare(status, navigate)", 1)[1].split("function renderResults", 1)[0]
+    compare = script.split("function renderCompare(status)", 1)[1].split("function renderResults", 1)[0]
     assert "if (host.dataset.compareKey !== 'empty')" in compare
 
 
@@ -1514,9 +1513,9 @@ def test_preview_sort_is_session_local_and_preserves_keyed_cards():
     sorter = script.split("function sortTestPreviewCards(status)", 1)[1].split("function refreshTestPreviewOrder()", 1)[0]
     assert "if (card.nextSibling !== next) host.insertBefore(card, next);" in sorter
     assert "host.innerHTML" not in sorter
-    compare = script.split("function renderCompare(status, navigate)", 1)[1].split("function renderResults(status)", 1)[0]
-    assert "var pairs = compareNavigationPairs(status);" in compare
-    pair_builder = script.split("function comparePairs(status)", 1)[1].split("function renderCompare(status, navigate)", 1)[0]
+    compare = script.split("function renderCompare(status)", 1)[1].split("function renderResults(status)", 1)[0]
+    assert "var pairs = comparePairs(status);" in compare
+    pair_builder = script.split("function comparePairs(status)", 1)[1].split("function renderCompare(status)", 1)[0]
     assert "sortedTestPreviewRows(" in pair_builder
     assert "sortTestPreviewCards(status);" in script.split("function renderResults(status)", 1)[1].split("function syncActiveRunControls", 1)[0]
 

@@ -219,7 +219,7 @@
       },
       "➕ Add Lora": "",
       "model": [
-        "127",
+        "164",
         0
       ],
       "clip": [
@@ -282,6 +282,100 @@
     "class_type": "VHS_PruneOutputs",
     "_meta": {
       "title": "Prune Outputs"
+    }
+  },
+  "161": {
+    "inputs": {
+      "sage_attention": "auto",
+      "allow_compile": false,
+      "model": [
+        "127",
+        0
+      ]
+    },
+    "class_type": "PathchSageAttentionKJ",
+    "_meta": {
+      "title": "Patch Sage Attention KJ"
+    }
+  },
+  "163": {
+    "inputs": {
+      "mode": "fidelity",
+      "steps": 20,
+      "warmup_mode": "warmup_ratio",
+      "warmup_ratio": 0.2,
+      "warmup_steps": 2,
+      "topk_mode": "topk_ratio",
+      "topk_ratio": 0.2,
+      "topk_blocks": 228,
+      "dense_layers": 0,
+      "min_tokens": 12288,
+      "strict": true,
+      "dense_backend": "kitchen",
+      "tail_granularity": "query",
+      "reblock_layout": "q_reuse_k",
+      "sparse_scope": "joint-video",
+      "producer_chunk": 16384,
+      "chunk_path": "none",
+      "model": [
+        "127",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3SparkAttentionSM120",
+    "_meta": {
+      "title": "Spark Fidelity (RTX 5090)",
+      "cnr_id": "comfyui-spark-h3",
+      "ver": "0.2.1"
+    }
+  },
+  "166": {
+    "inputs": {
+      "mode": "fidelity",
+      "steps": 20,
+      "warmup_mode": "warmup_ratio",
+      "warmup_ratio": 0.2,
+      "warmup_steps": 4,
+      "dense_layers": 0,
+      "min_tokens": 12288,
+      "strict": true,
+      "tau": 1,
+      "chunk_path": "chunked",
+      "model": [
+        "127",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3SolAttentionSM120",
+    "_meta": {
+      "title": "MiniMax H3 Sol Attention (Official Compatibility)"
+    }
+  },
+  "164": {
+    "inputs": {
+      "select": 1,
+      "sel_mode": false,
+      "input1": [
+        "127",
+        0
+      ],
+      "input2": [
+        "161",
+        0
+      ],
+      "input3": [
+        "163",
+        0
+      ],
+      "input4": [
+        "166",
+        0
+      ]
+    },
+    "class_type": "ImpactSwitch",
+    "_meta": {
+      "title": "Attention: 1 Unpatched / 2 Sage / 3 Spark / 4 SoL",
+      "cnr_id": "comfyui-impact-pack"
     }
   }
 }

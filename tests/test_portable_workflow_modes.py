@@ -39,6 +39,8 @@ def renumber(graph, definition):
                 node["inputs"][key] = [ids[value[0]], value[1]]
     definition = copy.deepcopy(definition)
     definition["nodes"] = {key: ids[value] for key, value in definition["nodes"].items()}
+    for control in definition.get("controls", []):
+        control["node"] = ids[control["node"]]
     return {ids[key]: value for key, value in remapped.items()}, definition
 
 
@@ -46,6 +48,8 @@ def test_renumbered_h3_is_shared_across_all_surfaces_and_frozen_after_delete(roo
     model = get_inference_model("minimax_h3")
     factory = model.load_template("classic")
     graph, binding = renumber(factory, factory.definition)
+    switch = binding["controls"][0]["node"]
+    graph[switch]["inputs"]["select"] = 4
     directory = write_mode(root, graph, binding, "renumbered")
     assert "renumbered" in [m["id"] for m in model.mode_options()]
     settings = {"samplingMode": "renumbered", "aspectRatio": "4:3 (Standard)", "megapixels": .2, "duration": 6, "seed": 11}
@@ -68,6 +72,8 @@ def test_renumbered_h3_is_shared_across_all_surfaces_and_frozen_after_delete(roo
         assert result[b["prompt"]]["inputs"]["wildcard_text"] == request["prompt"]
         assert result[b["contentLoras"]]["inputs"]["lora_2"]["lora"] == "style.safetensors"
         assert result[b["seed"]]["inputs"]["noise_seed"] == 11
+        assert template.definition["controls"][0]["node"] == switch
+        assert result[switch]["inputs"]["select"] == 4
         refs = result[b["conditioning"]]["inputs"]["first_frame"]
         assert result[refs[0]]["inputs"]["image"] == "image.png"
         assert submitted_sampling(result, "renumbered", fixed_slots=fixed_lora_slots(template))["steps"] == 8
@@ -98,12 +104,78 @@ def test_attention_export_selector_is_native_and_does_not_load_an_extra_lora(roo
     assert [item["role"] for item in submitted["loras"]] == ["content", "workflow"]
     assert graph["148"]["inputs"]["model"] == ["164", 0]
     factory = model.load_template("classic")
-    # Disabling the optional switch changes only the added nodes and connection.
-    stripped = dict(template)
-    for node in ("163", "164", "166"):
-        stripped.pop(node)
-    stripped["148"]["inputs"]["model"] = ["161", 0]
-    assert stripped == factory
+    # The example now has the same graph as factory Classic, except for the
+    # edited selector. Changing the choice must not mutate any other field.
+    expected = copy.deepcopy(dict(factory))
+    expected["164"]["inputs"]["select"] = choice
+    assert dict(template) == expected
+    assert factory["164"]["inputs"]["select"] == 2
+
+
+@pytest.mark.parametrize("choice", [1, 2, 3, 4])
+@pytest.mark.parametrize("mode,default,steps", [
+    ("classic", 2, 8), ("lightx2v", 2, 8), ("quality", 1, 20),
+    ("pika", 2, 8), ("pika_flex", 1, 6),
+])
+def test_factory_attention_choices_save_and_bind_across_all_surfaces(root, mode, default, steps, choice):
+    from tool.server.inference_models.h3 import bind_task_inputs
+
+    model = get_inference_model("minimax_h3")
+    test = get_test_model("minimax_h3")
+    factory = model.load_template(mode)
+    control, = factory.definition["controls"]
+    switch = control["node"]
+    field_id = switch + ".select"
+    d = workflow_defaults.details(mode)
+    field = next(f for f in d["fields"] if f["id"] == field_id)
+    assert field["kind"] == "enum" and field["value"] == default
+    assert field["enumOptions"] == control["options"]
+
+    # Preview/save change only the native field, never inject attention code.
+    expected = copy.deepcopy(dict(factory))
+    expected[switch]["inputs"]["select"] = choice
+    draft = workflow_defaults.preview(mode, {field_id: choice}, d["json"], d["bindings"])
+    assert "error" not in draft
+    assert json.loads(draft["json"]) == expected
+    assert json.loads(draft["bindings"]) == factory.definition
+    saved = workflow_defaults.save(mode, d["revision"], {}, draft["json"], draft["bindings"], name="Attention trial")
+    assert "error" not in saved
+    selected = saved["id"]
+    assert model.load_template(selected) == test.load_template(selected) == expected
+    assert selected in {m["id"] for m in model.mode_options()}
+    assert model.load_template(mode) == factory
+
+    settings = {"samplingMode": selected, "aspectRatio": "4:3 (Standard)", "megapixels": .2, "duration": 6, "seed": 17}
+    prompt = "A {red|blue} ball."
+    loras = [{"name": "candidate.safetensors", "strength": .8}]
+    requests = [
+        generate_generation.prepare_request({"modelId": model.PROFILE_ID, "prompt": prompt, "settings": settings, "loras": loras}),
+        storyboard_generation._storyboard_request({**settings, "prompt": prompt, "loras": loras}),
+    ]
+    for request in requests:
+        frozen = workflow_templates.frozen_workflow(model, json.loads(json.dumps(request)))
+        assert frozen == expected
+        assert frozen.definition["controls"] == factory.definition["controls"]
+        graph = bind_task_inputs(copy.deepcopy(frozen), request["prompt"], request["settings"], loras,
+                                 {"first_frame": "first.png", "last_frame": "last.png"}, "render")
+        assert graph[switch]["inputs"]["select"] == choice
+        assert graph["138"]["inputs"]["lora_1"]["lora"] == "candidate.safetensors"
+        assert graph["146"]["inputs"]["wildcard_text"] == request["prompt"]
+        assert graph["131"]["inputs"]["first_frame"] == ["190", 0]
+        assert graph["131"]["inputs"]["last_frame"] == ["191", 0]
+        receipt = submitted_sampling(graph, selected, fixed_slots=fixed_lora_slots(frozen))
+        assert receipt["steps"] == steps
+        assert len(receipt["loras"]) == len(fixed_lora_slots(frozen)) + 1
+
+    template = test.load_template(selected)
+    graph = test.build_workflow(template, "A red ball.", "candidate.safetensors",
+                                settings=settings, strength_model=.8, filename_prefix="render")
+    assert graph[switch]["inputs"]["select"] == choice
+    assert graph["146"]["inputs"]["mode"] == "fixed"
+    assert graph["138"]["inputs"]["lora_1"]["lora"] == "candidate.safetensors"
+    receipt = submitted_sampling(graph, selected, fixed_slots=fixed_lora_slots(template))
+    assert receipt["steps"] == steps
+    assert len(receipt["loras"]) == len(fixed_lora_slots(template)) + 1
 
 
 def test_custom_mode_duplicate_delete_and_invalid_modes_cannot_shadow_factory(root):

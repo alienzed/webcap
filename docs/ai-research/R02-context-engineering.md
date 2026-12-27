@@ -59,3 +59,7 @@ These are considerations, not adopted changes.
 Direct evidence remains limited for small quantized models producing long creative specifications, maintaining precise narrative continuity, and preserving author-approved choices through iterative revisions. We also lack direct evidence for WebCap's specific extractive selection strategy, its threshold, its interaction with multiple Projects, and the model's treatment of later corrected snapshots. These are applicability gaps, not a mandate to reproduce the research.
 
 Next topic: R03 — structured outputs and schema design.
+
+## 2026-12-26 implementation follow-up
+
+Studio Chat and explicit Write now select current Read and saved-field artifacts before optional existing conversational compaction. The durable transcript and technical H3 knowledge remain unchanged. A lightweight reminder at the latest Chat turn reinforces the editable etiquette guidance. This addresses observed artifact redundancy and stale source competition (P04, P28, P32); it makes no claim that placement or brevity improves creative quality on every local model. Live conversational evaluation remains open. See [current context assembly](../studio_director_context_assembly.md).

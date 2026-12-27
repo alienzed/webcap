@@ -3,6 +3,7 @@
 The full transcript remains in director_chat_history. This is a derived
 request view, never a model-authored summary or saved creative authority.
 """
+import json
 import re
 
 TRIGGER_CHARS = 24_000
@@ -10,6 +11,11 @@ RECENT_MESSAGES = 12
 MEMORY_CHARS = 7_000
 RETRIEVAL_CHARS = 9_000
 RETRIEVAL_GROUPS = 3
+
+_READ = "[WEBCAP EXPLICIT READ"
+_APPLIED = "[WEBCAP APPLIED FIELD VALUES]"
+_END_READ = "[END WEBCAP READ]"
+_END_APPLIED = "[END WEBCAP APPLY]"
 
 _TERMS = re.compile(r"[a-z0-9][a-z0-9'-]{2,}", re.IGNORECASE)
 _STOP = frozenset("""about after again also always another because before between could would
@@ -44,10 +50,10 @@ def _role_message(message):
 
 
 def _authoritative_event(content):
-    # Preserve historical, explicitly supplied source material verbatim.
-    # Existing snapshots/receipts remain historical, never silently refreshed.
-    return (content.startswith("[WEBCAP EXPLICIT READ")
-            or "[WEBCAP APPLIED FIELD VALUES]" in content)
+    # Pin only the active artifact material left by request selection.
+    # Short save receipts are ordinary conversation.
+    return (content.startswith(_READ) or "\n" + _READ in content
+            or "\n" + _APPLIED in content)
 
 
 def _checkpoint(rows, title):
@@ -57,8 +63,95 @@ def _checkpoint(rows, title):
                                for i, m in rows])
 
 
+def _event_payload(content, marker, end):
+    """Decode the app's existing persisted event format, not conversational prose."""
+    try:
+        body = content.split(marker, 1)[1].split("\n", 1)[1]
+        value = json.loads(body.rsplit(end, 1)[0].strip())
+        return value if isinstance(value, dict) else None
+    except (ValueError, IndexError):
+        return None
+
+
+def _without_scene_prompts(value):
+    """Retain explicitly selected Scene metadata without competing prompt versions."""
+    if isinstance(value.get("scenes"), list):
+        return {**value, "scenes": [
+            {key: field for key, field in scene.items() if key != "prompt"}
+            for scene in value["scenes"]
+        ]}
+    return value
+
+
+def select_studio_context(messages, operation):
+    """Project the durable transcript into current, bounded artifact context.
+
+    Ordinary dialogue is unchanged. Keep the latest explicit Read, short save
+    receipts, the newest saved Project values per field, and at most one latest
+    written Scene record. An explicit Scene Write's fresh baseline takes
+    precedence over historical Scene prompts. No saved files are reread.
+    """
+    last = messages[-1]["content"] if messages else ""
+    task = {}
+    if operation in {"studio_scene_field_draft", "studio_scenes_draft"}:
+        try:
+            task = json.loads(last)
+        except (TypeError, ValueError):
+            pass
+    has_scene_baseline = isinstance(task, dict) and (
+        "savedScene" in task or "previousScene" in (task.get("project") or {})
+    )
+    selected = []
+    seen_read = False
+    seen_scene = has_scene_baseline
+    project_fields = set()
+    for item in reversed(messages):
+        content = item["content"]
+        if item["role"] != "user" or not isinstance(content, str):
+            selected.append(item)
+            continue
+        if content.startswith(_READ) or "\n" + _READ in content:
+            # Older sessions can attach a Read to a conversational request.
+            # Retire only the snapshot, preserving the author's preceding text.
+            prefix, marker, snapshot = content.partition(_READ)
+            if seen_read:
+                if prefix.strip() and prefix.strip() != "Read the selected saved context and acknowledge receipt.":
+                    selected.append({**item, "content": prefix.strip()})
+                continue
+            seen_read = True
+            read = _event_payload(marker + snapshot, _READ, _END_READ)
+            if read and read.get("scenes"):
+                if seen_scene:
+                    read = _without_scene_prompts(read)
+                    header = (marker + snapshot).split("\n", 1)[0]
+                    content = prefix + header + "\n" + json.dumps(read, ensure_ascii=False) + "\n" + _END_READ
+                seen_scene = True
+            selected.append({**item, "content": content})
+        elif "\n" + _APPLIED in content and content.startswith("Saved"):
+            receipt = _event_payload(content, _APPLIED, _END_APPLIED)
+            summary = content.split(_APPLIED, 1)[0].strip()
+            if receipt:
+                fields = receipt.get("savedFields", {})
+                kept = {}
+                for key, value in fields.items():
+                    identity = (receipt.get("projectId"), key)
+                    if identity not in project_fields:
+                        kept[key] = value
+                        project_fields.add(identity)
+                scenes = receipt.get("scenes") or []
+                active_scene = scenes[-1:] if scenes and not seen_scene else []
+                seen_scene = seen_scene or bool(scenes)
+                if kept or active_scene:
+                    receipt = {**receipt, "savedFields": kept, "scenes": active_scene}
+                    summary += "\n" + _APPLIED + "\n" + json.dumps(receipt, ensure_ascii=False) + "\n" + _END_APPLIED
+            selected.append({**item, "content": summary})
+        else:
+            selected.append(item)
+    return list(reversed(selected))
+
+
 def assemble_studio_context(messages):
-    """Build a shorter, inspectable request from a complete saved transcript.
+    """Build a shorter, inspectable request from the selected conversation.
 
     Recent turns and current Write payloads stay verbatim. Older author messages
     become an extractive checkpoint; topical older pairs are retrieved verbatim.

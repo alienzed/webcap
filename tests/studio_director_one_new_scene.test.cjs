@@ -103,12 +103,15 @@ test('one model response with multiple Scenes saves all actual returned records'
 test('new Scene receives the saved Project and prior Scene for continuity',async()=>{
   const story={id:'p1',title:'Lighthouse',concept:'Final watch',style:'Blue twilight',
     invariants:[{kind:'character',title:'Mara',text:'The keeper'}],
-    sceneOrder:['s1'],scenes:{s1:{title:'Opening',prompt:'Saved original',durationSeconds:8}}};
+    sceneOrder:['s0','s1'],scenes:{s0:{title:'Earlier',prompt:'Obsolete full prompt',durationSeconds:8},s1:{title:'Opening',prompt:'Saved original',durationSeconds:8}}};
   const h=harness({story});
   await h.run({instruction:'Mara closes the logbook.'});
   const payload=h.proposals[0].instruction;
   assert.equal(payload.project.previousScene.prompt,'Saved original');
-  assert.equal(payload.project.existingSceneTitles[0],'Opening');
+  assert.deepEqual(Array.from(payload.project.existingSceneTitles),['Earlier','Opening']);
+  assert.equal(payload.project.existingScenes,undefined);
+  assert.equal(JSON.stringify(payload).split('Saved original').length-1,1);
+  assert.doesNotMatch(JSON.stringify(payload),/Obsolete full prompt/);
   assert.equal(payload.project.style,'Blue twilight');
   assert.equal(h.saves[0].storyId,'p1');
 });

@@ -1,7 +1,7 @@
 """Regression tests for Studio's source-grounded conversation compaction."""
 from copy import deepcopy
 
-from tool.server.director_context import assemble_studio_context, TRIGGER_CHARS
+from tool.server.director_context import assemble_studio_context, select_studio_context, TRIGGER_CHARS
 
 
 def conversation(read=None):
@@ -60,23 +60,100 @@ def test_explicit_read_is_retrievable_only_from_existing_saved_messages():
     assert read not in "".join(item["content"] for item in other)
 
 
-def test_large_explicit_read_and_applied_receipt_survive_unrelated_followups():
-    read = "[WEBCAP EXPLICIT READ — SAVED SNAPSHOT]\\n" + ("Saved scene prompt. " * 650) + "\\n[END WEBCAP READ]"
-    receipt = "Saved Scene changes\\n[WEBCAP APPLIED FIELD VALUES]\\n" + "Red scarf. " * 60
-    messages = conversation(read=read)
-    messages[4:4] = [{"role": "user", "content": receipt}]
-    # A later topic must not make an earlier author-selected Read disappear.
-    for i in range(20):
-        messages[-1:-1] = [{"role": "user", "content": f"New iteration {i}: " + "scene detail " * 70},
-                            {"role": "assistant", "content": "Direction " * 110}]
-    messages[-1]["content"] = "Tell me about the camera movement."
-    outbound, trace = assemble_studio_context(messages)
+def read_event(project, scenes=()):
+    import json
+    return {"role": "user", "content": "[WEBCAP EXPLICIT READ — SAVED SNAPSHOT]\n"
+            + json.dumps({"project": project, "scenes": list(scenes)})
+            + "\n[END WEBCAP READ]"}
+
+
+def save_event(project_id, fields=None, scenes=()):
+    import json
+    return {"role": "user", "content": "Saved Project " + project_id
+            + ": changes\n[WEBCAP APPLIED FIELD VALUES]\n"
+            + json.dumps({"projectId": project_id, "savedFields": fields or {},
+                          "scenes": list(scenes)}) + "\n[END WEBCAP APPLY]"}
+
+
+def scene(prompt, number=1):
+    return {"number": number, "title": f"Scene {number}", "savedFields": {"prompt": prompt}}
+
+
+def text(messages):
+    return "\n".join(message["content"] for message in messages)
+
+
+def test_current_artifacts_replace_obsolete_events_even_below_compaction_threshold():
+    messages = [
+        {"role": "system", "content": "Creative guidance"},
+        read_event({"concept": "OBSOLETE READ"}),
+        save_event("p", {"concept": "OBSOLETE PROJECT"}, [scene("OBSOLETE SCENE")]),
+        {"role": "assistant", "content": "Let's talk about the ending."},
+        read_event({"style": "LATEST READ"}, [{"number": 1, "prompt": "READ SCENE"}]),
+        save_event("p", {"concept": "LATEST PROJECT"}, [scene("BATCH FIRST"), scene("LATEST SCENE", 2)]),
+        {"role": "user", "content": "What next?"},
+    ]
+    original = deepcopy(messages)
+    outbound = select_studio_context(messages, "studio_chat")
+    result = text(outbound)
+    assert all(value not in result for value in (
+        "OBSOLETE READ", "OBSOLETE PROJECT", "OBSOLETE SCENE", "READ SCENE", "BATCH FIRST"))
+    assert all(value in result for value in (
+        "LATEST READ", "LATEST PROJECT", "LATEST SCENE", "Let's talk about the ending.", "What next?"))
+    assert result.count("Saved Project p: changes") == 2
+    assert messages == original
+    assert select_studio_context(messages, "studio_chat") == outbound
+
+
+def test_superseded_legacy_read_preserves_attached_author_direction():
+    old = read_event({"concept": "OLD"})
+    old["content"] = "Preserve the moonlit look.\n" + old["content"]
+    new = read_event({"style": "NEW"})
+    selected = select_studio_context([old, new, {"role": "user", "content": "Continue"}], "studio_chat")
+    assert selected[0]["content"] == "Preserve the moonlit look."
+    assert "OLD" not in text(selected)
+    assert new in selected
+
+
+def test_latest_explicit_read_scene_selection_replaces_historical_written_scene():
+    read = read_event({"title": "Current"}, [{"number": 2, "prompt": "EXPLICIT SCENE"}])
+    messages = [save_event("p", scenes=[scene("OLD WRITTEN SCENE")]), read,
+                {"role": "user", "content": "Discuss the selected Scene."}]
+    outbound = select_studio_context(messages, "studio_chat")
+    assert read in outbound
+    assert "OLD WRITTEN SCENE" not in text(outbound)
+    assert "EXPLICIT SCENE" in text(outbound)
+
+
+def test_scene_write_fresh_baseline_overrides_historical_scene_prompts():
+    import json
+    messages = [read_event({"title": "Current"}, [{"number": 1, "prompt": "OLD READ"}]),
+                save_event("p", scenes=[scene("OLD SAVED")])]
+    for operation, task in (
+        ("studio_scene_field_draft", {"savedScene": {"scenes": [{"prompt": "FRESH TARGET"}]}}),
+        ("studio_scenes_draft", {"project": {"previousScene": {"prompt": "FRESH TARGET"}}}),
+    ):
+        request = messages + [{"role": "user", "content": json.dumps(task)}]
+        outbound = select_studio_context(request, operation)
+        result = text(outbound)
+        assert "OLD READ" not in result and "OLD SAVED" not in result
+        assert result.count("FRESH TARGET") == 1
+        assert outbound[-1] == request[-1]
+
+
+def test_compaction_pins_only_current_read_and_saved_values():
+    messages = conversation()
+    messages[3:3] = [read_event({"concept": "OLD READ"}),
+                     save_event("p", scenes=[scene("OLD SAVED")]),
+                     read_event({"style": "LATEST READ"}),
+                     save_event("p", scenes=[scene("LATEST SAVED")])]
+    selected = select_studio_context(messages, "studio_chat")
+    outbound, trace = assemble_studio_context(selected)
     assert trace["strategy"] == "extractive"
-    assert read in outbound[1]["content"]
-    assert receipt in outbound[1]["content"]
-    assert 4 in trace["pinnedSources"]
-    assert 5 in trace["pinnedSources"]
-    assert trace["outboundChars"] < trace["originalChars"]
+    result = text(outbound)
+    assert "OLD READ" not in result and "OLD SAVED" not in result
+    assert "LATEST READ" in result and "LATEST SAVED" in result
+    assert trace["pinnedSources"]
 
 
 def test_an_old_director_proposal_can_be_recalled_by_its_own_terms():
@@ -168,6 +245,22 @@ def test_enqueue_compacts_only_studio_chat_by_default(monkeypatch):
 
     monkeypatch.setenv("WEBCAP_STUDIO_CONTEXT_MODE", "full")
     rollback = request("studio_chat")
-    assert queued[-1]["contract"]["messages"] == transcript
+    assert queued[-1]["contract"]["messages"][:-1] == transcript[:-1]
+    assert queued[-1]["contract"]["messages"][-1]["content"] == (
+        "Respond in accordance with Chat etiquette.\n\n" + transcript[-1]["content"])
     assert "contextAssembly" not in rollback["request"]
+
+    # Even the full-history escape hatch cannot accidentally reintroduce
+    # historical artifact bodies, and the reminder is Chat-only.
+    transcript[3:3] = [read_event({"concept": "SUPERSEDED"}),
+                       read_event({"concept": "ACTIVE"}),
+                       save_event("p", scenes=[scene("OLD SCENE")]),
+                       save_event("p", scenes=[scene("NEW SCENE")])]
+    for operation in ("studio_chat", "studio_scenes_draft", "studio_scene_field_draft",
+                      "studio_project_draft", "studio_brief_draft"):
+        result = request(operation)["request"]["messages"]
+        joined = text(result)
+        assert "SUPERSEDED" not in joined and "OLD SCENE" not in joined
+        assert "ACTIVE" in joined and "NEW SCENE" in joined
+        assert ("Respond in accordance with Chat etiquette." in joined) == (operation == "studio_chat")
 

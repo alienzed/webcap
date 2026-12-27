@@ -1559,8 +1559,8 @@
       (restored.authoredFields && Object.keys(restored.authoredFields).length) ? restored : null;
   }
 
-  // Display app-authored protocol messages without changing their stored text
-  // or the exact context supplied to subsequent Director requests.
+  // Display app-authored protocol messages without changing their stored text.
+  // The request boundary selects the current context independently.
   function studioMessageCard(message) {
     if (message.role !== 'user') return null;
     var text = String(message.content || '');
@@ -2378,13 +2378,13 @@
     return studioDirectorRequestMessages((state.modeMessages && state.modeMessages.storyboard || []).concat([
       {role:'user',content:JSON.stringify(input)}
     ]), false, true).then(function (messages) {
-      window.studioDirectorWorkbench.showSentWriteContext('studio_project_draft', messages);
       return requestJson('/fs/director/chat', {
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({model:state.modelId,operation:'studio_project_draft',messages:messages,thinking:studioThinking()})
       });
     }).then(function (payload) {
       if (!payload.job || !payload.job.jobId) throw new Error('Project Write did not queue a job.');
+      window.studioDirectorWorkbench.showSentWriteContext('studio_project_draft', payload.job.request.messages);
       state.jobId = String(payload.job.jobId);
       state.requestDiagnostic = payload.job.request || null;
       trackTransientLlmJob(payload.job);
@@ -2458,7 +2458,6 @@
       return studioDirectorRequestMessages((state.modeMessages && state.modeMessages.storyboard || []).concat([{role:'user',content:JSON.stringify(input)}]),
         true,true,{projectId:story.id,projectTitle:story.title,sceneOrder:current.sceneOrder})
         .then(function (messages) {
-          window.studioDirectorWorkbench.showSentWriteContext('studio_scene_field_draft',messages);
           return requestJson('/fs/director/chat', {
             method:'POST',headers:{'Content-Type':'application/json'},
             body:JSON.stringify({model:state.modelId,operation:'studio_scene_field_draft',
@@ -2468,6 +2467,8 @@
         }).then(function (payload) {
           if (!payload.job || !payload.job.jobId)
             throw new Error('Initial Scene authoring did not queue a job.');
+          window.studioDirectorWorkbench.showSentWriteContext('studio_scene_field_draft', payload.job.request.messages);
+          state.requestDiagnostic = payload.job.request;
           state.jobId = String(payload.job.jobId);
           trackTransientLlmJob(payload.job);
           return waitForJob(payload.job);
@@ -2857,7 +2858,6 @@
         {role:'user',content:JSON.stringify(input)}
       ]),false,true);
     }).then(function (messages) {
-      window.studioDirectorWorkbench.showSentWriteContext('studio_brief_draft',messages);
       return requestJson('/fs/director/chat',{
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({model:state.modelId,operation:'studio_brief_draft',
@@ -2865,6 +2865,7 @@
       });
     }).then(function (payload) {
       if (!payload.job || !payload.job.jobId) throw new Error('Project Write did not queue.');
+      window.studioDirectorWorkbench.showSentWriteContext('studio_brief_draft', payload.job.request.messages);
       state.jobId = String(payload.job.jobId);
       state.requestDiagnostic = payload.job.request || null;
       trackTransientLlmJob(payload.job);
@@ -3507,15 +3508,15 @@
         throw new Error('Studio Director creative guidance is unavailable.');
       if (includePromptContract && (!payload.promptContract || typeof payload.promptContract !== 'string'))
         throw new Error('H3 prompt-authoring reference is unavailable.');
-      // Preserve the complete actual conversation, including long messages.
-      // Task-specific Write material is supplied separately by the caller.
+      // Submit the durable conversation; the enqueue boundary selects current
+      // artifacts and optionally compacts conversational history.
       var outbound = [{role:'system', content:payload.system}].concat(messages.map(function(message) {
         return {role:message.role, content:String(message.content || '')};
       }));
       if (includePromptContract)
         outbound[0].content += '\n\nH3 PROMPT AUTHORING REFERENCE:\n' + payload.promptContract;
-      // Read snapshots travel as ordinary persisted conversation messages.
-      // Explicit Write callers supply their own authoritative current baselines.
+      // Read/Write events remain inspectable in the transcript. Explicit
+      // Write callers supply their own authoritative current baselines.
       return outbound;
     });
   }
@@ -4308,7 +4309,7 @@
       ? 'Extractive context: ' + contextInfo.outboundMessages + ' of ' +
         contextInfo.originalMessages + ' messages; ' +
         contextInfo.outboundChars + ' of ' + contextInfo.originalChars +
-        ' characters. Verbatim source indexes and the complete model request are shown below. '
+        ' characters. Source indexes in the selected conversation and the complete model request are shown below. '
       : '';
     el('studio-director-io-status').textContent = (state.lastStudioIoError
       ? 'Latest request failed: ' + state.lastStudioIoError + ' '
@@ -5224,13 +5225,8 @@
             var scene = story.scenes[id];
             return scene && scene.title || '';
           }),
-          // Give an explicit Scene Write all saved Scene continuity; never
-          // assume the most recent Scene is the only relevant reference.
-          existingScenes:order.map(function (id) {
-            var scene = story.scenes[id];
-            return {id:id,title:scene.title,prompt:scene.prompt,
-              durationSeconds:scene.durationSeconds};
-          }),
+          // The preceding Scene supplies prompt continuity; the remaining
+          // saved Scene titles describe the Project's structure.
           previousScene:order.length ? (function () {
             var prior = story.scenes[order[order.length - 1]];
             return {title:prior.title,prompt:prior.prompt,durationSeconds:prior.durationSeconds};
@@ -5467,7 +5463,6 @@
       syncControls();
       startProgress();
       return studioDirectorRequestMessages((state.modeMessages && state.modeMessages.storyboard || []).concat([{role:'user',content:instruction}]), includePromptContract, true, navigationSnapshot).then(function (messages) {
-        window.studioDirectorWorkbench.showSentWriteContext(operation || 'studio_scene_field_draft', messages);
         return requestJson('/fs/director/chat', {
           method:'POST',headers:{'Content-Type':'application/json'},
           body:JSON.stringify({model:state.modelId,operation:operation || 'studio_scene_field_draft',
@@ -5476,6 +5471,8 @@
         });
       }).then(function (payload) {
         if (!payload.job || !payload.job.jobId) throw new Error('Director did not queue a draft.');
+        window.studioDirectorWorkbench.showSentWriteContext(operation || 'studio_scene_field_draft', payload.job.request.messages);
+        state.requestDiagnostic = payload.job.request;
         state.jobId = payload.job.jobId;
         trackTransientLlmJob(payload.job);
         return waitForJob(payload.job);

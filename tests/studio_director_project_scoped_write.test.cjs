@@ -52,15 +52,16 @@ function makeRevisionHarness(raw,requestedFields) {
   const baseline={id:'project-A',title:'Original title',concept:'Original concept',
     style:'Warm amber',invariants:[{kind:'character',title:'Mara',text:'Copper hairpin'},
       {kind:'location',title:'Town',text:'Foggy river'}]};
-  const saves=[],posts=[],statuses=[];
+  const saves=[],posts=[],statuses=[],previews=[];
   const state={pending:false,activeMode:'storyboard',sessionReady:true,modelId:'model',
     modeMessages:{storyboard:[]},studioWorkingDraft:{projects:{},scenes:{}}};
   let current=baseline;
   async function requestJson(url,opts) {
     if(url.startsWith('/fs/storyboard?story='))return {story:baseline};
     if(url==='/fs/director/chat'){
-      posts.push(JSON.parse(opts.body));
-      return {job:{jobId:'test'}};
+      const body=JSON.parse(opts.body);
+      posts.push(body);
+      return {job:{jobId:'test',request:{messages:[{role:'user',content:'Actual selected request'}]}}};
     }
     if(url==='/fs/studio/director/brief'){
       const body=JSON.parse(opts.body);
@@ -74,18 +75,18 @@ function makeRevisionHarness(raw,requestedFields) {
     throw Error('unexpected '+url);
   }
   const window={flushStudioDirectorStoryEdits:async()=>{},
-    studioDirectorWorkbench:{showSentWriteContext(){}},
+    studioDirectorWorkbench:{showSentWriteContext(operation,messages){previews.push({operation,messages});}},
     studioDirectorBridge:{recordApplied:async()=>{}},
-    refreshStudioDirectorStoryIfOpen:async()=>{},reportConsoleError:()=>{}};
+    refreshStudioDirectorStoryIfOpen:async()=>{},openStudioDirectorWrittenProject:async()=>{},reportConsoleError:()=>{}};
   const body=section('  function prepareStudioBrief(options) {','  function applyStudioBrief() {');
   const prepare=new Function('state','window','requestJson','studioAttachedStoryId',
     'studioDirectorRequestMessages','startProgress','syncControls','studioActionStatus',
     'trackTransientLlmJob','waitForJob','parseStudioBriefDraft','studioProjectFieldsFromModel',
-    'studioProjectInvariantChanges','recordStudioOperation','finishProgress',body+
+    'studioProjectInvariantChanges','recordStudioOperation','finishProgress','studioThinking',body+
     'return prepareStudioBrief;')(state,window,requestJson,()=> 'project-A',
       async messages=>messages,()=>{},()=>{},(message)=>statuses.push(message),
-      ()=>{},async()=>({result:{text:JSON.stringify(raw)}}),JSON.parse,usable,delta,()=>{},()=>{});
-  return {prepare,requestedFields,saves,posts,statuses,baseline,get current(){return current;}};
+      ()=>{},async()=>({result:{text:JSON.stringify(raw)}}),JSON.parse,usable,delta,()=>{},()=>{},()=>false);
+  return {prepare,requestedFields,saves,posts,statuses,previews,baseline,get current(){return current;}};
 }
 test('Project Revise with only style requested never saves model-authored title, Concept or Invariants',async()=>{
   const h=makeRevisionHarness({title:'Unrequested replacement',concept:'Unrequested premise',
@@ -93,6 +94,7 @@ test('Project Revise with only style requested never saves model-authored title,
   await h.prepare({storyId:'project-A',instruction:'Only change light',requestedFields:h.requestedFields});
   assert.equal(h.posts.length,1);
   assert.deepEqual(h.posts[0].requiredFields,['style']);
+  assert.deepEqual(h.previews,[{operation:'studio_brief_draft',messages:[{role:'user',content:'Actual selected request'}]}]);
   assert.equal(h.saves.length,1);
   assert.deepEqual(h.saves[0].changes,{style:'Blue daylight'});
   assert.deepEqual(h.saves[0].expected,{style:'Warm amber'});

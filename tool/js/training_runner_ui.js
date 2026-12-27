@@ -381,8 +381,7 @@ function getManagedTrainingOptions() {
     forceConstantLr: '',
     trainingSettings: (function () {
       var settings = Object.assign({}, trainingWorkspaceState.runConfigDraft || {});
-      // Shift comes from the captured template, never a stale UI draft override.
-      delete settings.h3ImageShift;
+      if (stages !== 'h3') delete settings.h3ImageShift;
       if (usingResume) { delete settings.h3ImageTrainingAdapter; delete settings.h3TrainingMethod; }
       return settings;
     })()

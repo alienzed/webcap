@@ -2840,6 +2840,7 @@ function sweepLoras(model, folder) {
     restore.classList.toggle('hidden', generateState.director.previousPrompt === null);
     if (!generateState.director.available) {
       select.innerHTML = '<option value="">Prompt Assistant unavailable</option>';
+      selectDirectorModelOption(select, generateState.director.modelId);
       select.disabled = true;
       expand.disabled = true;
       refine.disabled = true;
@@ -2847,9 +2848,10 @@ function sweepLoras(model, folder) {
       return;
     }
 
-    var chosen = renderDirectorModelOptions(select, generateState.director.models, generateState.director.modelId);
+    var preferred = getDirectorModelPreference();
+    var chosen = renderDirectorModelOptions(select, generateState.director.models, preferred, true);
     generateState.director.modelId = chosen;
-    if (chosen) setDirectorModelPreference('webcap.generate.directorModel', chosen);
+    if (!preferred && chosen) setDirectorModelPreference('webcap.generate.directorModel', chosen);
     select.value = chosen;
     select.disabled = generateState.director.busy || !chosen;
     expand.disabled = generateState.director.busy || !chosen;
@@ -3404,7 +3406,7 @@ el('generate-sweep-folder').addEventListener('change', function () {
       if (!selected || selected === generateState.director.modelId) return;
       generateState.director.modelId = selected;
       var modelSelect = el('generate-director-model');
-      if (modelSelect && Array.prototype.some.call(modelSelect.options, function (option) { return option.value === selected; })) modelSelect.value = selected;
+      if (modelSelect) selectDirectorModelOption(modelSelect, selected);
     });
     el('generate-lora-list').addEventListener('change', function (event) {
       var toggle = event.target.closest('[data-generate-lora-enabled]');

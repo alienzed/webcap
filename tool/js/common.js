@@ -151,7 +151,25 @@ function formatDirectorModelLabel(model) {
   return label + ' · ' + (sizeBytes / (1024 * 1024 * 1024)).toFixed(1) + ' GiB';
 }
 
-function renderDirectorModelOptions(select, models, selectedId) {
+// A missing catalog entry is not permission to change the selected Director.
+function selectDirectorModelOption(select, modelId) {
+  var wanted = String(modelId || '');
+  Array.from(select.options).forEach(function (option) {
+    if (option.dataset.directorUnavailable && option.value !== wanted) option.remove();
+  });
+  if (wanted && !Array.from(select.options).some(function (option) { return option.value === wanted; })) {
+    var unavailable = document.createElement('option');
+    unavailable.value = wanted;
+    unavailable.textContent = wanted + ' (unavailable)';
+    unavailable.dataset.directorUnavailable = '1';
+    unavailable.disabled = true;
+    select.appendChild(unavailable);
+  }
+  select.value = wanted;
+  return select.value;
+}
+
+function renderDirectorModelOptions(select, models, selectedId, preserveSelection) {
   if (!select) throw new Error('Director model select is required.');
   models = Array.isArray(models) ? models : [];
   select.innerHTML = '';
@@ -182,6 +200,7 @@ function renderDirectorModelOptions(select, models, selectedId) {
   });
   var wanted = String(selectedId || '');
   var available = models.some(function (model) { return String(model.id || '') === wanted; });
+  if (preserveSelection && wanted) return selectDirectorModelOption(select, wanted);
   select.value = available ? wanted : String((models[0] || {}).id || '');
   return select.value;
 }

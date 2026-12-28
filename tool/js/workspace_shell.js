@@ -667,16 +667,20 @@ function refreshApplicationDirectorModels() {
       var models = Array.isArray(payload.models) ? payload.models : [];
       if (!payload.available || !models.length) {
         select.innerHTML = '<option value="">Director unavailable</option>';
+        selectDirectorModelOption(select, getDirectorModelPreference());
         select.disabled = true;
+        if (payload.error) window.reportConsoleError('Director', new Error(payload.error));
         return;
       }
-      var selected = renderDirectorModelOptions(select, models, getDirectorModelPreference());
-      setDirectorModelPreference('webcap.director.model', selected);
+      var preferred = getDirectorModelPreference();
+      var selected = renderDirectorModelOptions(select, models, preferred, true);
+      if (!preferred && selected) setDirectorModelPreference('webcap.director.model', selected);
       select.value = selected;
       select.disabled = false;
     });
   }).catch(function (err) {
     select.innerHTML = '<option value="">Director unavailable</option>';
+    selectDirectorModelOption(select, getDirectorModelPreference());
     select.disabled = true;
     if (typeof window.reportConsoleError === 'function') window.reportConsoleError('Director', err);
   });
@@ -1401,9 +1405,7 @@ function wireWorkspaceHeaderUi() {
     window.addEventListener('webcap:director-model-changed', function (event) {
       var selected = String(event && event.detail && event.detail.modelId || '');
       if (!selected || selected === String(directorSelect.value || '')) return;
-      if (Array.prototype.some.call(directorSelect.options, function (option) { return option.value === selected; })) {
-        directorSelect.value = selected;
-      }
+      selectDirectorModelOption(directorSelect, selected);
     });
     refreshApplicationDirectorModels();
   }

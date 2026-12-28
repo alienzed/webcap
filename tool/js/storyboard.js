@@ -781,6 +781,7 @@
     var models = storyState.director.models || [];
     if (!storyState.director.available) {
       select.innerHTML = '<option value="">Director unavailable</option>';
+      selectDirectorModelOption(select, storyState.director.modelId);
       select.disabled = true;
       select.title = storyState.director.error || 'Director unavailable';
       return;
@@ -788,6 +789,7 @@
 
     if (!models.length) {
       select.innerHTML = '<option value="">No Director models found</option>';
+      selectDirectorModelOption(select, storyState.director.modelId);
       select.disabled = true;
       select.title = 'No Director models available';
       return;
@@ -795,11 +797,9 @@
 
     select.disabled = false;
     var previousModelId = storyState.director.modelId;
-    var selected = renderDirectorModelOptions(select, models, storyState.director.modelId);
-    if (storyState.director.modelId !== selected) {
-      storyState.director.modelId = selected;
-      setDirectorModelPreference('webcap.storyboard.directorModel', selected);
-    }
+    var selected = renderDirectorModelOptions(select, models, previousModelId, true);
+    storyState.director.modelId = selected;
+    if (!previousModelId && selected) setDirectorModelPreference('webcap.storyboard.directorModel', selected);
     var selectedModel = selectedDirectorModel();
     var selectedAssessment = selectedModel && selectedModel.assessment;
     if (selectedAssessment && selectedAssessment.seriousWarning) {
@@ -7002,10 +7002,7 @@
       storyState.director.developIndividuallyOverride = null;
       storyState.director.developStrategyModelId = selected;
       var modelSelect = el('storyboard-director-model');
-      if (modelSelect && Array.prototype.some.call(modelSelect.options, function (option) { return option.value === selected; })) {
-        modelSelect.value = selected;
-        renderDirectorSelector();
-      }
+      if (modelSelect) renderDirectorSelector();
       syncIndividualDevelopStrategy(true);
     });
     el('storyboard-director-refresh').onclick = function () {

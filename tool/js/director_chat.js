@@ -2086,35 +2086,32 @@
     return requestJson('/fs/storyboard/director').then(function (payload) {
       var models = Array.isArray(payload.models) ? payload.models : [];
       state.models = payload.available ? models : [];
+      state.modelId = getDirectorModelPreference();
       select.innerHTML = '';
       if (!payload.available || !models.length) {
         var unavailable = document.createElement('option');
         unavailable.value = '';
         unavailable.textContent = payload.error || 'No Director models available';
         select.appendChild(unavailable);
-        state.modelId = '';
+        selectDirectorModelOption(select, state.modelId);
+        if (payload.error) window.reportConsoleError('Assistant', new Error(payload.error));
         state.modelsLoaded = true;
         syncControls();
         return;
       }
 
-      state.modelId = renderDirectorModelOptions(select, models, state.modelId);
-      setDirectorModelPreference('webcap.directorChat.model', state.modelId);
+      var preferred = state.modelId;
+      state.modelId = renderDirectorModelOptions(select, models, preferred, true);
+      if (!preferred && state.modelId) setDirectorModelPreference('webcap.directorChat.model', state.modelId);
       state.modelsLoaded = true;
       syncControls();
     }).catch(function (err) {
       state.modelsLoaded = true;
       state.models = [];
       // A transient discovery failure does not invalidate the existing model choice.
-      if (state.modelId) {
-        select.innerHTML = '';
-        var retained = document.createElement('option');
-        retained.value = state.modelId;
-        retained.textContent = state.modelId + ' (model list unavailable)';
-        select.appendChild(retained);
-      } else {
-        select.innerHTML = '<option value="">Director unavailable</option>';
-      }
+      state.modelId = getDirectorModelPreference();
+      select.innerHTML = '<option value="">Director unavailable</option>';
+      selectDirectorModelOption(select, state.modelId);
       syncControls();
       if (typeof window.reportConsoleError === 'function') window.reportConsoleError('Assistant', err);
     });
@@ -4648,7 +4645,7 @@
       var selected = String(event && event.detail && event.detail.modelId || '');
       if (!selected || selected === state.modelId) return;
       state.modelId = selected;
-      if (Array.prototype.some.call(model.options, function (option) { return option.value === selected; })) model.value = selected;
+      selectDirectorModelOption(model, selected);
       syncControls();
     });
     input.addEventListener('paste', pasteClipboardVision);

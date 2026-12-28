@@ -187,8 +187,7 @@ test('Select entire Project reuses Read selection and shows size without rejecti
 
 test('Transient model discovery error preserves selected model',()=>{
   const load=section(chat,'  function loadModels() {','  function studioAttachedStoryId() {');
-  assert.match(load,/if \(state\.modelId\)/);
-  assert.match(load,/retained\.value = state\.modelId/);
+  assert.match(load,/selectDirectorModelOption\(select, state\.modelId\)/);
   assert.doesNotMatch(load,/\.catch\(function \(err\) \{\s*state\.modelsLoaded = true;\s*state\.modelId = ''/);
 });
 

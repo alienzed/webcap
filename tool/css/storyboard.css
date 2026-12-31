@@ -1963,6 +1963,21 @@ html[data-theme="dark"] .storyboard-prompt-take-status {
   cursor: pointer;
 }
 
+/* Native drag targets follow the same drop-on-item behavior as Job Queues. */
+.storyboard-scene-progress-step[draggable="true"] {
+  cursor: grab;
+}
+
+.storyboard-scene-progress-card[data-scene-dragging] {
+  opacity: 0.55;
+}
+
+.storyboard-scene-progress-card[data-scene-drop] {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .storyboard-scene-progress-step span {
   color: var(--muted);
   font-size: 12px;

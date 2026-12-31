@@ -1390,8 +1390,12 @@ def reorder_job(job_id, direction=None, position=None):
             target = current - 1
         elif direction == "down":
             target = current + 1
+        elif direction == "top":
+            target = 0
+        elif direction == "bottom":
+            target = len(queued) - 1
         else:
-            raise ValueError("Queue reorder requires up, down, or a target position.")
+            raise ValueError("Queue reorder requires up, down, top, bottom, or a target position.")
         if target < 0 or target >= len(queued):
             raise ValueError("Execution queue job cannot move further.")
         if target == current:

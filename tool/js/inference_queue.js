@@ -343,8 +343,8 @@
         up.dataset.inferenceQueueAction = 'reorder_up';
         up.dataset.jobId = String(job.jobId || '');
         up.textContent = '↑';
-        up.title = 'Move earlier';
-        up.setAttribute('aria-label', 'Move inference job earlier');
+        up.title = 'Move earlier (Shift-click: move to top)';
+        up.setAttribute('aria-label', 'Move inference job earlier (Shift-click: move to top)');
         up.disabled = Number(job.queuePosition || 0) <= 1;
         actions.appendChild(up);
 
@@ -354,8 +354,8 @@
         down.dataset.inferenceQueueAction = 'reorder_down';
         down.dataset.jobId = String(job.jobId || '');
         down.textContent = '↓';
-        down.title = 'Move later';
-        down.setAttribute('aria-label', 'Move inference job later');
+        down.title = 'Move later (Shift-click: move to bottom)';
+        down.setAttribute('aria-label', 'Move inference job later (Shift-click: move to bottom)');
         down.disabled = Number(job.queuePosition || 0) >= Number(queuedCount || 0);
         actions.appendChild(down);
 
@@ -623,7 +623,7 @@
     }));
   }
 
-  function action(operation, jobId, position) {
+  function action(operation, jobId, position, toBoundary) {
     var payload = {
       operation: operation,
       jobId: String(jobId || '')
@@ -631,7 +631,9 @@
     if (operation === 'reorder' && position != null) payload.position = position;
     if (operation === 'reorder_up' || operation === 'reorder_down') {
       payload.operation = 'reorder';
-      payload.direction = operation === 'reorder_up' ? 'up' : 'down';
+      payload.direction = operation === 'reorder_up'
+        ? (toBoundary ? 'top' : 'up')
+        : (toBoundary ? 'bottom' : 'down');
     }
     return postJson('/fs/inference', payload).then(function () {
       window.dispatchEvent(new CustomEvent('webcap:inference-queue-changed', {
@@ -682,7 +684,7 @@
       if (destination) { openJobScreen(destination.dataset.jobId); return; }
       var actionButton = event.target.closest('[data-inference-queue-action]');
       if (actionButton) {
-        action(actionButton.dataset.inferenceQueueAction, actionButton.dataset.jobId);
+        action(actionButton.dataset.inferenceQueueAction, actionButton.dataset.jobId, null, event.shiftKey);
         return;
       }
       var link = event.target.closest('[data-inference-queue-open]');

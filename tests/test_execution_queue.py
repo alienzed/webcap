@@ -448,6 +448,34 @@ def test_execution_queue_reorders_mixed_inference_client_jobs(queue_root):
     assert [job["queuePosition"] for job in snapshot["jobs"]] == [1, 2, 3]
 
 
+def test_inference_queue_moves_to_boundaries_without_moving_nonqueued_jobs(queue_root):
+    active = execution_queue.enqueue("inference", {"n": 0})
+    execution_queue.claim_next("inference")
+    execution_queue.mark_running(active["id"])
+    first = execution_queue.enqueue("inference", {"n": 1})
+    backlog = execution_queue.enqueue("inference", {"n": 2}, initial_status="backlog")
+    second = execution_queue.enqueue("inference", {"n": 3})
+    third = execution_queue.enqueue("inference", {"n": 4})
+
+    execution_queue.reorder_job(third["id"], direction="top")
+    execution_queue.reorder_job(third["id"], direction="top")  # already at boundary
+    jobs = execution_queue.lane_snapshot("inference", include_terminal=False)["jobs"]
+    assert [job["id"] for job in jobs if job["status"] == "queued"] == [
+        third["id"], first["id"], second["id"],
+    ]
+    assert [job["queuePosition"] for job in jobs if job["status"] == "queued"] == [1, 2, 3]
+
+    execution_queue.reorder_job(third["id"], direction="bottom")
+    jobs = execution_queue.lane_snapshot("inference", include_terminal=False)["jobs"]
+    assert [job["id"] for job in jobs if job["status"] == "queued"] == [
+        first["id"], second["id"], third["id"],
+    ]
+    assert [job["id"] for job in jobs if job["status"] != "queued"] == [
+        active["id"], backlog["id"],
+    ]
+    assert [job["status"] for job in jobs if job["status"] != "queued"] == ["running", "backlog"]
+
+
 def test_execution_queue_backlog_is_claimable_only_when_explicitly_runnable(queue_root):
     backlog = execution_queue.enqueue(
         "inference",

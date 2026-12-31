@@ -2828,7 +2828,7 @@
           (isCurrent ? ' active' : '') +
           (scene.selectedTakeId ? ' has-selected-take' : '') +
           '" data-scene-id="' + escapeHtml(sceneId) + '">' +
-        '<button type="button" class="storyboard-scene-progress-step" data-scene-progress="' + escapeHtml(sceneId) + '">' +
+        '<button type="button" class="storyboard-scene-progress-step" draggable="true" title="Drag to reorder Scene" data-scene-progress="' + escapeHtml(sceneId) + '">' +
           '<span class="storyboard-scene-progress-kicker"' +
             (planDirectorModel ? ' title="Scene plan originated from Director model ' + escapeHtml(planDirectorModel) + '"' : '') +
           '>Scene ' + String(index + 1).padStart(2, '0') +
@@ -4921,16 +4921,17 @@
       : [];
     var index = order.indexOf(sceneId);
     var next = index + delta;
-    if (index < 0 || next < 0 || next >= order.length) return;
-    var temp = order[index];
-    order[index] = order[next];
-    order[next] = temp;
+    if (index < 0 || next < 0 || next >= order.length || next === index) return;
+    order.splice(index, 1);
+    order.splice(next, 0, sceneId);
+    var storyId = storyState.story.id;
     setSaveState('Saving...');
-    flushPendingSaves().then(function () { return request({
+    return flushPendingSaves().then(function () { return request({
       operation: 'reorder_scenes',
-      storyId: storyState.story.id,
+      storyId: storyId,
       sceneOrder: order
     }); }).then(function (payload) {
+      if (!storyState.story || storyState.story.id !== storyId) return;
       storyState.story = payload.story;
       renderStory();
       setSaveState('Saved');
@@ -6913,6 +6914,54 @@
     }
 
     var sceneProgression = el('storyboard-scene-progression');
+    var sceneDrag = null;
+    function clearSceneDropTarget() {
+      sceneProgression.querySelectorAll('[data-scene-drop]').forEach(function (card) {
+        card.removeAttribute('data-scene-drop');
+      });
+    }
+    function clearSceneDrag() {
+      clearSceneDropTarget();
+      if (sceneDrag) sceneDrag.card.removeAttribute('data-scene-dragging');
+      sceneDrag = null;
+    }
+    sceneProgression.addEventListener('dragstart', function (event) {
+      var step = event.target.closest('[data-scene-progress]');
+      if (!step) return;
+      var card = step.closest('.storyboard-scene-progress-card');
+      clearSceneDrag();
+      closeSceneActionMenus();
+      sceneDrag = { card: card, storyId: storyState.story.id, sceneId: step.dataset.sceneProgress };
+      card.dataset.sceneDragging = 'true';
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('application/x-webcap-scene', sceneDrag.sceneId);
+    });
+    sceneProgression.addEventListener('dragover', function (event) {
+      if (!sceneDrag) return;
+      clearSceneDropTarget();
+      var card = event.target.closest('.storyboard-scene-progress-card');
+      if (!card || card === sceneDrag.card) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      card.dataset.sceneDrop = 'target';
+    });
+    sceneProgression.addEventListener('drop', function (event) {
+      if (!sceneDrag) return;
+      event.preventDefault();
+      var target = event.target.closest('.storyboard-scene-progress-card');
+      var source = sceneDrag;
+      clearSceneDrag();
+      if (!target || !storyState.story || storyState.story.id !== source.storyId) return;
+      var order = storyState.story.sceneOrder;
+      var from = order.indexOf(source.sceneId);
+      var to = order.indexOf(target.dataset.sceneId);
+      if (from < 0 || to < 0 || from === to) return;
+      reorderScene(source.sceneId, to - from);
+    });
+    sceneProgression.addEventListener('dragend', clearSceneDrag);
+    sceneProgression.addEventListener('dragleave', function (event) {
+      if (!event.relatedTarget || !sceneProgression.contains(event.relatedTarget)) clearSceneDropTarget();
+    });
     sceneProgression.addEventListener('click', function (event) {
       var menuSummary = event.target.closest('.storyboard-scene-progress-menu > summary');
       if (menuSummary) {

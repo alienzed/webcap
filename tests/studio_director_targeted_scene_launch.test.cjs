@@ -35,7 +35,7 @@ function sceneFixture(raw = '{"prompt":"Mara finishes quietly under a still came
   const context=vm.createContext({
     state, window, JSON, Object, String, Promise, Number, encodeURIComponent,
     projectFields:['title','concept','style','invariants'],storyName:s=>s.title,
-    syncControls(){},renderMessages(){},studioActionStatus:(msg,failed)=>events.push(['status',msg,failed]),
+    syncControls(){},syncModeUi(){},el:()=>({classList:{add(){}}}),renderMessages(){},studioActionStatus:(msg,failed)=>events.push(['status',msg,failed]),
     api:async(url, options)=>{
       assert.equal(url,'/fs/studio/director/scene-fields');
       const body=JSON.parse(options.body);
@@ -67,6 +67,7 @@ function sceneFixture(raw = '{"prompt":"Mara finishes quietly under a still came
     section(director,'  // Only actual persisted field values clear a retained draft.',
     '  window.studioDirectorBridge = {'),context);
   context.scheduleSessionSave=()=>{events.push(['draft-scheduled']);};
+  vm.runInContext(section(director,'  function setStudioProjectAssociation(', '  function closeStudioProjectMenu('),context);
   const method=section(director,'    writeSelectedScene: function (launch) {',
     '    makeProposal: function').trim().replace(/,$/,'');
   vm.runInContext('window.studioDirectorBridge={'+method+',isReady:()=>true,'+

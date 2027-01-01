@@ -15,9 +15,10 @@ const requestSource=section(director,
   '  function studioDirectorRequestMessages(messages, includePromptContract, explicitWrite, navigationSnapshot) {',
   '  // Retain available conversational work across ordinary follow-up questions.');
 function makeBridge(state, persistSession, renderMessages=()=>{}, syncModeUi=()=>{}) {
-  return new Function('state','persistSession','renderMessages','syncModeUi',
+  return new Function('state','persistSession','renderMessages','syncModeUi','el',
+    section(director,'  function setStudioProjectAssociation(', '  function closeStudioProjectMenu(')+
     'return ({'+snapshotSource+'});')(
-      state,persistSession,renderMessages,syncModeUi);
+      state,persistSession,renderMessages,syncModeUi,()=>({classList:{add(){}}}));
 }
 
 test('Read groups only selected values by Scene in saved order with explicit duration units',()=>{
@@ -90,6 +91,7 @@ test('each explicit Read appends an exact visible persisted message without call
   });
   const a={project:{title:'Film A',concept:'Before edit'}};
   await bridge.appendReadSnapshot(a,bridge.readConversationId(),'A');
+  assert.deepEqual(state.studioStoryAccess,{storyId:'A',label:'Film A'});
   const first=state.modeMessages.storyboard[0];
   assert.equal(first.role,'user');
   assert.match(first.content,/Before edit/);
@@ -99,6 +101,7 @@ test('each explicit Read appends an exact visible persisted message without call
   assert.match(first.content,/Before edit/,'snapshot must not retain a mutable source reference');
   assert.doesNotMatch(first.content,/After edit/);
   await bridge.appendReadSnapshot({project:{title:'Film B',style:'Cold dawn'}},bridge.readConversationId(),'B');
+  assert.deepEqual(state.studioStoryAccess,{storyId:'A',label:'Film A'},'Cross-Project Read does not relink the conversation');
   assert.equal(saved.length,2);
   assert.equal(saved[1][0].content,first.content);
   assert.match(saved[1][1].content,/Cold dawn/);
@@ -178,6 +181,7 @@ test('Read persistence rejects a completion from conversation A after switching 
   await assert.rejects(async()=>bridge.appendReadSnapshot({projectId:'project-A',fields:[]},captured),/Conversation changed/);
   assert.deepEqual(state.modeMessages.storyboard,[{role:'user',content:'B'}]);
   assert.equal(persisted.length,0);
+  assert.equal(state.studioStoryAccess,undefined,'Late Read cannot link the wrong conversation');
   // A normal new Read in B still works.
   await bridge.appendReadSnapshot({project:{title:'Project B'}},bridge.readConversationId(),'project-B');
   assert.equal(state.modeMessages.storyboard.length,2);

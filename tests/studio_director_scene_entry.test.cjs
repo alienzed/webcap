@@ -15,7 +15,7 @@ test('Scene Prompt no longer has separate mutating Undo/Redo controls',()=>{
 function directorHarness(raw='{"prompt":"Revised full prompt"}') {
   const calls=[], elements={};
   const state={pending:false,attachmentPending:false,sessionReady:true,modelsLoaded:true,
-    modeMessages:{storyboard:[]},sessionLoadPromise:Promise.resolve()};
+    modeMessages:{storyboard:[]},sessionDirty:{},sessionLoadPromise:Promise.resolve()};
   const bridge={selectWriteProject:(...args)=>calls.push(['target',...args]),isReady:()=>true,
     writeSelectedScene:async args=>{calls.push(['writeScene',args]);}};
   const scope=vm.createContext({state,Promise,JSON,Object,Error,
@@ -26,11 +26,14 @@ function directorHarness(raw='{"prompt":"Revised full prompt"}') {
       sceneRead:(_story,id)=>({payload:{projectId:'p',fields:[{id:'scene:'+id+':prompt',value:'Original'}]},
         keys:['scene:'+id+':prompt'],label:'Scene 2'}),
       applyScenePrompt:async(...args)=>calls.push(['apply',...args])}}});
+  vm.runInContext(section(director,'  function setStudioProjectAssociation(', '  function closeStudioProjectMenu('),scope);
   vm.runInContext(section(director,'  window.openStudioDirectorScene = function','  window.closeStudioDirectorOnExit'),scope);
   return {scope,state,calls,elements};
 }
 test('opening Scene Director stages context without a model request or overwriting the composer',async()=>{
   const h=directorHarness();await h.scope.window.openStudioDirectorScene({id:'p',title:'Project',sceneOrder:['s']},'s','');
+  assert.equal(h.state.studioStoryAccess.storyId,'p');
+  assert.equal(h.calls.filter(c=>c[0]==='persist').length,1);
   assert.equal(h.state.sceneRead.projectId,'p');
   assert.equal(h.state.sceneRead.sceneId,'s');
   assert.equal(h.state.sceneRead.payload,undefined,'the opening snapshot is not authoritative');
@@ -65,9 +68,9 @@ test('quick Apply changes only prompt, retaining the original prompt as its conf
 test('automatic Director revisions get a distinct persisted receipt; reviewed Apply stays reviewed', async()=>{
   const state={modeMessages:{storyboard:[]},sessionDirty:{storyboard:false},studioWorkingDraft:{projects:{},scenes:{},newProject:{},newScene:{},sourceRequest:''}};
   const scope=vm.createContext({state,window:{studioDirectorWorkbench:{markSavedFields(){},completeWriteAction(){return false;},updateWorkingWrite(){}}},
-    markStudioReadinessOutdated(){},renderMessages(){},persistSession:async()=>{}});
+    markStudioReadinessOutdated(){},renderMessages(){},syncModeUi(){},el:()=>({classList:{add(){}}}),persistSession:async()=>{}});
   const method=section(director,'    recordApplied: function','    reviewCapture: function').trim().replace(/,$/,'');
-  vm.runInContext('var recorder={'+method+'};',scope);
+  vm.runInContext(section(director,'  function setStudioProjectAssociation(', '  function closeStudioProjectMenu(')+'var recorder={'+method+'};',scope);
   const story={id:'p',title:'Project'},fields={sceneId:'s',savedFields:{prompt:'After'}};
   await scope.recorder.recordApplied('scene.director.revision',story,fields);
   await scope.recorder.recordApplied('scene.update',story,fields);

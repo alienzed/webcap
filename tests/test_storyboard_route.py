@@ -938,3 +938,37 @@ def test_storyboard_chat_preserves_inline_story_reference_in_director_request(mo
     assert captured["client"] == "chat"
     assert captured["contract"]["messages"] == messages
     assert story_text in captured["contract"]["messages"][-1]["content"]
+
+
+def test_scene_summary_route_queues_missing_and_returns_current_without_model(monkeypatch):
+    from tool.server import storyboard_store as store
+
+    story = store.create_story({"title": "Project"})
+    story, scene = store.add_scene(story["id"], {"prompt": "Mara enters."})
+    client = app_module.app.test_client()
+    calls = []
+
+    def enqueue(client_name, model, contract, context, label):
+        calls.append((client_name, model, contract, context))
+        return {"jobId": "summary-job"}
+
+    monkeypatch.setattr(app_module, "enqueue_llm", enqueue)
+    request = {"storyId": story["id"], "sceneId": scene["id"],
+               "operation": "summarize_scene", "model": "director"}
+
+    def submit():
+        return client.post("/fs/storyboard/director", json=request)
+
+    response = submit()
+    assert response.status_code == 202 and response.get_json()["job"]["jobId"] == "summary-job"
+    assert calls[0][2]["prompt"] == scene["prompt"]
+    store.save_scene_summary(story["id"], scene["id"], calls[0][2]["sourceSignature"], "Mara arrives.")
+    cached = submit()
+    assert cached.status_code == 200 and cached.get_json()["summary"] == "Mara arrives."
+    assert len(calls) == 1
+    store.update_scene(story["id"], scene["id"], {"prompt": "Mara leaves."})
+    assert submit().status_code == 202 and len(calls) == 2
+    store.update_scene(story["id"], scene["id"], {"prompt": ""})
+    empty = submit()
+    assert empty.status_code == 200 and empty.get_json()["summary"] is None
+    assert len(calls) == 2

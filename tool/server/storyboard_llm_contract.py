@@ -25,7 +25,7 @@ DOCS_ROOT = Path(__file__).resolve().parents[2] / "docs"
 SCENE_PLAN_SCHEMA_PATH = DOCS_ROOT / "storyboard-scene-plan.schema.json"
 INVARIANT_SCHEMA_PATH = DOCS_ROOT / "storyboard-invariants.schema.json"
 SCENE_REPAIR_SCHEMA_PATH = DOCS_ROOT / "storyboard-scene-repair.schema.json"
-VALID_OPERATIONS = {"interpret_atmosphere", "expand_concept", "define_invariants", "develop_story", "develop_story_outline", "develop_story_scene", "insert_scene", "extend_story", "repair_scenes", "write_prompt", "refine_prompt", "visual_direction", "check_coherence", "prompt_assist", "project_deep_qa"}
+VALID_OPERATIONS = {"interpret_atmosphere", "expand_concept", "define_invariants", "develop_story", "develop_story_outline", "develop_story_scene", "insert_scene", "extend_story", "repair_scenes", "write_prompt", "refine_prompt", "visual_direction", "check_coherence", "prompt_assist", "project_deep_qa", "summarize_scene"}
 
 
 def _read_text(path, label):
@@ -315,6 +315,28 @@ def build_request(story, scene_id, operation, instruction="", development=None, 
     operation = _clean(operation).lower()
     if operation not in VALID_OPERATIONS:
         raise ValueError("Unsupported Storyboard LLM operation.")
+
+    if operation == "summarize_scene":
+        from .storyboard_store import scene_summary_signature
+        scene = (story.get("scenes") or {}).get(scene_id)
+        if not isinstance(scene, dict) or scene_id not in (story.get("sceneOrder") or []):
+            raise FileNotFoundError("Scene does not exist.")
+        prompt = str(scene.get("prompt") or "")
+        if not prompt.strip():
+            raise ValueError("Scene summary requires a saved Scene prompt.")
+        return {
+            "operation": operation,
+            "output": "text",
+            "prompt": prompt,
+            "sourceSignature": scene_summary_signature(prompt),
+            "system_prompt": (
+                "Summarize the supplied Scene prompt in one concise paragraph of plain prose "
+                "(generally 50–120 words). Describe the key subjects, setting, action and progression, "
+                "important changes or outcomes, and essential visual or audio details including dialogue "
+                "when it matters to the story. Preserve names and significant facts from the source. "
+                "Condense repetitive shot and technical instructions. Return only the factual Scene summary."
+            ),
+        }
 
     if operation == "project_deep_qa":
         scenes = story.get("scenes") if isinstance(story.get("scenes"), dict) else {}

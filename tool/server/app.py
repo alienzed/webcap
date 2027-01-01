@@ -2681,6 +2681,15 @@ def storyboard_director_route():
         development = data.get("development") if isinstance(data.get("development"), dict) else None
 
         story = storyboard_load_story(story_id)
+        if operation == "summarize_scene" and not data.get("previewOnly"):
+            from .storyboard_store import current_scene_summary
+            scene = (story.get("scenes") or {}).get(scene_id)
+            if not isinstance(scene, dict) or scene_id not in (story.get("sceneOrder") or []):
+                raise FileNotFoundError("Scene does not exist.")
+            summary = current_scene_summary(scene)
+            if summary is not None or not str(scene.get("prompt") or "").strip():
+                return jsonify({"ok": True, "sceneId": scene_id, "summary": summary,
+                                "summarySourceSignature": scene.get("summarySourceSignature") if summary else None})
         if operation == "project_deep_qa":
             from .storyboard_store import project_deep_qa_signature
             deep_qa_source_signature = project_deep_qa_signature(story)

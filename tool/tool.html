@@ -2076,7 +2076,7 @@
                                 <div class="storyboard-story-panel-heading">
                                     <strong>Project Overview</strong>
                                     <div class="storyboard-story-heading-actions">
-                                        <button id="storyboard-open-director" type="button" class="review-captions-btn hidden" onclick="openStoryboardAssistant()" title="Open the Projects Director work surface">Director</button>
+                                        <button id="storyboard-open-director" type="button" class="review-captions-btn hidden" onclick="openStoryboardAssistant()" title="Discuss this Project with Studio Director">Discuss Project</button>
                                         <div class="storyboard-story-action-wrap">
                                             <button id="storyboard-first-cut-btn" type="button" class="storyboard-primary-btn storyboard-director-action" title="Take this Project from its current concept through Director refinement and queue one first Take per Scene.">First Cut</button>
                                         <div id="storyboard-story-action-card" class="storyboard-story-action-card hidden" aria-live="polite">
@@ -2226,7 +2226,7 @@
                                     <div class="storyboard-scenes-heading-title">
                                         <div class="storyboard-scenes-title-row">
                                             <button id="storyboard-story-show" type="button" class="review-captions-btn hidden" aria-expanded="false" aria-controls="storyboard-story-authoring">Show Project Overview</button>
-                                            <button id="storyboard-collapsed-director" type="button" class="review-captions-btn hidden" onclick="openStoryboardAssistant()" title="Open Studio Director for this Project">Director</button>
+                                            <button id="storyboard-collapsed-director" type="button" class="review-captions-btn hidden" onclick="openStoryboardAssistant()" title="Discuss this Project with Studio Director">Discuss Project</button>
                                             <strong id="storyboard-workspace-mode-title">Scenes</strong>
                                         </div>
                                         <span id="storyboard-progress-summary" class="storyboard-progress-summary"></span>
@@ -2291,6 +2291,7 @@
                             <span class="studio-director-breadcrumb">Projects / Director</span>
                             <div class="director-chat-title-row">
                                 <strong id="director-chat-title">Assistant</strong>
+                                <button id="director-studio-project-toggle" class="director-studio-project-toggle hidden" type="button" aria-label="Change associated Project" title="Change associated Project" aria-expanded="false" aria-controls="director-studio-project-menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
                                 <span id="director-studio-read-indicator" class="director-studio-read-indicator" role="img" aria-label="No Project snapshot in conversation" title="No Project snapshot in conversation">
                                     <svg viewBox="0 0 24 24" aria-hidden="true">
                                         <path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z M14 3v5h5"/>
@@ -2318,6 +2319,7 @@
                         </button>
                         <button id="director-chat-close" type="button" class="director-chat-close" aria-label="Close Assistant">×</button>
                     </div>
+                    <div id="director-studio-project-menu" class="director-studio-project-menu hidden" role="group" aria-label="Associated Project"></div>
                     <section id="director-studio-settings-panel" class="director-studio-settings-panel hidden" aria-label="Director settings">
                         <strong>Director settings</strong>
                         <label for="director-studio-profile">Write profile</label>

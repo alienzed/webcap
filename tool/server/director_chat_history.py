@@ -371,14 +371,14 @@ def _validate_readiness(value):
 
 
 def _validate_story_access(access):
-    """One explicit conversation-owned read grant, never copied Story content."""
+    """Conversation-owned Project association, never copied Story content."""
     if access is None:
         return None
     if not isinstance(access, dict) or set(access) != {"storyId", "label"}:
         raise ValueError("Studio Story access must identify one Story.")
     story_id, label = access["storyId"], access["label"]
     if (not isinstance(story_id, str) or not story_id or len(story_id) > 160
-            or not isinstance(label, str) or not label.strip() or len(label) > 240):
+            or not isinstance(label, str) or not label.strip()):
         raise ValueError("Studio Story access contains invalid identifiers.")
     return {"storyId": story_id, "label": label.strip()}
 

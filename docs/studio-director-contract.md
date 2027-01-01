@@ -54,11 +54,11 @@ Write → Scene(s) and relevant specialist prompt-writing operations retain thei
 Four concepts remain distinct:
 
 1. **Navigation:** which Project/Scene is open in Studio.
-2. **Conversation attachment:** a deliberate working association, useful for labels or suggesting a target; not permission to read its saved content.
+2. **Conversation attachment:** a durable soft link to one Project, useful for history labels or suggesting a target; not permission to read its saved content. The first explicit Read, saved-target Write, or contextual Discuss action establishes it if none exists (new Project creation links after success). The header selector can explicitly change or clear it.
 3. **Read snapshots:** each explicit Read captures the chosen fields from one Project at that moment, displays the exact snapshot in the conversation, and persists it as an ordinary message. Multiple Reads remain in the uninterrupted historical transcript; only the latest is eligible for working context. A pending Read is owned by the conversation active when the author invoked it: switching conversations before the saved Project fetch completes cancels that Read with a visible error, never writing into the newly selected conversation. Later edits never mutate prior snapshots; only another explicit Read captures new values. No standing approvals, refreshes, context subscriptions, system-message injection or additional model call.
 4. **Write destination:** an explicit Project/Scene chosen for that operation. A Write action for a saved target may read its exact current saved baseline; it does not authorize unrelated sources.
 
-Changing navigation, opening a chat, performing a Read or selecting a Write target must not silently change the other identities. Conversation history survives those transitions. WebCap owns IDs, destination resolution and persistence; model output never authorizes a different destination.
+Changing navigation, opening a chat, or selecting a Write target does not establish a link. Once established, even Read and Write actions targeting another Project leave it unchanged. Conversation history survives those transitions. WebCap owns IDs, destination resolution and persistence; model output never authorizes a different destination.
 
 ### 4. Saving and History
 
@@ -68,7 +68,7 @@ Changing navigation, opening a chat, performing a Read or selecting a Write targ
 - Existing field-scoped, browser-session **Revision History** is the text recovery mechanism for enabled textareas: snapshots after inactivity, previous/next revision navigation, and a diff viewer. It is not a persisted multi-step Undo/Redo system. Do not create parallel model-repair or proposal-management systems.
 - A title-only literal edit need not invoke a creative model; a creative prompt revision returns the full new prompt.
 - Use current authoritative saved values to address actual mechanical write conflicts. Report what saved and what did not; never claim success based on an action hint, a promise, or an unconfirmed receipt.
-- Chat and Write operate in the same conversation; neither a new Project nor a saved Scene ends that conversation or silently reattaches it. Confirmed Writes append a visible, persisted receipt with the Project and affected Scene identities and exact saved field values, scoped to the actual save. Later Chat and Write requests see short confirmations and the selected current saved-field context, not all historical values. It is historical evidence, not a live Read or a claim about unsaved or unrelated fields.
+- Chat and Write operate in the same conversation; neither a new Project nor a saved Scene ends that conversation or replaces an existing association. Confirmed Writes append a visible, persisted receipt with the Project and affected Scene identities and exact saved field values, scoped to the actual save. Later Chat and Write requests see short confirmations and the selected current saved-field context, not all historical values. It is historical evidence, not a live Read or a claim about unsaved or unrelated fields.
 
 ### 5. WebCap's deliberately narrow role
 

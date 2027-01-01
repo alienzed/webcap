@@ -22,7 +22,7 @@ const studioWorkingFieldChanges=new Function(part(
 function harness(options={}) {
   const story=options.story || {id:'p1',title:'Project',concept:'Evening',style:'Warm light',
     invariants:[],sceneOrder:[],scenes:{}};
-  const state={pending:false,jobId:'',studioScenesProposal:null,studioWriteIo:[],
+  const state={pending:false,jobId:'',studioScenesProposal:null,studioWriteIo:[],sessionDirty:{},
     studioWorkingDraft:{projects:{},scenes:{},newProject:{},newScene:{},
       draftOrigins:{projects:{},scenes:{}}}};
   const saves=[],requests=[],proposals=[],statuses=[],receipts=[],operations=[],errors=[];
@@ -42,7 +42,7 @@ function harness(options={}) {
     }
   };
   const scope=vm.createContext({
-    state,studioWorkingFieldChanges,syncControls(){},scheduleSessionSave(){},
+    state,studioWorkingFieldChanges,syncControls(){},syncModeUi(){},scheduleSessionSave(){},el:()=>({classList:{add(){}}}),
     studioActionStatus:(message,error)=>statuses.push({message,error}),
     recordStudioOperation:(...args)=>operations.push(args),
     window:{flushStudioDirectorStoryEdits:async id=>assert.equal(id,story.id),
@@ -65,6 +65,7 @@ function harness(options={}) {
     },
     Promise,JSON,Number,String,Error,Object,encodeURIComponent
   });
+  vm.runInContext(part('  function setStudioProjectAssociation(', '  function closeStudioProjectMenu('),scope);
   const writer=vm.runInContext('({' + writerSource + '})',scope).writeNewScene;
   return {state,story,saves,requests,proposals,statuses,receipts,operations,errors,
     bridge,run:(launch={})=>writer.call(bridge,{projectId:story.id,
@@ -76,6 +77,7 @@ test('explicit new Scene invokes H3 writer once and saves directly without Revie
   const h=harness();
   const result=await h.run();
   assert.equal(h.modelCalls(),1);
+  assert.equal(h.state.studioStoryAccess.storyId,h.story.id);
   assert.equal(h.proposals[0].operation,'studio_scenes_draft');
   assert.equal(h.proposals[0].includePromptContract,true);
   assert.equal(h.saves.length,1);

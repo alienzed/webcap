@@ -4801,3 +4801,55 @@ html[data-theme="dark"] .app-frame > #console-panel .console-panel-header {
 .director-chat-drawer.studio-director:not(.studio-revision-mode) #director-chat-composer-hint.clipboard-vision-hint {
   display:block;
 }
+
+/* Conversation Project association is independent of the open Studio Project. */
+.director-studio-project-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  padding: 5px;
+  background: var(--panel-soft);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  cursor: pointer;
+}
+.director-studio-project-toggle.hidden,
+.director-studio-project-menu.hidden { display: none; }
+.director-studio-project-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
+.director-studio-project-menu {
+  position: absolute;
+  z-index: 12;
+  top: calc(100% - 6px);
+  left: 24px;
+  width: min(380px, calc(100% - 48px));
+  max-height: min(60dvh, 420px);
+  overflow: auto;
+  padding: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 12px 30px #0004;
+  font-size: 16px;
+}
+.director-studio-project-menu button {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.director-studio-project-menu button:hover,
+.director-studio-project-menu button[aria-pressed="true"] { background: var(--panel-soft); border-color: var(--border); }
+.director-chat-history-subject { font-size: 16px; font-weight: 400; white-space: normal; overflow-wrap: anywhere; }

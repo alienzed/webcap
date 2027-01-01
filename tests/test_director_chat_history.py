@@ -354,6 +354,33 @@ def test_studio_story_access_is_reference_only_and_survives_reopen(sessions):
     assert revoked["storyAccess"] is None
 
 
+def test_project_association_can_change_independently_of_saved_conversation(sessions):
+    chat = history.create_chat("storyboard")
+    messages = [{"role": "user", "content": "An existing Read snapshot."}]
+    title = "A long Project title " * 30
+    payload = {"title": "Creative direction", "draft": "Unsent idea", "messages": messages}
+    first = history.save_chat(chat["id"], {
+        **payload, "expectedRevision": 0,
+        "storyAccess": {"storyId": "project-a", "label": title.strip()},
+    })
+    assert history.list_chats()["chats"][0]["projectTitle"] == title.strip()
+    second = history.save_chat(chat["id"], {
+        **payload, "expectedRevision": first["revision"],
+        "storyAccess": {"storyId": "project-b", "label": "Second Project"},
+    })
+    reopened = history.open_chat(chat["id"])
+    assert reopened["storyAccess"] == second["storyAccess"]
+    assert reopened["messages"] == messages
+    assert reopened["draft"] == payload["draft"]
+    assert history.list_chats()["chats"][0]["projectTitle"] == "Second Project"
+    cleared = history.save_chat(chat["id"], {
+        **payload, "expectedRevision": second["revision"], "storyAccess": None,
+    })
+    assert cleared["storyAccess"] is None
+    assert cleared["messages"] == messages
+    assert history.list_chats()["chats"][0]["projectTitle"] == ""
+
+
 def test_studio_readiness_roundtrips_without_becoming_project_storage(sessions):
     chat = history.create_chat("storyboard")
     readiness = {

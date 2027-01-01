@@ -176,8 +176,9 @@ test('Studio progress keeps real phases and throughput while technical routing r
 test('Apply receipt names the actual scoped Scene fields and retains authoritative values',async()=>{
   const state={modeMessages:{storyboard:[]},sessionDirty:{},
     studioWorkingDraft:{projects:{},scenes:{},newProject:{},newScene:{},sourceRequest:''}};
-  const scope=vm.createContext({state,markStudioReadinessOutdated(){},renderMessages(){},persistSession:async()=>{},
+  const scope=vm.createContext({state,markStudioReadinessOutdated(){},renderMessages(){},syncModeUi(){},el:()=>({classList:{add(){}}}),persistSession:async()=>{},
     window:{studioDirectorWorkbench:{markSavedFields(){},completeWriteAction(){return false;},updateWorkingWrite(){}}}});
+  vm.runInContext(part(chat,'  function setStudioProjectAssociation(', '  function closeStudioProjectMenu('),scope);
   const bridge=vm.runInContext('({'+part(chat,'    recordApplied: function (kind, story, selected) {','    reviewCapture: function (capture, storyId) {')+'})',scope);
   await bridge.recordApplied('scene.update',{id:'project-1',title:'Project',updatedAt:'now'},
     {sceneId:'scene-1',savedFields:{prompt:'The reviewed prompt.'}});

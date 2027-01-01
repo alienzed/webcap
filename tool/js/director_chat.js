@@ -416,6 +416,8 @@
       el('studio-dw-open-tools').setAttribute('aria-expanded','false');
     }
     if (studio) el('director-chat-title').textContent = revision ? 'Revise Scenes' : studioWorkingStoryLabel();
+    el('director-studio-project-toggle').classList.toggle('hidden', !studio || revision);
+    if (!studio || revision) closeStudioProjectMenu();
     el('director-chat-history-toggle').classList.toggle('hidden', revision);
     el('director-chat-clear').classList.toggle('hidden', revision);
     el('studio-dw-open-tools').classList.toggle('hidden', revision);
@@ -731,9 +733,9 @@
     // Older auto-titles captured the protocol instead of the author's subject.
     // Keep stored titles intact, including deliberate renames.
     if (/^Read the selected saved context and acknowledge receipt\./.test(chat.title))
-      return chat.projectTitle ? chat.projectTitle + ' · context' : 'Project context';
+      return 'Project context';
     if (/^Saved[:\s].*\[WEBCAP APP/.test(chat.title))
-      return chat.projectTitle ? chat.projectTitle + ' · saved changes' : 'Saved Scene changes';
+      return 'Saved Scene changes';
     if (chat.title === 'New chat') return 'New conversation';
     return chat.title;
   }
@@ -776,13 +778,19 @@
       open.type = 'button';
       open.className = 'review-captions-btn';
       var title = document.createElement('strong');
-      title.textContent = historyDisplayTitle(chat);
+      title.textContent = chat.projectTitle || historyDisplayTitle(chat);
+      if (chat.projectTitle) {
+        var subject = document.createElement('span');
+        subject.className = 'director-chat-history-subject';
+        subject.textContent = historyDisplayTitle(chat);
+        open.append(title, subject);
+      } else open.appendChild(title);
       var meta = document.createElement('span');
       meta.className = 'director-chat-history-meta';
-      meta.textContent = [chat.projectTitle || (chat.mode === 'storyboard' ? 'Projects' : 'Chat'),
-        new Date(chat.updatedAt).toLocaleString()].join(' · ');
-      open.append(title,meta);
-      open.title = historyDisplayTitle(chat);
+      meta.textContent = [chat.projectTitle ? '' : (chat.mode === 'storyboard' ? 'No associated Project' : 'Chat'),
+        new Date(chat.updatedAt).toLocaleString()].filter(Boolean).join(' · ');
+      open.appendChild(meta);
+      open.title = [chat.projectTitle, historyDisplayTitle(chat)].filter(Boolean).join(' · ');
       open.onclick = function () { selectSession(chat.id); };
       item.appendChild(open);
 
@@ -1014,7 +1022,7 @@
       state.sessionReady = true;
       renderSessionHistory();
       syncModeUi();
-      maybeOpenNewStudioConversation();
+      return maybeOpenNewStudioConversation();
     }).catch(function (error) {
       showSessionFailure(error);
     });
@@ -1761,6 +1769,80 @@
     if (visible) el('director-studio-access-summary').textContent = 'Project access · ' + access.label;
   }
 
+  // The existing durable storyAccess record identifies the conversation's
+  // Project; it never supplies creative fields or changes Studio navigation.
+  function setStudioProjectAssociation(storyId, title) {
+    state.studioStoryAccess = storyId ? {storyId: storyId, label: String(title || "").trim() || storyId} : null;
+    state.studioAccessIndex = null;
+    el('director-studio-access-data').classList.add('hidden');
+    el('director-studio-access-status').textContent = 'No fields read.';
+    state.sessionDirty.storyboard = true;
+  }
+
+  function associateStudioProjectForAction(storyId, title) {
+    if (!storyId) return false;
+    var association = state.studioStoryAccess;
+    if (association && (association.storyId !== storyId || association.label === (String(title || '').trim() || storyId)))
+      return false;
+    setStudioProjectAssociation(storyId, title);
+    return true;
+  }
+
+  function closeStudioProjectMenu() {
+    el('director-studio-project-menu').classList.add('hidden');
+    el('director-studio-project-toggle').setAttribute('aria-expanded', 'false');
+  }
+
+  function changeStudioProjectAssociation(storyId, title) {
+    if (state.activeMode !== 'storyboard' || !state.sessionReady || state.pending || state.attachmentPending) return Promise.resolve();
+    closeStudioProjectMenu();
+    setStudioProjectAssociation(storyId, title);
+    syncModeUi();
+    el('director-studio-project-toggle').focus();
+    return persistSession('storyboard');
+  }
+
+  function openStudioProjectMenu() {
+    var menu = el('director-studio-project-menu'), toggle = el('director-studio-project-toggle');
+    if (!menu.classList.contains('hidden')) { closeStudioProjectMenu(); return; }
+    if (state.activeMode !== 'storyboard' || state.pending || state.attachmentPending || !state.sessionReady) return;
+    var session = state.sessionByMode.storyboard;
+    if (!session) return;
+    var currentId = session.id;
+    menu.textContent = 'Loading Projects…';
+    menu.classList.remove('hidden');
+    toggle.setAttribute('aria-expanded', 'true');
+    return requestJson('/fs/storyboard').then(function (result) {
+      if (menu.classList.contains('hidden') || state.activeMode !== 'storyboard' ||
+          !state.sessionByMode.storyboard || state.sessionByMode.storyboard.id !== currentId) return;
+      if (!Array.isArray(result.stories)) throw new Error('Project listing is invalid.');
+      menu.replaceChildren();
+      var associated = state.studioStoryAccess;
+      var selected = associated ? associated.storyId : '';
+      function addChoice(id, label, unavailable) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.setAttribute('aria-pressed', String(id === selected));
+        button.disabled = !!unavailable || (id === selected && (!associated || label === associated.label));
+        button.onclick = function () {
+          changeStudioProjectAssociation(id, label).catch(function () {});
+        };
+        menu.appendChild(button);
+      }
+      addChoice('', 'No associated Project');
+      if (associated && !result.stories.some(function (story) { return story.id === selected; }))
+        addChoice(selected, associated.label + ' (unavailable)', true);
+      result.stories.forEach(function (story) {
+        addChoice(story.id, story.title || story.id);
+      });
+      if (document.activeElement === toggle) menu.querySelector('button:not(:disabled)')?.focus();
+    }).catch(function (error) {
+      menu.textContent = 'Cannot load Projects: ' + String(error.message || error);
+      window.reportConsoleError('Studio conversation Project selector', error);
+    });
+  }
+
   function grantStudioStoryAccess() {
     if (state.pending || state.attachmentPending || state.activeMode !== 'storyboard') return;
     state.attachmentPending = true;
@@ -1769,13 +1851,7 @@
       return window.getStoryboardAssistantAccessTarget();
     }).then(function (target) {
       if (!target || !target.storyId) throw new Error('Studio did not return a Story ID.');
-      state.studioStoryAccess = {storyId: target.storyId, label: target.label || target.storyId};
-      state.studioAccessIndex = null;
-      state.studioSceneProposal = null;
-      state.studioScenesProposal = null;
-      state.studioBriefProposal = null;
-      el('director-studio-access-data').classList.add('hidden');
-      el('director-studio-access-status').textContent = 'Granted access. No fields read yet.';
+      setStudioProjectAssociation(target.storyId, target.label);
       scheduleSessionSave();
       syncModeUi();
     }).catch(function (error) {
@@ -1819,8 +1895,11 @@
 
   function loadStudioAccessIndex(readConversationId) {
     if (!state.studioStoryAccess || state.studioAccessIndex) return Promise.resolve();
+    var storyId = state.studioStoryAccess.storyId;
     return readStudioStoryScope('index', '', readConversationId).then(function (result) {
       if (readConversationId) window.studioDirectorBridge.assertReadConversation(readConversationId);
+      if (!state.studioStoryAccess || state.studioStoryAccess.storyId !== storyId || result.storyId !== storyId)
+        throw new Error('Project changed while reading fields.');
       if (!Array.isArray(result.data)) throw new Error('Story index returned invalid data.');
       state.studioAccessIndex = result.data;
       var scene = el('director-studio-access-scene');
@@ -2060,6 +2139,8 @@
     if (model) model.disabled = state.pending || !state.modelsLoaded;
     if (refresh) refresh.disabled = state.pending;
     if (clear) clear.disabled = state.pending || (persistentMode(state.activeMode) && !state.sessionReady);
+    el('director-studio-project-toggle').disabled = state.pending || state.attachmentPending || !state.sessionReady || !state.sessionByMode.storyboard;
+    if (state.pending || state.attachmentPending) closeStudioProjectMenu();
     var history = el('director-chat-history-toggle');
     if (history) history.disabled = state.pending || !state.sessionReady;
     el('director-chat-history-delete-all').disabled = state.pending || state.attachmentPending || !state.sessionReady || !state.sessionList.length;
@@ -2118,23 +2199,11 @@
   }
 
   function studioAttachedStoryId() {
-    if (state.studioStoryAccess) return state.studioStoryAccess.storyId;
-    var ids = Object.keys(state.storyboardAttachments).filter(function (key) {
-      return key.indexOf('story:') === 0;
-    }).map(function (key) { return key.slice(6); });
-    return ids.length === 1 ? ids[0] : '';
+    return state.studioStoryAccess ? state.studioStoryAccess.storyId : '';
   }
 
   function studioWorkingStoryLabel() {
-    var storyId = studioAttachedStoryId();
-    if (!storyId) return window.getStudioDirectorNavigation().projectTitle || 'New Project';
-    if (state.studioStoryAccess && state.studioStoryAccess.storyId === storyId) {
-      return String(state.studioStoryAccess.label || storyId);
-    }
-    var snapshot = state.storyboardAttachments['story:' + storyId];
-    return snapshot && snapshot.label
-      ? String(snapshot.label).replace(/^Story:\s*/i, '') || storyId
-      : storyId;
+    return state.studioStoryAccess ? state.studioStoryAccess.label : 'No associated Project';
   }
 
   function studioActionStatus(message, error, showPartial) {
@@ -2842,6 +2911,10 @@
     }).then(function (response) {
       original = response.story;
       if (!original || original.id !== storyId) throw new Error('Selected Project is unavailable.');
+      if (associateStudioProjectForAction(original.id, original.title)) {
+        scheduleSessionSave();
+        syncModeUi();
+      }
       var input = {
         task:'Revise only the requested Project fields in the author’s direction. ' +
           'Return changed values for those fields; preserve all other Project and Scene content. ' +
@@ -3341,7 +3414,7 @@
   function maybeOpenNewStudioConversation() {
     if (state.open && state.activeMode === 'storyboard' && state.sessionReady &&
         state.modelsLoaded && !state.pending && !state.sessionByMode.storyboard) {
-      newChat({ preserveContext: !!state.workshop || !!Object.keys(state.storyboardAttachments).length });
+      return newChat({ preserveContext: !!state.workshop || !!Object.keys(state.storyboardAttachments).length });
     }
   }
 
@@ -3365,7 +3438,7 @@
     state.pending = true;
     state.sessionMutationPending = true;
     syncControls();
-    flushSessionSave().then(function () {
+    return flushSessionSave().then(function () {
       return requestJson('/fs/director/chats', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: mode })
@@ -3395,10 +3468,10 @@
         state.studioReadiness = {checks:[],readHints:[],writeHint:'',writeFields:[],sceneId:''};
           state.modeElapsedByAssistantIndex.storyboard = {};
         state.modeMetricsByAssistantIndex.storyboard = {};
+        state.studioStoryAccess = null;
+        state.studioAccessIndex = null;
         if (!preserveContext) {
           state.storyboardAttachments = {};
-          state.studioStoryAccess = null;
-          state.studioAccessIndex = null;
           state.workshop = null;
         }
         state.workshopProposal = null;
@@ -4247,12 +4320,13 @@
       return (state.modelsLoaded ? Promise.resolve() : loadModels()).then(function () {
         // An async model refresh may finish after Studio was closed or left.
         if (!state.open) return;
-        if (state.activeMode === 'storyboard') {
-          if (!studioWorkspaceVisible()) return;
-          if (!studioRevisionActive()) maybeOpenNewStudioConversation();
-        }
-        var input = studioRevisionActive() ? el('director-studio-revision-input') : el('director-chat-input');
-        if (input) input.focus();
+        if (state.activeMode === 'storyboard' && !studioWorkspaceVisible()) return;
+        return Promise.resolve(state.activeMode === 'storyboard' && !studioRevisionActive()
+          ? maybeOpenNewStudioConversation() : null).then(function () {
+          if (!state.open) return;
+          var input = studioRevisionActive() ? el('director-studio-revision-input') : el('director-chat-input');
+          if (input) input.focus();
+        });
       });
     }
   }
@@ -4452,6 +4526,17 @@
     };
     el('director-studio-capture').onclick = captureStudioCreativeBrief;
     el('director-studio-attach-current').onclick = grantStudioStoryAccess;
+    el('director-studio-project-toggle').onclick = openStudioProjectMenu;
+    document.addEventListener('click', function (event) {
+      if (!event.target.closest('#director-studio-project-menu, #director-studio-project-toggle'))
+        closeStudioProjectMenu();
+    });
+    el('director-studio-project-menu').addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') {
+        closeStudioProjectMenu();
+        el('director-studio-project-toggle').focus();
+      }
+    });
     el('director-studio-access-clear').onclick = clearStudioStoryAccess;
     el('director-studio-access-read').onclick = inspectStudioStoryScope;
     el('director-studio-access-field').onchange = function () {
@@ -4856,6 +4941,7 @@
     appendReadSnapshot: function (payload, conversationId, projectId) {
       this.assertReadConversation(conversationId);
       if (!payload || !projectId) throw new Error('Read requires a saved Project snapshot.');
+      associateStudioProjectForAction(projectId, payload.project && payload.project.title);
       var content = '[WEBCAP EXPLICIT READ — SAVED SNAPSHOT]\n' +
         JSON.stringify(payload, null, 2) + '\n[END WEBCAP READ]';
       var messages = state.modeMessages.storyboard;
@@ -4893,6 +4979,7 @@
       if (!story || !story.id || !selected || typeof selected !== 'object') {
         throw new Error('Reviewed Apply receipt requires saved Project data.');
       }
+      var linked = associateStudioProjectForAction(story.id, story.title);
       var isDirectorRevision = kind === 'scene.director.revision';
       var names = {title:'Title',concept:'Concept',style:'Visual / atmosphere',invariants:'Invariants',prompt:'H3 Prompt',durationSeconds:'Duration'};
       var values = selected.savedFields || selected.fields || selected;
@@ -4970,6 +5057,7 @@
           String.fromCharCode(10) + JSON.stringify(body, null, 2) +
           String.fromCharCode(10) + '[END WEBCAP APPLY]'});
       renderMessages();
+      if (linked) syncModeUi();
       state.sessionDirty.storyboard = true;
       return persistSession('storyboard');
     },
@@ -5214,6 +5302,10 @@
         var story = payload && payload.story;
         if (!story || story.id !== storyId || !Array.isArray(story.sceneOrder) || !story.scenes)
           throw new Error('The selected Project is no longer available.');
+        if (associateStudioProjectForAction(story.id, story.title)) {
+          scheduleSessionSave();
+          syncModeUi();
+        }
         var order = story.sceneOrder.slice();
         var creativeContext = {
           title:story.title,concept:story.concept,style:story.style,
@@ -5361,6 +5453,10 @@
         if (!story || story.id !== storyId || !Array.isArray(story.sceneOrder) ||
             !story.sceneOrder.includes(sceneId) || !story.scenes || !story.scenes[sceneId])
           throw new Error('Selected Scene is no longer available in its saved Project.');
+        if (associateStudioProjectForAction(story.id, story.title)) {
+          scheduleSessionSave();
+          syncModeUi();
+        }
         var original = story.scenes[sceneId];
         var baseline = JSON.stringify({
           title:original.title,prompt:original.prompt,durationSeconds:original.durationSeconds
@@ -5494,8 +5590,18 @@
     // their explicitly attached reference snapshots.
   };
   window.openStoryboardAssistant = function () {
+    // The Project toolbar is an explicit discussion entry; the general
+    // Assistant rail still opens a conversation without associating it.
+    var target = window.getStudioDirectorNavigation();
     studioComposerMode = 'conversation';
-    return setOpen(true, 'storyboard');
+    return Promise.all([setOpen(true, 'storyboard'), state.sessionLoadPromise]).then(function () {
+      if (!state.open || state.activeMode !== 'storyboard' || state.pending || state.attachmentPending) return;
+      if (!state.sessionReady) throw new Error('Director conversation could not load. Check the Console.');
+      if (associateStudioProjectForAction(target.projectId, target.projectTitle)) {
+        syncModeUi();
+        return persistSession('storyboard');
+      }
+    });
   };
   window.openStudioDirectorRevision = function (preset) {
     studioComposerMode = 'revision';
@@ -5515,8 +5621,10 @@
       state.sceneRead = {projectId:story.id, sceneId:sceneId,
         sceneNumber:story.sceneOrder.indexOf(sceneId) + 1, label:context.label};
       if (!instruction) {
+        var linked = associateStudioProjectForAction(story.id, story.title);
         syncModeUi();
         el('director-chat-input').focus();
+        if (linked) return persistSession('storyboard');
         return;
       }
       // The explicit Scene Revise shortcut is the same single-Scene writer

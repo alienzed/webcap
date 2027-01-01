@@ -32,7 +32,15 @@ takes precedence over historical Scene prompts, retaining Read metadata and
 selected Project values. Explicit Read can still select multiple Scenes.
 New Scene creation carries saved Scene titles and the final Scene's prompt once;
 selected Scene revisions use their exact current target. No hidden reread,
-summary model, extra inference or change to transcript persistence is involved.
+extra inference or change to transcript persistence is involved in these requests.
+
+An explicit Discuss Project action separately captures Project Parameters and
+current Scene summaries in a conversation attachment, generating missing summaries
+through the existing Director queue only during that action. The request builder
+inserts the latest captured overview at its capture position for artifact selection.
+An earlier full Read is superseded; a later explicit Read stays available alongside
+the compact overview. The overview is pinned by the existing compactor and never
+added to the durable transcript.
 
 Chat etiquette lives in the editable default Studio Chat guidance. The final
 outbound Chat user message gets a lightweight etiquette reminder; Write
@@ -65,8 +73,8 @@ comparisons justify enabling their compact context. The optional `all` mode
 can run that comparison without further code changes. Ordinary Assistant Chat,
 the optional Action Advisor, and dedicated workshop operations are unchanged.
 No extra LLM request, background summarizer, embedding DB, or automatic Read.
-All explicitly Read data available to the assembler comes from prior,
-visible conversation messages.
+All explicitly retrieved data available to the assembler comes from prior,
+visible conversation messages or the inspectable Discuss Project attachment.
 
 **Phase 3 — inspectability and recovery (implemented).** The exact assembled
 messages are present in the existing Director I/O request inspector. Its

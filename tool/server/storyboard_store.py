@@ -889,6 +889,26 @@ def save_scene_summary(story_id, scene_id, expected_signature, summary):
     return scene["summary"]
 
 
+def project_discussion_snapshot(story_id):
+    """Compact saved Project context; never read stale summaries or emit H3 prompts."""
+    story = load_story(story_id)
+    rows = []
+    for number, scene_id in enumerate(story["sceneOrder"], start=1):
+        scene = story["scenes"][scene_id]
+        rows.append({
+            "id": scene_id, "number": number, "title": scene.get("title", ""),
+            "durationSeconds": scene.get("durationSeconds"),
+            "hasPrompt": bool(str(scene.get("prompt") or "").strip()),
+            "summary": current_scene_summary(scene),
+        })
+    return {
+        "project": {"title": story.get("title", ""), "concept": story.get("concept", ""),
+                    "style": story.get("style", ""), "invariants": story.get("invariants", [])},
+        "savedAt": story["updatedAt"],
+        "scenes": rows,
+    }
+
+
 def _project_deep_qa_source(story):
     scenes = story.get("scenes") if isinstance(story.get("scenes"), dict) else {}
     order = story.get("sceneOrder") if isinstance(story.get("sceneOrder"), list) else []

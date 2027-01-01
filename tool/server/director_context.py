@@ -15,6 +15,7 @@ RETRIEVAL_GROUPS = 3
 _READ = "[WEBCAP EXPLICIT READ"
 _APPLIED = "[WEBCAP APPLIED FIELD VALUES]"
 _END_READ = "[END WEBCAP READ]"
+_DISCUSS = "[WEBCAP EXPLICIT READ — DISCUSS PROJECT SNAPSHOT]"
 _END_APPLIED = "[END WEBCAP APPLY]"
 
 _TERMS = re.compile(r"[a-z0-9][a-z0-9'-]{2,}", re.IGNORECASE)
@@ -114,12 +115,17 @@ def select_studio_context(messages, operation):
             # Older sessions can attach a Read to a conversational request.
             # Retire only the snapshot, preserving the author's preceding text.
             prefix, marker, snapshot = content.partition(_READ)
-            if seen_read:
+            # The separately attached Discuss overview remains available when a
+            # later explicit Read adds precise material; earlier Reads are retired.
+            discussion = (marker + snapshot).startswith(_DISCUSS) and bool(item.get("projectId"))
+            if seen_read and not discussion:
                 if prefix.strip() and prefix.strip() != "Read the selected saved context and acknowledge receipt.":
                     selected.append({**item, "content": prefix.strip()})
                 continue
             seen_read = True
             read = _event_payload(marker + snapshot, _READ, _END_READ)
+            if read and discussion:
+                project_fields.update((item["projectId"], key) for key in read.get("project", {}))
             if read and read.get("scenes"):
                 if seen_scene:
                     read = _without_scene_prompts(read)

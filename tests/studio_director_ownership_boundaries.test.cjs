@@ -19,7 +19,7 @@ test('attachment changes only on explicit attach, detach or explicit continue af
     part('  window.openStudioDirectorScene = function (','  window.closeStudioDirectorOnExit')
   ]) assert.doesNotMatch(section,/state\.studioStoryAccess\s*=/,
     'A navigation, material review or target selection must not reattach conversation');
-  assert.match(spec,/Four concepts remain distinct/);
+  assert.match(spec,/Five concepts remain distinct/);
 });
 test('explicit Project revision uses the passed destination independently of attachment',()=>{
   const body=part('  function prepareStudioBrief(options) {','  function applyStudioBrief() {');

@@ -159,6 +159,11 @@ def _validate_attachments(attachments):
                 or not isinstance(value.get("content"), str)):
             raise ValueError("Assistant conversation contains an invalid attachment.")
         result[key] = {"key": key, "label": value["label"], "content": value["content"]}
+        if key.startswith("discuss-project:"):
+            index = value.get("messageIndex")
+            if type(index) is not int or index < 0:
+                raise ValueError("Discuss Project snapshot needs its conversation position.")
+            result[key]["messageIndex"] = index
     return result
 
 
@@ -395,7 +400,8 @@ def _validate_workshop(workshop):
 
 def _summary(chat):
     return {**{key: chat[key] for key in ("id", "mode", "title", "createdAt", "updatedAt", "revision")},
-            "projectTitle": (chat.get("storyAccess") or {}).get("label", "")}
+            "projectTitle": (chat.get("storyAccess") or {}).get("label", ""),
+            "projectId": (chat.get("storyAccess") or {}).get("storyId", "")}
 
 
 def list_chats():
@@ -411,17 +417,26 @@ def list_chats():
         return {"chats": chats, "activeByMode": _active()}
 
 
-def create_chat(mode):
+def create_chat(mode, *, story_access=None):
     if mode not in _MODES:
         raise ValueError("Assistant conversation mode must be Chat or Storyboard.")
     with _LOCK:
         chat_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ") + "-" + uuid.uuid4().hex[:8]
         now = _now()
         chat = {"id": chat_id, "mode": mode, "title": "New chat", "createdAt": now,
-                "updatedAt": now, "revision": 0, "messages": [], "draft": "", "attachments": {}, "workshop": None, "operations": [], "writeIo": [], "storyAccess": None, "readiness": _validate_readiness(None), "workingDraft": _validate_working_draft(None)}
+                "updatedAt": now, "revision": 0, "messages": [], "draft": "", "attachments": {}, "workshop": None, "operations": [], "writeIo": [], "storyAccess": _validate_story_access(story_access), "readiness": _validate_readiness(None), "workingDraft": _validate_working_draft(None)}
         _write(_path(chat_id), chat)
         _set_active(mode, chat_id)
         return chat
+
+
+def open_project_chat(story_id, title):
+    """Resume the most recently updated Studio conversation for this Project."""
+    with _LOCK:
+        for chat in list_chats()["chats"]:
+            if chat["mode"] == "storyboard" and chat["projectId"] == story_id:
+                return open_chat(chat["id"]), False
+        return create_chat("storyboard", story_access={"storyId": story_id, "label": title}), True
 
 
 def open_chat(chat_id, *, activate=True):

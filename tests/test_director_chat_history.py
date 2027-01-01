@@ -666,3 +666,26 @@ def test_editorial_io_roundtrip_is_separate_from_conversation(sessions):
     saved = history.open_chat(created["id"])
     assert saved["writeIo"] == records
     assert saved["messages"] == []
+
+
+def test_open_project_chat_resumes_latest_association_by_id_and_preserves_messages(sessions):
+    a, created = history.open_project_chat("project-a", "Same title")
+    assert created and a["storyAccess"]["storyId"] == "project-a"
+    b, created = history.open_project_chat("project-b", "Same title")
+    assert created and b["id"] != a["id"]
+    newer = history.create_chat("storyboard", story_access={"storyId": "project-a", "label": "Same title"})
+    saved = history.save_chat(newer["id"], {
+        "expectedRevision": newer["revision"], "title": "Continuation", "draft": "Unsent",
+        "messages": [{"role": "user", "content": "Existing conversation"}],
+        "attachments": {"discuss-project:project-a": {
+            "label": "Project discussion", "content": '{"scenes":[]}', "messageIndex": 1
+        }},
+        "storyAccess": newer["storyAccess"],
+    })
+    resumed, created = history.open_project_chat("project-a", "Renamed title")
+    assert not created and resumed == saved
+    assert resumed["attachments"]["discuss-project:project-a"]["messageIndex"] == 1
+    assert history.list_chats()["activeByMode"]["storyboard"] == newer["id"]
+    assert len(history.list_chats()["chats"]) == 3
+    other, created = history.open_project_chat("project-b", "Same title")
+    assert not created and other["id"] == b["id"]

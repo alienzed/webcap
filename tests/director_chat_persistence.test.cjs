@@ -103,7 +103,7 @@ test('Studio follows sent and received messages after composer and progress upda
 test('Draft autosave is queued and Storyboard navigation preserves discussion', () => {
   assert.match(source, /state\.draftByMode\[state\.activeMode\] = input\.value/);
   assert.match(source, /scheduleSessionSave\(\)/);
-  const sync = block('  window.syncStoryboardAssistantStory = function', '  window.openStoryboardAssistant = function');
+  const sync = block('  window.syncStoryboardAssistantStory = function', '  window.openStoryboardAssistant = async function');
   assert.doesNotMatch(sync, /modeMessages\s*=|modeMessages\.storyboard\s*=|storyboardAttachments\s*=/);
   const workshop = block('  window.openStoryboardSceneWorkshop = function', '  window.registerAssistantMode');
   assert.doesNotMatch(workshop, /modeMessages\.storyboard\s*=\s*\[\]/);

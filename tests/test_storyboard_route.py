@@ -972,3 +972,30 @@ def test_scene_summary_route_queues_missing_and_returns_current_without_model(mo
     empty = submit()
     assert empty.status_code == 200 and empty.get_json()["summary"] is None
     assert len(calls) == 2
+
+
+def test_discuss_project_route_resumes_by_id_and_returns_current_summaries(tmp_path, monkeypatch):
+    from tool.server import storyboard_store as store
+    monkeypatch.setattr(app_module.app_config, "app_state_root", lambda: tmp_path / "state")
+    first = store.create_story({"title": "Shared title"})
+    project = store.create_story({"title": "Shared title", "concept": "The actual project"})
+    story, scene = store.add_scene(project["id"], {"title": "Arrival", "prompt": "Full arrival prompt"})
+    store.save_scene_summary(story["id"], scene["id"], store.scene_summary_signature(scene["prompt"]), "A brief arrival.")
+    client = app_module.app.test_client()
+    first_chat = client.post("/fs/director/chats", json={"mode": "storyboard", "projectId": first["id"]})
+    created = client.post("/fs/director/chats", json={"mode": "storyboard", "projectId": project["id"]})
+    assert first_chat.status_code == created.status_code == 201
+    chat = created.get_json()["chat"]
+    assert chat["id"] != first_chat.get_json()["chat"]["id"]
+    resumed = client.post("/fs/director/chats", json={"mode": "storyboard", "projectId": project["id"]})
+    assert resumed.status_code == 200
+    assert resumed.get_json()["chat"]["id"] == chat["id"]
+    snapshot = client.get("/fs/storyboard/discussion", query_string={"storyId": project["id"]})
+    assert snapshot.status_code == 200
+    context = snapshot.get_json()
+    assert context["project"]["concept"] == "The actual project"
+    assert context["scenes"][0]["summary"] == "A brief arrival."
+    assert "prompt" not in context["scenes"][0]
+    store.update_scene(project["id"], scene["id"], {"prompt": "Changed prompt"})
+    context = client.get("/fs/storyboard/discussion", query_string={"storyId": project["id"]}).get_json()
+    assert context["scenes"][0]["hasPrompt"] and context["scenes"][0]["summary"] is None

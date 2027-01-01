@@ -77,3 +77,20 @@ def test_summary_contract_isolated_from_project_chat_and_other_scenes(project):
     assert "one concise paragraph" in contract["system_prompt"]
     assert "Other Scene marker" not in str(contract)
     assert "Unrelated project concept" not in str(contract)
+
+
+def test_discussion_snapshot_uses_current_summary_and_saved_scene_order(project):
+    story, first = project
+    story, second = store.add_scene(story["id"], {"title": "Second", "prompt": "Private prompt"})
+    story, blank = store.add_scene(story["id"], {"title": "Blank", "prompt": ""})
+    store.save_scene_summary(story["id"], first["id"], store.scene_summary_signature(first["prompt"]), "Mara greets someone.")
+    store.save_scene_summary(story["id"], second["id"], store.scene_summary_signature(second["prompt"]), "Old summary.")
+    store.update_scene(story["id"], second["id"], {"prompt": "Changed private prompt"})
+    store.reorder_scenes(story["id"], [second["id"], first["id"], blank["id"]])
+    snapshot = store.project_discussion_snapshot(story["id"])
+    assert snapshot["project"]["concept"] == story["concept"]
+    assert [row["id"] for row in snapshot["scenes"]] == [second["id"], first["id"], blank["id"]]
+    assert [row["summary"] for row in snapshot["scenes"]] == [None, "Mara greets someone.", None]
+    assert [row["hasPrompt"] for row in snapshot["scenes"]] == [True, True, False]
+    assert "Private prompt" not in str(snapshot) and "Old summary" not in str(snapshot)
+    assert all("prompt" not in row for row in snapshot["scenes"])

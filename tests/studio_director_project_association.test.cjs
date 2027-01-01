@@ -98,24 +98,85 @@ test('History emphasizes the associated Project, retains the conversation title 
   assert.equal(state.sessionList[0].title,'The final shot');
 });
 
-test('the Project-specific discussion entry links without appending or reading context',async()=>{
+test('Discuss Project resumes the selected Project, fills missing summaries and saves context outside messages',async()=>{
   const {state}=fixture();
   state.open=true;
+  state.modelId='director-model';
   state.sessionLoadPromise=Promise.resolve();
-  const messages=structuredClone(state.modeMessages.storyboard);
-  const saves=[];
-  const window={getStudioDirectorNavigation:()=>({projectId:'A',projectTitle:'Project A'})};
-  new Function('window','state','el','setOpen','syncModeUi','persistSession',
-    'var studioComposerMode;'+
+  state.studioStoryAccess={storyId:'A',label:'Project A'};
+  const messages=[{role:'user',content:'Existing Project B conversation'},{role:'assistant',content:'Earlier answer'}];
+  const calls=[], saves=[], errors=[], status=[];
+  const context={project:{title:'Project B',concept:'Concept',style:'Style',invariants:[]},savedAt:'t1',
+    scenes:[{id:'cached',number:1,title:'Cached',durationSeconds:12,hasPrompt:true,summary:'A cached summary'},
+      {id:'missing',number:2,title:'Missing',durationSeconds:10,hasPrompt:true,summary:null},
+      {id:'failed',number:3,title:'Failed',durationSeconds:8,hasPrompt:true,summary:null},
+      {id:'blank',number:4,title:'Blank',durationSeconds:6,hasPrompt:false,summary:null}]};
+  const window={getStudioDirectorNavigation:()=>({projectId:'B',projectTitle:'Project B'}),
+    flushStudioDirectorStoryEdits:async id=>calls.push(['flush',id]),
+    reportConsoleError:(where,error)=>errors.push([where,error.message])};
+  const requestJson=async (url,options)=>{
+    calls.push([url,options && JSON.parse(options.body)]);
+    if(url==='/fs/director/chats') return {chat:{id:'chat-b',messages,storyAccess:{storyId:'B',label:'Project B'}}};
+    if(url==='/fs/storyboard/discussion?storyId=B') return structuredClone(context);
+    const {sceneId}=JSON.parse(options.body);
+    if(sceneId==='failed') return {job:{jobId:'failed-job'}};
+    assert.equal(sceneId,'missing');
+    return {job:{jobId:'summary-job'}};
+  };
+  const restoreSession=chat=>{
+    state.sessionByMode.storyboard=chat;
+    state.modeMessages.storyboard=structuredClone(chat.messages);
+    state.studioStoryAccess=chat.storyAccess;
+    state.storyboardAttachments={legacy:{content:'Old reference'},'discuss-project:B':{content:'Old snapshot'}};
+  };
+  const waitForJob=async job=>{
+    if(job.jobId==='failed-job')throw new Error('Model failed');
+    context.scenes[1].summary='New concise summary';
+  };
+  new Function('window','state','el','setOpen','syncModeUi','persistSession','syncControls','studioActionStatus',
+    'flushSessionSave','requestJson','restoreSession','startProgress','finishProgress','trackTransientLlmJob',
+    'renderProgress','waitForJob',
+    'var studioComposerMode, studioRevisionRunning=false;'+
     section('  function setStudioProjectAssociation(', '  function closeStudioProjectMenu(')+
-    section('  window.openStoryboardAssistant = function', '  window.openStudioDirectorRevision = function')
-  )(window,state,()=>({classList:{add(){}}}),async()=>{},()=>{},async mode=>saves.push(mode));
+    section('  window.openStoryboardAssistant = async function', '  window.openStudioDirectorRevision = function')
+  )(window,state,()=>({classList:{add(){}},focus(){}}),async()=>{},()=>{},
+    async mode=>saves.push({mode,attachments:structuredClone(state.storyboardAttachments),messages:structuredClone(state.modeMessages.storyboard)}),
+    ()=>{},(...args)=>status.push(args),async()=>calls.push(['flush-chat']),requestJson,restoreSession,()=>{},()=>{},()=>{},()=>{},waitForJob);
   await window.openStoryboardAssistant();
-  assert.deepEqual(state.studioStoryAccess,{storyId:'A',label:'Project A'});
-  assert.deepEqual(saves,['storyboard']);
+  assert.equal(state.sessionByMode.storyboard.id,'chat-b');
+  assert.equal(state.studioStoryAccess.storyId,'B');
   assert.deepEqual(state.modeMessages.storyboard,messages);
-  window.getStudioDirectorNavigation=()=>({projectId:'B',projectTitle:'Project B'});
-  await window.openStoryboardAssistant();
-  assert.equal(state.studioStoryAccess.storyId,'A');
+  assert.deepEqual(calls.slice(0,3),[['flush-chat'],['flush','B'],['/fs/director/chats',{mode:'storyboard',projectId:'B'}]]);
+  assert.deepEqual(calls.filter(c=>c[0]==='/fs/storyboard/director').map(c=>c[1].sceneId),['missing','failed']);
+  assert.equal(calls.filter(c=>c[0]==='/fs/storyboard/discussion?storyId=B').length,2);
   assert.equal(saves.length,1);
+  assert.deepEqual(saves[0].messages,messages);
+  const attachment=saves[0].attachments['discuss-project:B'];
+  assert.equal(attachment.messageIndex,2);
+  assert.equal(saves[0].attachments.legacy.content,'Old reference');
+  const snapshot=JSON.parse(attachment.content);
+  assert.deepEqual(snapshot.scenes.map(s=>s.summary),['A cached summary','New concise summary',null,null]);
+  assert.equal(snapshot.scenes[2].summaryStatus,'Unavailable');
+  assert.equal(snapshot.scenes[3].summaryStatus,'No saved prompt');
+  assert.ok(!('id' in snapshot.scenes[0])&&!('prompt' in snapshot.scenes[0]));
+  assert.deepEqual(errors,[['Discuss Project — Scene 3','Model failed']]);
+  assert.match(status.at(-1)[0],/2\/3 Scene summaries.*1 unavailable/);
+  assert.equal(state.pending,false);
+});
+
+test('Discuss attachment enters the model request at its capture position without changing history',async()=>{
+  const attachment={messageIndex:2,content:JSON.stringify({project:{title:'Project B'},scenes:[{number:1,summary:'Compact scene'}]})};
+  const state={studioProfile:'classic',storyboardAttachments:{'discuss-project:B':attachment,legacy:{content:'Legacy snapshot'}}};
+  const maker=new Function('state','requestJson',
+    section('  function studioDirectorRequestMessages(', '  function studioDirectorChatRequestMessages(')+
+    'return studioDirectorRequestMessages;')(state,async()=>({system:'Guidance'}));
+  const history=[{role:'user',content:'Old question'},{role:'assistant',content:'Answer'},{role:'user',content:'New question'}];
+  const original=structuredClone(history);
+  const outbound=await maker(history,false,false);
+  assert.deepEqual(history,original);
+  assert.equal(outbound.length,5);
+  assert.equal(outbound[3].projectId,'B');
+  assert.match(outbound[3].content,/DISCUSS PROJECT SNAPSHOT.*\n.*Compact scene/);
+  assert.deepEqual(outbound[4],history[2]);
+  assert.doesNotMatch(JSON.stringify(outbound),/Legacy snapshot/);
 });

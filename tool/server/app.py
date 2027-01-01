@@ -2430,6 +2430,13 @@ def director_chats_route():
         if request.method == "GET":
             return jsonify({"ok": True, **list_director_chats()})
         data = request.get_json(silent=True) or {}
+        if data.get("projectId"):
+            if data.get("mode") != "storyboard":
+                raise ValueError("Discuss Project requires a Studio conversation.")
+            from .director_chat_history import open_project_chat
+            story = storyboard_load_story(data["projectId"])
+            chat, created = open_project_chat(story["id"], story["title"] or story["id"])
+            return jsonify({"ok": True, "chat": chat}), 201 if created else 200
         return jsonify({"ok": True, "chat": create_director_chat(str(data.get("mode") or ""))}), 201
     except Exception as exc:
         app.logger.exception("DIRECTOR CHAT HISTORY FAILED: %s", exc)
@@ -2663,6 +2670,19 @@ def storyboard_prompt_assist_apply_route():
         return jsonify({"ok": False, "error": str(exc)}), 404
     except Exception as exc:
         app.logger.exception("PROMPT ASSIST APPLY FAILED: %s", exc)
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+@app.route("/fs/storyboard/discussion", methods=["GET"])
+def storyboard_discussion_route():
+    try:
+        from .storyboard_store import project_discussion_snapshot
+        story_id = str(request.args.get("storyId") or "").strip()
+        return jsonify({"ok": True, **project_discussion_snapshot(story_id)})
+    except FileNotFoundError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 404
+    except Exception as exc:
+        app.logger.exception("STORYBOARD DISCUSSION CONTEXT FAILED: %s", exc)
         return jsonify({"ok": False, "error": str(exc)}), 400
 
 

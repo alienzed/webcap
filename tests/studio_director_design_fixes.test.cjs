@@ -368,7 +368,7 @@ test('Studio operation mode hides conversation without deleting history, and pin
   assert.match(css,/\.director-chat-drawer\.studio-director\.studio-revision-mode \.director-chat-messages/);
   assert.match(css,/\.app-frame\.director-chat-pinned\.studio-director-active > \.director-chat-drawer\.studio-director/);
   assert.match(chat,/drawer\.classList\.toggle\('studio-revision-mode', revision\)/);
-  assert.match(html,/id="storyboard-open-director"[^>]*class="review-captions-btn hidden"/);
+  assert.match(html,/id="storyboard-open-director"[^>]*class="review-captions-btn"/);
   assert.match(chat,/if \(studio\) toggle\.focus\(\)/);
 });
 

@@ -266,6 +266,22 @@
       ? 'Explicit Read · save a snapshot to the conversation'
       : mode === 'Write' ? 'Explicit Write destination · save occurs when the model returns'
       : 'Conversation is independent of Studio navigation';
+    var warning = '';
+    if (mode === 'Write') {
+      var destinationId = el('studio-dw-write-project').value;
+      var operation = el('studio-dw-write-operation').value;
+      var association = window.studioDirectorBridge.projectAssociation();
+      if (association && destinationId && association.storyId !== destinationId &&
+          (operation === 'project' || operation === 'scene-write')) {
+        var attached = projects.find(function (p) {return p.id === association.storyId;});
+        var destination = projects.find(function (p) {return p.id === destinationId;});
+        warning = 'Different Project: conversation is linked to “' +
+          (attached ? storyName(attached) : association.label) + '”, but Write will save to “' +
+          (destination ? storyName(destination) : destinationId) + '”.';
+      }
+    }
+    var scope = el('studio-dw-write-scope');
+    if (scope.textContent !== warning) scope.textContent = warning;
   }
   function manualSceneInstruction() {
     return el('studio-dw-write-instruction').value.trim();
@@ -566,8 +582,10 @@
       .then(renderReadStory).catch(function (e) { status('Read setup failed: ' + e.message, true); });
   }
   function refreshWrite() {
-    return refreshProjects().then(function () {return loadStory(el('studio-dw-write-project').value);})
-      .then(renderWriteStory).then(function () {
+    return refreshProjects().then(function () {
+      updateScope();
+      return loadStory(el('studio-dw-write-project').value);
+    }).then(renderWriteStory).then(function () {
         if (!writeOperationChosen) {
           var route = activeTarget();
           if (!projects.length) el('studio-dw-write-operation').value = 'new-project';
@@ -1555,10 +1573,12 @@
     el('studio-dw-write-project').onchange=function () {
       if (pendingCreativeAction && pendingCreativeAction.kind !== 'create_project')
         pendingCreativeAction.chosenProjectId = this.value;
+      updateScope();
       loadStory(this.value).then(renderWriteStory).catch(function(e) { status(e.message,true); });
     };
     el('studio-dw-write-operation').onchange=function () {
       writeOperationChosen = true;
+      updateScope();
       return refreshWrite();
     };
     el('studio-dw-scene-mode').onchange=function () {

@@ -4901,6 +4901,9 @@
       return '';
     },
     workingStoryId: function () { return studioAttachedStoryId() || window.getStudioDirectorNavigation().projectId; },
+    projectAssociation: function () {
+      return state.studioStoryAccess ? Object.assign({}, state.studioStoryAccess) : null;
+    },
     preparedWrite: function () {
       var working = state.studioWorkingDraft;
       var navigation = window.getStudioDirectorNavigation();

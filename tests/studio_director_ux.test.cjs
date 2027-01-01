@@ -347,3 +347,62 @@ test('Scene creation presents authored results rather than scheduling from prose
   assert.match(chat,/\x27studio_scenes_draft\x27, true/);
   assert.doesNotMatch(chat,/draft\.scenes\[0\]\.durationSeconds = requestedDuration/);
 });
+
+test('Write scope warns only when the selected existing Project differs from the conversation association',()=>{
+  const elements={};
+  const node=()=>({dataset:{},title:'',value:'',disabled:false,textContent:'',
+    classList:{contains:()=>true}});
+  for(const id of ['storyboard-story-title','storyboard-story-concept','storyboard-story-style',
+    'studio-dw-write-project','studio-dw-write-operation','studio-dw-write-scope',
+    'studio-dw-read-panel','studio-dw-write-panel','studio-dw-heading']) elements[id]=node();
+  elements['studio-dw-write-panel'].classList.contains=()=>false;
+  const state={studioStoryAccess:{storyId:'A',label:'Former A'}};
+  const projectAssociation=new Function('state','return ({'+
+    part(chat,'    projectAssociation: function () {','    preparedWrite: function () {')+
+    '}).projectAssociation;')(state);
+  const projects=[{id:'A',title:'Current A'},{id:'B',title:'Project B'}];
+  const scope=vm.createContext({el:id=>elements[id],projects,
+    activeTarget:()=>({storyId:'C'}),window:{studioDirectorBridge:{projectAssociation}}});
+  vm.runInContext(part(workbench,'  function storyName(', '  function refreshProjects()')+
+    part(workbench,'  function updateScope() {','  function manualSceneInstruction() {'),scope);
+  const destination=elements['studio-dw-write-project'],operation=elements['studio-dw-write-operation'];
+  const warning=elements['studio-dw-write-scope'];
+  operation.value='project';
+  destination.value='A';
+  scope.updateScope();
+  assert.equal(warning.textContent,'');
+  destination.value='B';
+  for(const op of ['project','scene-write']){
+    operation.value=op;
+    scope.updateScope();
+    assert.equal(warning.textContent,'Different Project: conversation is linked to “Current A”, but Write will save to “Project B”.');
+    assert.equal(destination.value,'B');
+    assert.equal(state.studioStoryAccess.storyId,'A');
+  }
+  // Matching titles are not matching IDs, and the existing association is not navigation.
+  projects[1].title='Current A';
+  scope.updateScope();
+  assert.match(warning.textContent,/Different Project/);
+  operation.value='new-project';
+  scope.updateScope();
+  assert.equal(warning.textContent,'');
+  operation.value='project';
+  destination.value='';
+  scope.updateScope();
+  assert.equal(warning.textContent,'');
+  destination.value='B';
+  state.studioStoryAccess={storyId:'B',label:'Current A'};
+  scope.updateScope();
+  assert.equal(warning.textContent,'');
+  state.studioStoryAccess=null;
+  scope.updateScope();
+  assert.equal(warning.textContent,'');
+  state.studioStoryAccess={storyId:'A',label:'Current A'};
+  scope.updateScope();
+  assert.match(warning.textContent,/Different Project/);
+  elements['studio-dw-write-panel'].classList.contains=()=>true;
+  scope.updateScope();
+  assert.equal(warning.textContent,'');
+  assert.match(fs.readFileSync(path.join(__dirname,'../tool/tool.html'),'utf8'),
+    /id="studio-dw-write-scope"[^>]*role="status"/);
+});

@@ -50,9 +50,11 @@ test('changing Write operation reloads saved Scene choices after a reviewed inse
   };
   const saved = {id:'project-1',sceneOrder:['new-scene'],scenes:{'new-scene':{title:'New Scene'}}};
   let rendered = {id:'project-1',sceneOrder:[],scenes:{}};
+  let scopeUpdates = 0;
   const scope = vm.createContext({
     el:id=>elements[id], writeOperationChosen:false,
     refreshProjects:async()=>{},
+    updateScope:()=>scopeUpdates++,
     loadStory:async id=>{assert.equal(id,saved.id);return saved;},
     renderWriteStory:story=>{rendered=story;},
     setOperation:()=>{assert.deepEqual(rendered.sceneOrder,['new-scene']);},
@@ -62,6 +64,7 @@ test('changing Write operation reloads saved Scene choices after a reviewed inse
   await elements['studio-dw-write-operation'].onchange();
   assert.equal(rendered,saved);
   assert.equal(scope.writeOperationChosen,true);
+  assert.equal(scopeUpdates,2,'render the scope before and after refreshing Projects');
 });
 
 test('Studio-specific Undo controls have been replaced by the shared textarea navigator', () => {

@@ -4200,6 +4200,7 @@ html[data-theme="dark"] .app-frame > #console-panel .console-panel-header {
 .studio-dw-suggestions button {min-height:44px;padding:10px 16px;border:1px solid var(--accent);border-radius:8px;background:var(--panel-soft);color:var(--text);font:inherit;font-size:18px;font-weight:650;cursor:pointer;}
 .studio-dw-suggestions button:hover {background:var(--panel);}
 .studio-director-workbench .studio-dw-scope:empty {display:none;}
+#studio-dw-write-scope:not(:empty) {border-left:3px solid var(--warning,#d97706);padding:8px 12px;color:var(--text);background:var(--panel-soft);border-radius:4px;}
 #storyboard-story-concept[data-director-updated="true"],
 #storyboard-story-style[data-director-updated="true"],
 #storyboard-story-title[data-director-updated="true"] { border-left: 3px solid var(--accent); }

@@ -535,10 +535,12 @@
       (!el('studio-action-advisor-status').textContent &&
         !el('studio-action-advisor-actions').children.length));
     var readIndicator = el('director-studio-read-indicator');
-    var hasRead = studio && currentMessages().some(function (message) {
+    var hasRead = studio && (Object.keys(state.storyboardAttachments).some(function (key) {
+      return key.startsWith('discuss-project:');
+    }) || currentMessages().some(function (message) {
       return message.role === 'user' && String(message.content || '')
         .includes('[WEBCAP EXPLICIT READ — SAVED SNAPSHOT]');
-    });
+    }));
     var readStatus = hasRead ? 'Project snapshot in conversation' : 'No Project snapshot in conversation';
     readIndicator.classList.toggle('has-read', hasRead);
     readIndicator.title = readStatus;
@@ -744,6 +746,7 @@
     var summary = {
       id: chat.id, mode: chat.mode, title: chat.title,
       projectTitle: chat.storyAccess ? chat.storyAccess.label : '',
+      projectId: chat.storyAccess ? chat.storyAccess.storyId : '',
       createdAt: chat.createdAt, updatedAt: chat.updatedAt, revision: chat.revision
     };
     state.sessionList = state.sessionList.filter(function (item) { return item.id !== chat.id; });
@@ -3413,7 +3416,7 @@
 
   function maybeOpenNewStudioConversation() {
     if (state.open && state.activeMode === 'storyboard' && state.sessionReady &&
-        state.modelsLoaded && !state.pending && !state.sessionByMode.storyboard) {
+        state.modelsLoaded && !state.pending && !state.attachmentPending && !state.sessionByMode.storyboard) {
       return newChat({ preserveContext: !!state.workshop || !!Object.keys(state.storyboardAttachments).length });
     }
   }
@@ -3585,6 +3588,19 @@
       }));
       if (includePromptContract)
         outbound[0].content += '\n\nH3 PROMPT AUTHORING REFERENCE:\n' + payload.promptContract;
+      // The latest explicit Discuss snapshot is a conversation-owned attachment,
+      // not a transcript message. Insert it at its capture position for the
+      // existing context selector, so a later deliberate Read can add precise context.
+      var attachments = state.storyboardAttachments || {};
+      var key = Object.keys(attachments).find(function (id) { return id.startsWith('discuss-project:'); });
+      if (key) {
+        var snapshot = attachments[key];
+        outbound.splice(snapshot.messageIndex + 1, 0, {
+          role:'user', projectId:key.slice('discuss-project:'.length),
+          content:'[WEBCAP EXPLICIT READ — DISCUSS PROJECT SNAPSHOT]\n' +
+            snapshot.content + '\n[END WEBCAP READ]'
+        });
+      }
       // Read/Write events remain inspectable in the transcript. Explicit
       // Write callers supply their own authoritative current baselines.
       return outbound;
@@ -5589,19 +5605,99 @@
     // Story navigation has no authority to mutate Assistant conversations or
     // their explicitly attached reference snapshots.
   };
-  window.openStoryboardAssistant = function () {
-    // The Project toolbar is an explicit discussion entry; the general
-    // Assistant rail still opens a conversation without associating it.
+  window.openStoryboardAssistant = async function () {
     var target = window.getStudioDirectorNavigation();
+    if (!target.projectId) return;
+    if (state.pending || state.attachmentPending || studioRevisionRunning) {
+      studioActionStatus('Finish the current Director request first.', true);
+      return;
+    }
     studioComposerMode = 'conversation';
-    return Promise.all([setOpen(true, 'storyboard'), state.sessionLoadPromise]).then(function () {
-      if (!state.open || state.activeMode !== 'storyboard' || state.pending || state.attachmentPending) return;
+    state.attachmentPending = true;
+    var progressStarted = false, failures = [], stopped = false;
+    var contextUrl = '/fs/storyboard/discussion?storyId=' + encodeURIComponent(target.projectId);
+    try {
+      var opening = setOpen(true, 'storyboard');
+      state.pending = true;
+      state.sessionMutationPending = true;
+      syncControls();
+      studioActionStatus('Opening Project conversation…', false, true);
+      await Promise.all([opening, state.sessionLoadPromise]);
       if (!state.sessionReady) throw new Error('Director conversation could not load. Check the Console.');
-      if (associateStudioProjectForAction(target.projectId, target.projectTitle)) {
-        syncModeUi();
-        return persistSession('storyboard');
+      await flushSessionSave();
+      await window.flushStudioDirectorStoryEdits(target.projectId);
+      var resumed = await requestJson('/fs/director/chats', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({mode:'storyboard',projectId:target.projectId})
+      });
+      restoreSession(resumed.chat);
+      if (el('director-chat-history-panel').open) el('director-chat-history-panel').close();
+      var context = await requestJson(contextUrl);
+      var missing = context.scenes.filter(function (scene) { return scene.hasPrompt && !scene.summary; });
+      for (var i = 0; i < missing.length; i++) {
+        if (!state.modelId) { failures.push('Choose a Director model to generate missing summaries.'); break; }
+        var scene = missing[i];
+        studioActionStatus('Summarizing Scene ' + scene.number + ' · ' + (i + 1) + ' of ' + missing.length, false, true);
+        if (!progressStarted) { startProgress(); progressStarted = true; }
+        try {
+          var response = await requestJson('/fs/storyboard/director', {
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({operation:'summarize_scene',storyId:target.projectId,
+              sceneId:scene.id,model:state.modelId})
+          });
+          if (response.job) {
+            state.jobId = response.job.jobId;
+            state.requestDiagnostic = response.job.request || null;
+            trackTransientLlmJob(response.job);
+            renderProgress({phase:response.job.status === 'queued' ? 'queued' : 'preparing',
+              jobStatus:response.job.status,model:response.job.modelId});
+            await waitForJob(response.job);
+          }
+        } catch (error) {
+          if (['stopped','cancelled'].includes(error.jobStatus)) { stopped = true; break; }
+          failures.push('Scene ' + scene.number + ': ' + String(error.message || error));
+          window.reportConsoleError('Discuss Project — Scene ' + scene.number, error);
+        } finally {
+          state.jobId = '';
+        }
       }
-    });
+      // Re-read only on this explicit action, so newly edited prompts never
+      // receive a stale summary even when they changed during the queue wait.
+      if (missing.length) context = await requestJson(contextUrl);
+      var rows = context.scenes.map(function (scene) {
+        return {number:scene.number,title:scene.title,durationSeconds:scene.durationSeconds,
+          summary:scene.summary, ...(scene.summary ? {} : {summaryStatus:scene.hasPrompt ? 'Unavailable' : 'No saved prompt'})};
+      });
+      var ready = rows.filter(function (scene) { return !!scene.summary; }).length;
+      var unavailable = context.scenes.filter(function (scene) { return scene.hasPrompt && !scene.summary; }).length;
+      var key = 'discuss-project:' + target.projectId;
+      Object.keys(state.storyboardAttachments).filter(function (id) { return id.startsWith('discuss-project:'); })
+        .forEach(function (id) { delete state.storyboardAttachments[id]; });
+      state.storyboardAttachments[key] = {key:key,
+        label:'Project discussion · ' + (context.project.title || target.projectId),
+        content:JSON.stringify({project:context.project,savedAt:context.savedAt,scenes:rows}, null, 2),
+        messageIndex:state.modeMessages.storyboard.length};
+      associateStudioProjectForAction(target.projectId, context.project.title);
+      state.sessionDirty.storyboard = true;
+      await persistSession('storyboard');
+      var detail = 'Project context ready · ' + ready + '/' + (ready + unavailable) + ' Scene summaries';
+      if (unavailable) detail += ' · ' + unavailable + ' unavailable';
+      if (stopped) detail += ' · Stopped';
+      if (failures.length) detail += ' · ' + failures.join('; ');
+      studioActionStatus(detail, !!failures.length || !!unavailable, true);
+      syncModeUi();
+    } catch (error) {
+      studioActionStatus('Discuss Project failed: ' + String(error.message || error), true);
+      window.reportConsoleError('Discuss Project', error);
+    } finally {
+      state.pending = false;
+      state.attachmentPending = false;
+      state.sessionMutationPending = false;
+      state.jobId = '';
+      if (progressStarted) finishProgress(null);
+      syncControls();
+      if (state.open && state.activeMode === 'storyboard') el('director-chat-input').focus();
+    }
   };
   window.openStudioDirectorRevision = function (preset) {
     studioComposerMode = 'revision';

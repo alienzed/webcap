@@ -2533,3 +2533,61 @@ def test_sight_waiting_for_metadata_lock_does_not_block_cancellation(llm_root, m
     assert not worker.is_alive()
     assert llm_runner.job_status(job["jobId"])["status"] == "stopped"
     assert sight.vision_sight_status("set", "vl")["structured"] == 0
+
+
+def test_scene_summary_queue_refreshes_only_changed_prompts(llm_root, monkeypatch):
+    from tool.server.storyboard_llm_contract import build_request
+
+    monkeypatch.setattr(storyboard_llm_runtime, "uses_local_gpu", lambda *_args: False)
+    requests = []
+
+    def summarize(model_id, contract, **kwargs):
+        requests.append(contract["prompt"])
+        return {"text": "Summary of " + contract["prompt"], "model": model_id}
+
+    monkeypatch.setattr(storyboard_llm_runtime, "run_contract", summarize)
+    story = storyboard_store.create_story({"title": "Project"})
+    story, scene = storyboard_store.add_scene(story["id"], {"prompt": "First prompt"})
+    context = {"storyId": story["id"], "sceneId": scene["id"], "operation": "summarize_scene"}
+
+    def submit():
+        current = storyboard_store.load_story(story["id"])
+        contract = build_request(current, scene["id"], "summarize_scene")
+        return llm_runner.enqueue("storyboard", "director", contract, context=context)["jobId"]
+
+    first, duplicate = submit(), submit()
+    for job_id in (first, duplicate):
+        llm_runner._advance_queue()
+        status = llm_runner.job_status(job_id)
+        assert status["status"] == "completed"
+        assert status["result"]["summary"] == "Summary of First prompt"
+    assert requests == ["First prompt"]
+
+    storyboard_store.update_scene(story["id"], scene["id"], {"prompt": "Second prompt"})
+    refresh = submit()
+    llm_runner._advance_queue()
+    assert llm_runner.job_status(refresh)["result"]["summary"] == "Summary of Second prompt"
+    assert requests == ["First prompt", "Second prompt"]
+
+    storyboard_store.update_scene(story["id"], scene["id"], {"prompt": "Queued source"})
+    stale = submit()
+    storyboard_store.update_scene(story["id"], scene["id"], {"prompt": "Changed source"})
+    llm_runner._advance_queue()
+    stale_status = llm_runner.job_status(stale)
+    assert stale_status["status"] == "failed"
+    assert "prompt changed" in stale_status["error"]
+    assert requests == ["First prompt", "Second prompt"]
+
+    def edit_during_request(model_id, contract, **kwargs):
+        storyboard_store.update_scene(story["id"], scene["id"], {"prompt": "Edited in flight"})
+        return {"text": "Stale summary", "model": model_id}
+
+    monkeypatch.setattr(storyboard_llm_runtime, "run_contract", edit_during_request)
+    in_flight = submit()
+    llm_runner._advance_queue()
+    status = llm_runner.job_status(in_flight)
+    assert status["status"] == "failed"
+    assert "prompt changed" in status["error"]
+    assert storyboard_store.current_scene_summary(
+        storyboard_store.load_story(story["id"])["scenes"][scene["id"]]
+    ) is None

@@ -386,6 +386,17 @@ def _client_result(client, context, llm_result, job_id="", frozen_contract=None)
     if frozen_contract is None:
         raise RuntimeError("Storyboard LLM job is missing its frozen contract.")
 
+    if operation == "summarize_scene":
+        from .storyboard_store import save_scene_summary
+        scene_id = context["sceneId"]
+        summary = save_scene_summary(
+            story_id, scene_id, frozen_contract["sourceSignature"], llm_result.get("text")
+        )
+        return {"storyId": story_id, "sceneId": scene_id, "summary": summary,
+                "summarySourceSignature": frozen_contract["sourceSignature"],
+                "model": llm_result["model"], "usage": llm_result.get("usage"),
+                "timings": llm_result.get("timings")}
+
     if operation == "interpret_atmosphere":
         suggestion = str(llm_result.get("text") or "").strip()
         if not suggestion:
@@ -787,6 +798,24 @@ def _execute_claimed(job_id, gpu_reserved):
         from .vision_schema_assist import prepare_queued_sight
         messages, sight_signature = prepare_queued_sight(sight_target)
         contract = {**contract, "messages": messages}
+
+    if client == "storyboard" and contract.get("operation") == "summarize_scene":
+        from .storyboard_store import load_story, current_scene_summary, scene_summary_signature
+        story = load_story(context["storyId"])
+        scene = (story.get("scenes") or {}).get(context["sceneId"])
+        if not isinstance(scene, dict):
+            raise FileNotFoundError("Scene does not exist.")
+        if scene_summary_signature(str(scene.get("prompt") or "")) != contract["sourceSignature"]:
+            raise RuntimeError("Scene prompt changed before summarization. Refresh the summary for the current prompt.")
+        summary = current_scene_summary(scene)
+        if summary is not None:
+            with _enqueue_lock:
+                if execution_get_job(job_id).get("status") == "stopping":
+                    return execution_finish_job_transient(job_id, status="stopped", error="LLM request stopped.")
+                return execution_finish_job_transient(job_id, status="completed", result={
+                    "storyId": context["storyId"], "sceneId": context["sceneId"], "summary": summary,
+                    "summarySourceSignature": contract["sourceSignature"],
+                })
 
     from .storyboard_llm_runtime import run_contract, run_freeform_chat
     if client == "caption" and contract.get("operation") == "caption_prepare":

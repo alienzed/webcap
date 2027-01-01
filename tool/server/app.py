@@ -2430,6 +2430,13 @@ def director_chats_route():
         if request.method == "GET":
             return jsonify({"ok": True, **list_director_chats()})
         data = request.get_json(silent=True) or {}
+        if data.get("projectId"):
+            if data.get("mode") != "storyboard":
+                raise ValueError("Discuss Project requires a Studio conversation.")
+            from .director_chat_history import open_project_chat
+            story = storyboard_load_story(data["projectId"])
+            chat, created = open_project_chat(story["id"], story["title"] or story["id"])
+            return jsonify({"ok": True, "chat": chat}), 201 if created else 200
         return jsonify({"ok": True, "chat": create_director_chat(str(data.get("mode") or ""))}), 201
     except Exception as exc:
         app.logger.exception("DIRECTOR CHAT HISTORY FAILED: %s", exc)
@@ -2666,6 +2673,19 @@ def storyboard_prompt_assist_apply_route():
         return jsonify({"ok": False, "error": str(exc)}), 400
 
 
+@app.route("/fs/storyboard/discussion", methods=["GET"])
+def storyboard_discussion_route():
+    try:
+        from .storyboard_store import project_discussion_snapshot
+        story_id = str(request.args.get("storyId") or "").strip()
+        return jsonify({"ok": True, **project_discussion_snapshot(story_id)})
+    except FileNotFoundError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 404
+    except Exception as exc:
+        app.logger.exception("STORYBOARD DISCUSSION CONTEXT FAILED: %s", exc)
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
 @app.route("/fs/storyboard/director", methods=["GET", "POST"])
 def storyboard_director_route():
     try:
@@ -2681,6 +2701,15 @@ def storyboard_director_route():
         development = data.get("development") if isinstance(data.get("development"), dict) else None
 
         story = storyboard_load_story(story_id)
+        if operation == "summarize_scene" and not data.get("previewOnly"):
+            from .storyboard_store import current_scene_summary
+            scene = (story.get("scenes") or {}).get(scene_id)
+            if not isinstance(scene, dict) or scene_id not in (story.get("sceneOrder") or []):
+                raise FileNotFoundError("Scene does not exist.")
+            summary = current_scene_summary(scene)
+            if summary is not None or not str(scene.get("prompt") or "").strip():
+                return jsonify({"ok": True, "sceneId": scene_id, "summary": summary,
+                                "summarySourceSignature": scene.get("summarySourceSignature") if summary else None})
         if operation == "project_deep_qa":
             from .storyboard_store import project_deep_qa_signature
             deep_qa_source_signature = project_deep_qa_signature(story)

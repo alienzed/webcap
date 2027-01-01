@@ -63,3 +63,15 @@ Next topic: R03 — structured outputs and schema design.
 ## 2026-12-26 implementation follow-up
 
 Studio Chat and explicit Write now select current Read and saved-field artifacts before optional existing conversational compaction. The durable transcript and technical H3 knowledge remain unchanged. A lightweight reminder at the latest Chat turn reinforces the editable etiquette guidance. This addresses observed artifact redundancy and stale source competition (P04, P28, P32); it makes no claim that placement or brevity improves creative quality on every local model. Live conversational evaluation remains open. See [current context assembly](../studio_director_context_assembly.md).
+
+## 2026-12-31 — Scene summary foundation
+
+A narrow, derived Scene summary is available through the existing Storyboard Director queue: the `summarize_scene` operation takes only the exact saved Scene prompt, asks for concise factual prose, and caches the result in the existing Scene `summary` field. A versioned prompt signature determines freshness. Legacy summaries remain readable but are not current; editing the prompt invalidates the derived summary. Saving a summary does not revise the Project or Scene's creative timestamps. Identical copies may reuse the same summary.
+
+Consumers request a selected Scene with `POST /fs/storyboard/director` (operation, storyId, sceneId, model). A current summary is returned immediately (200); an empty prompt returns a null summary; otherwise a 202 response provides the normal Director job. Successful job results contain the summary and source signature. Requests for changed, queued or in-flight source text cannot publish stale material. This is pull-based: no edit-time inference, startup sweep, Chat history change, or automatic Read is introduced. A later explicit Read can request each missing summary using this operation.
+
+The context-length and relevance evidence above motivates a compact alternative to complete prompts (P04, P29, P34); it does not prove that generative summaries preserve all creative detail. Quality and compression on representative local models remain unverified. The original saved prompt stays authoritative.
+
+## 2027-01-01 — Discuss Project
+
+Discuss Project explicitly captures Project Parameters and current Scene summaries as a replaceable conversation attachment, resuming the newest conversation by Project ID. The normal context selector retains this overview and any later precise Read without appending the overview to the durable dialogue. Missing summaries are generated through the existing queue; incomplete retrieval retains available context rather than expanding full prompts. This applies the same relevance and length rationale above; representative local-model summary and conversation quality remains unverified.

@@ -19,6 +19,7 @@ from .storyboard_workshop import proposed_shot_prompt, timed_shot_bounds, worksh
 
 STORYBOARD_VERSION = 1
 PROJECT_DEEP_QA_VERSION = 1
+SCENE_SUMMARY_VERSION = 1
 STORYBOARD_DIRNAME = "storyboards"
 STORY_FILE = "story.json"
 VALID_STATUSES = {"active", "complete", "archived"}
@@ -475,6 +476,21 @@ def resolve_scene_loras(story, scene):
     return resolved
 
 
+def scene_summary_signature(prompt):
+    source = f"{SCENE_SUMMARY_VERSION}\0{prompt}"
+    return hashlib.sha256(source.encode("utf-8")).hexdigest()
+
+
+def current_scene_summary(scene):
+    """Only a summary derived from this exact saved prompt is current."""
+    prompt = str(scene.get("prompt") or "")
+    summary = scene.get("summary")
+    if (prompt.strip() and isinstance(summary, str) and summary.strip()
+            and scene.get("summarySourceSignature") == scene_summary_signature(prompt)):
+        return summary
+    return None
+
+
 def _normalize_scene(scene_id, value, existing=None):
     if not isinstance(value, dict):
         raise ValueError("Scene data must be an object.")
@@ -593,11 +609,19 @@ def _normalize_scene(scene_id, value, existing=None):
     }
     if isinstance(current.get("_restoreOrder"), dict):
         normalized["_restoreOrder"] = copy.deepcopy(current["_restoreOrder"])
-    # Legacy Scene metadata remains readable and survives ordinary saves, but
-    # no new Scene writes or model operations author or consult these fields.
-    for key in ("summary", "entryState", "exitState", "intent"):
+    # Retain legacy metadata until explicitly replaced by a derived summary.
+    # Ordinary Scene writes cannot author summary fields. A prompt change
+    # invalidates only the generated summary, never the creative content.
+    for key in ("entryState", "exitState", "intent"):
         if key in current:
             normalized[key] = copy.deepcopy(current[key])
+    if "summarySourceSignature" not in current:
+        if "summary" in current:
+            normalized["summary"] = copy.deepcopy(current["summary"])
+    elif (current_scene_summary(current) is not None
+          and normalized["prompt"] == current.get("prompt")):
+        normalized["summary"] = current["summary"]
+        normalized["summarySourceSignature"] = current["summarySourceSignature"]
     return normalized
 
 
@@ -809,6 +833,9 @@ def duplicate_story(story_id):
         scene_id = _new_id("scene")
         payload = {key: copy.deepcopy(current.get(key)) for key in scene_fields if key in current}
         scene = _normalize_scene(scene_id, payload)
+        if current_scene_summary(current) is not None:
+            scene["summary"] = current["summary"]
+            scene["summarySourceSignature"] = current["summarySourceSignature"]
         duplicate["scenes"][scene_id] = scene
         duplicate["sceneOrder"].append(scene_id)
 
@@ -841,6 +868,45 @@ def load_story(story_id):
     if story.get("id") != _safe_story_id(story_id):
         raise RuntimeError("Story metadata ID does not match its folder.")
     return story
+
+
+@_serialized_mutation
+def save_scene_summary(story_id, scene_id, expected_signature, summary):
+    story = load_story(story_id)
+    _, scene = _scene_for_story(story, scene_id)
+    prompt = str(scene.get("prompt") or "")
+    if not prompt.strip() or scene_summary_signature(prompt) != expected_signature:
+        raise RuntimeError("Scene prompt changed during summarization. Refresh the summary for the current prompt.")
+    if not isinstance(summary, str) or not summary.strip():
+        raise ValueError("Director returned no Scene summary.")
+    existing = current_scene_summary(scene)
+    if existing is not None:
+        return existing
+    scene["summary"] = summary.strip()
+    scene["summarySourceSignature"] = expected_signature
+    # Derived metadata does not change the creative revision or project ordering.
+    _write_json_atomic(_story_path(story_id), story)
+    return scene["summary"]
+
+
+def project_discussion_snapshot(story_id):
+    """Compact saved Project context; never read stale summaries or emit H3 prompts."""
+    story = load_story(story_id)
+    rows = []
+    for number, scene_id in enumerate(story["sceneOrder"], start=1):
+        scene = story["scenes"][scene_id]
+        rows.append({
+            "id": scene_id, "number": number, "title": scene.get("title", ""),
+            "durationSeconds": scene.get("durationSeconds"),
+            "hasPrompt": bool(str(scene.get("prompt") or "").strip()),
+            "summary": current_scene_summary(scene),
+        })
+    return {
+        "project": {"title": story.get("title", ""), "concept": story.get("concept", ""),
+                    "style": story.get("style", ""), "invariants": story.get("invariants", [])},
+        "savedAt": story["updatedAt"],
+        "scenes": rows,
+    }
 
 
 def _project_deep_qa_source(story):
@@ -2188,6 +2254,9 @@ def duplicate_scene(story_id, scene_id):
     copied["loras"] = copy.deepcopy(current.get("loras") or [])
     copied["storyLoraOverrides"] = copy.deepcopy(current.get("storyLoraOverrides") or [])
     scene = _normalize_scene(new_id, copied)
+    if current_scene_summary(current) is not None:
+        scene["summary"] = current["summary"]
+        scene["summarySourceSignature"] = current["summarySourceSignature"]
     scene["references"] = list(current.get("references") or [])
 
     story["scenes"][new_id] = scene

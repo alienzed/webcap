@@ -72,7 +72,7 @@ test('Navigating between Stories does not mutate Assistant context or conversati
   };
   const window = {};
   const context = vm.createContext({ state, window });
-  vm.runInContext(part(chat, '  window.syncStoryboardAssistantStory = function', '  window.openStoryboardAssistant = function'), context);
+  vm.runInContext(part(chat, '  window.syncStoryboardAssistantStory = function', '  window.openStoryboardAssistant = async function'), context);
   window.syncStoryboardAssistantStory('new-story', []);
   assert.equal(Object.keys(state.storyboardAttachments).length, 1);
   assert.equal(state.modeMessages.storyboard[0].content, 'Discuss old story');

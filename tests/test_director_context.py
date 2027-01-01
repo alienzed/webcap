@@ -264,3 +264,22 @@ def test_enqueue_compacts_only_studio_chat_by_default(monkeypatch):
         assert "ACTIVE" in joined and "NEW SCENE" in joined
         assert ("Respond in accordance with Chat etiquette." in joined) == (operation == "studio_chat")
 
+
+
+def test_discuss_snapshot_replaces_older_reads_and_keeps_newer_explicit_scene_read():
+    import json
+    old = {"role": "user", "content": '[WEBCAP EXPLICIT READ — SAVED SNAPSHOT]\n{"scenes":[{"prompt":"Outdated full prompt"}]}\n[END WEBCAP READ]'}
+    receipt = {"role": "user", "content": 'Saved: Project changes.\n[WEBCAP APPLIED FIELD VALUES]\n' +
+               json.dumps({"projectId": "project-a", "savedFields": {"concept": "Old concept"}}) +
+               '\n[END WEBCAP APPLY]'}
+    discuss = {"role": "user", "projectId": "project-a", "content":
+               '[WEBCAP EXPLICIT READ — DISCUSS PROJECT SNAPSHOT]\n' +
+               json.dumps({"project": {"concept": "Current concept"}, "scenes": [{"summary": "Current summary"}]}) +
+               '\n[END WEBCAP READ]'}
+    newer = {"role": "user", "content": '[WEBCAP EXPLICIT READ — SAVED SNAPSHOT]\n{"scenes":[{"prompt":"Explicit new full prompt"}]}\n[END WEBCAP READ]'}
+    messages = [{"role": "system", "content": "Director guidance"},old,receipt,discuss,newer,{"role": "user", "content": "What do you think?"}]
+    outbound = select_studio_context(messages, "studio_chat")
+    assert old not in outbound
+    assert "Old concept" not in str(outbound)
+    assert "Current summary" in str(outbound) and newer in outbound
+    assert messages[1] == old
